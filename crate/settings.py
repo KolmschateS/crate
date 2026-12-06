@@ -11,6 +11,9 @@ DEFAULTS = {
     "state": "~/Music/Crate/.crate/state.json",
     "libraryIndex": "~/Music/Crate/.crate/library.json",
     "cache": "~/Music/Crate/.crate/cache",
+    "rekordbox": "~/Library/Pioneer/rekordbox",
+    "rekordboxIndex": "~/Music/Crate/.crate/rekordbox.json",
+    "rekordboxExport": "~/Music/Crate/Rekordbox",
 }
 
 

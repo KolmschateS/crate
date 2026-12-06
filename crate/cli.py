@@ -3,7 +3,7 @@ import json
 import sys
 from pathlib import Path
 
-from crate import discogs, index, settings, state
+from crate import discogs, index, rekordbox, settings, state
 from crate.scan import scan
 from crate.sort import apply
 
@@ -53,6 +53,11 @@ def main(argv=None):
     lk = sub.add_parser("lookup", help="look up proposed tracks on Discogs (release, label, year, style suggestions)")
     lk.add_argument("--settings", default=settings.DEFAULT_PATH)
     lk.add_argument("--limit", type=int)
+    rs = sub.add_parser("rekordbox-sync", help="read a copy of the Rekordbox library into rekordbox.json")
+    rs.add_argument("--settings", default=settings.DEFAULT_PATH)
+    rp = sub.add_parser("rekordbox-playlist", help="write a Rekordbox XML playlist of library tracks not in Rekordbox")
+    rp.add_argument("--settings", default=settings.DEFAULT_PATH)
+    rp.add_argument("--name")
     args = parser.parse_args(argv)
 
     if args.command == "scan" and not args.inbox:
@@ -105,6 +110,10 @@ def main(argv=None):
         if not token:
             return emit({"error": "no Discogs token"}, 1)
         out = discogs.lookup(settings.load(args.settings)["state"], token, args.limit)
+        return emit(out, 1 if "error" in out else 0)
+    if args.command in ("rekordbox-sync", "rekordbox-playlist"):
+        cfg = settings.load(args.settings)
+        out = rekordbox.sync(cfg) if args.command == "rekordbox-sync" else rekordbox.playlist(cfg, args.name)
         return emit(out, 1 if "error" in out else 0)
     if args.command == "scan":
         tracks, _ = scan([args.inbox], args.library, args.cache)

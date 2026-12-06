@@ -42,6 +42,10 @@ if (cmd === "scan") {
   }
   await progress(3);
   console.log(JSON.stringify({ looked: 4, matched: 2, possible: 1, unmatched: 1 }));
+} else if (cmd === "rekordbox-sync") {
+  console.log(JSON.stringify({ ok: true, tracks: 3, missing: 1, notImported: 2, updatedAt: "2026-12-06T09:00:00Z" }));
+} else if (cmd === "rekordbox-playlist") {
+  console.log(JSON.stringify({ ok: true, path: "/x/crate-import.xml", count: 2, name: "Crate import" }));
 } else if (cmd === "token") {
   // Like the engine: --set and --clear print {ok:true}; only --status prints {set}.
   if (argv.includes("--set")) writeFileSync(tokenFile, stdin);

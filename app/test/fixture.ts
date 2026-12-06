@@ -48,7 +48,7 @@ export function makeFixture() {
   }));
   writeFileSync(p("settings.json"), JSON.stringify({
     sources: [p("inbox")], library: p("library"), quarantine: p("quarantine"),
-    state: p("state.json"), libraryIndex: p("library.json"), cache: p("cache"),
+    state: p("state.json"), libraryIndex: p("library.json"), cache: p("cache"), rekordboxIndex: p("rekordbox.json"),
   }));
   chmodSync(FAKE_CRATE, 0o755);
   process.env.CRATE_SETTINGS = p("settings.json");

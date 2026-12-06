@@ -9,7 +9,7 @@ export async function POST(req: Request) {
   const bad = guard(req);
   if (bad) return bad;
   const type = ((await readBody(req)) as { type?: unknown } | undefined)?.type;
-  if (!JOB_TYPES.includes(type as JobType)) return json({ error: "type must be scan, index, apply, lookup or research" }, 400);
+  if (!JOB_TYPES.includes(type as JobType)) return json({ error: `type must be one of ${JOB_TYPES.join(", ")}` }, 400);
   const r = await startJob(type as JobType);
   return "job" in r ? json(r.job, 202) : json({ error: r.error, id: r.id }, r.status);
 }

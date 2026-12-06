@@ -5,8 +5,10 @@ import { crateRoot } from "./config";
 import { errorText, parseJson, run, runCrate, type RunResult } from "./crate";
 import type { Job, JobType } from "@/lib/types";
 
-const CRATE_CMDS: Record<Exclude<JobType, "research">, string> = { scan: "scan", index: "index", apply: "apply-approved", lookup: "lookup" };
-export const JOB_TYPES = ["scan", "index", "apply", "lookup", "research"] as const;
+const CRATE_CMDS: Record<Exclude<JobType, "research">, string> = {
+  scan: "scan", index: "index", apply: "apply-approved", lookup: "lookup", rekordbox: "rekordbox-sync", playlist: "rekordbox-playlist",
+};
+export const JOB_TYPES = ["scan", "index", "apply", "lookup", "research", "rekordbox", "playlist"] as const;
 
 // shortcut: in-memory registry, lost on restart and never pruned; fine for one local user.
 const g = globalThis as unknown as { crateJobs?: Map<string, Job> };
@@ -23,7 +25,7 @@ async function research(): Promise<RunResult> {
 }
 
 export async function startJob(type: JobType): Promise<{ job: Job } | { error: string; status: number; id?: string }> {
-  // scan, index, apply and lookup all write engine files without a shared lock, so only one runs at a time; research may run beside them.
+  // scan, index, apply, lookup, rekordbox and playlist all write engine files without a shared lock, so only one runs at a time; research may run beside them.
   const engine = (t: JobType) => t !== "research";
   const busy = [...jobs.values()].find((j) => j.status === "running" && (engine(type) ? engine(j.type) : j.type === type));
   if (busy) return { error: `A ${busy.type} job is already running`, status: 409, id: busy.id };

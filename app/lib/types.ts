@@ -72,6 +72,7 @@ export type LibraryTrack = {
   reason?: string;
   spectrum?: Spectrum;
   hasSpectrogram?: boolean;
+  inRekordbox?: boolean | null;
 };
 
 export type LibraryIndex = {
@@ -79,9 +80,18 @@ export type LibraryIndex = {
   tracks: Record<string, LibraryTrack & { path?: string; spectrogram_png?: string | null }>;
 };
 
-export type LibraryPage = { total: number; tracks: LibraryTrack[]; genres: string[]; formats: string[]; indexed: boolean; updatedAt?: string };
+export type RekordboxTrack = {
+  path: string; title: string | null; artist: string | null; bpm: number | null; key: string | null; genre: string | null; rating: number; exists: boolean;
+};
+export type RekordboxIndex = { updatedAt: string; source: string; tracks: Record<string, RekordboxTrack> };
+export type RekordboxStatus = { syncedAt: string; notImported: number; missing: number };
+export type RekordboxMissing = { syncedAt: string | null; missing: { id: string; artist: string | null; title: string | null; path: string }[] };
 
-export type JobType = "scan" | "index" | "apply" | "lookup" | "research";
+export type LibraryPage = {
+  total: number; tracks: LibraryTrack[]; genres: string[]; formats: string[]; indexed: boolean; updatedAt?: string; rekordbox?: RekordboxStatus | null;
+};
+
+export type JobType = "scan" | "index" | "apply" | "lookup" | "research" | "rekordbox" | "playlist";
 export type Job = {
   id: string;
   type: JobType;

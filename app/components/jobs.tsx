@@ -11,6 +11,8 @@ export const JOB_LABEL: Record<JobType, string> = {
   apply: "Applying approved tracks",
   lookup: "Looking up on Discogs",
   research: "Researching tracks",
+  rekordbox: "Syncing Rekordbox",
+  playlist: "Making Rekordbox playlist",
 };
 
 type ApplyResult = { results?: { id: string; action: string; status: string; error?: string }[] };
@@ -21,6 +23,8 @@ function announce(job: Job) {
   if (job.type === "scan") toast.success("Scan finished", { description: `${r.added ?? 0} added · ${r.updated ?? 0} updated · ${r.removed ?? 0} removed · ${r.total ?? 0} in inbox` });
   if (job.type === "index") toast.success("DJ folder indexed", { description: r.total != null ? plural(r.total, "track") : undefined });
   if (job.type === "lookup") toast.success("Discogs lookup finished", { description: [`${r.matched ?? 0} matched`, r.possible ? `${r.possible} possible` : "", `${r.unmatched ?? 0} not found`].filter(Boolean).join(" · ") });
+  if (job.type === "rekordbox") toast.success("Rekordbox synced", { description: `${plural(r.tracks ?? 0, "track")} · ${r.notImported ?? 0} not imported · ${r.missing ?? 0} missing` });
+  if (job.type === "playlist") toast.success("Playlist made", { description: plural(r.count ?? 0, "track") });
   if (job.type === "research") toast.success("Research finished", { description: "Proposals and questions are updated." });
   if (job.type === "apply") {
     const res = (job.result as ApplyResult)?.results ?? [];

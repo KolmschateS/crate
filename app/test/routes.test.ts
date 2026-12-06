@@ -11,6 +11,7 @@ import * as answer from "@/app/api/answer/route";
 import * as settings from "@/app/api/settings/route";
 import * as research from "@/app/api/research/route";
 import * as token from "@/app/api/discogs-token/route";
+import * as rekordbox from "@/app/api/rekordbox/route";
 import { readJsonCached } from "@/lib/server/config";
 
 let fx: ReturnType<typeof makeFixture>;
@@ -122,6 +123,61 @@ describe("library", () => {
     unlinkSync(fx.p("library.json"));
     const d = await get("");
     expect(d).toMatchObject({ total: 0, tracks: [], genres: [], indexed: false });
+  });
+});
+
+describe("library with rekordbox", () => {
+  const get = async (qs: string) => (await library.GET(req("/api/library?" + qs))).json();
+  type T = { id: string; inRekordbox: boolean | null; bpm: number | null; key: string | null };
+  const byId = (d: { tracks: T[] }) => Object.fromEntries(d.tracks.map((t) => [t.id, t]));
+  const rb = (path: string, over: Record<string, unknown> = {}) =>
+    ({ path, title: null, artist: null, bpm: null, key: null, genre: null, rating: 0, exists: true, ...over });
+  beforeEach(() => {
+    // l2's file name is NFD on disk/in the index; Rekordbox stores it NFC.
+    const lib = JSON.parse(readFileSync(fx.p("library.json"), "utf8"));
+    lib.tracks.l2.path = fx.p("library/Cafe\u0301.aiff");
+    writeFileSync(fx.p("library.json"), JSON.stringify(lib));
+    writeFileSync(fx.p("rekordbox.json"), JSON.stringify({
+      updatedAt: "2026-12-06T09:00:00Z", source: "master.db",
+      tracks: {
+        r1: rb(fx.p("library/Techno/x.aiff"), { bpm: 131.9, key: "1A" }),
+        r2: rb(fx.p("library/Caf\u00e9.aiff")),
+        r4: rb(fx.p("library/l4.aiff"), { bpm: 125, key: "9A" }),
+        r9: rb("/gone/Old - Track.mp3", { artist: "Old", title: "Track", exists: false }),
+      },
+    }));
+  });
+  it("marks every track null and returns rekordbox null when never synced", async () => {
+    unlinkSync(fx.p("rekordbox.json"));
+    const d = await get("");
+    expect(d.rekordbox).toBeNull();
+    expect(d.tracks.every((t: T) => t.inRekordbox === null)).toBe(true);
+  });
+  it("matches tracks by NFC-normalized path", async () => {
+    const t = byId(await get(""));
+    expect([t.l1.inRekordbox, t.l2.inRekordbox, t.l3.inRekordbox, t.l4.inRekordbox]).toEqual([true, true, false, true]);
+  });
+  it("fills bpm and key from Rekordbox only when the tag is empty", async () => {
+    const t = byId(await get(""));
+    expect([t.l1.bpm, t.l1.key]).toEqual([132, "8A"]);
+    expect([t.l4.bpm, t.l4.key]).toEqual([125, "9A"]);
+  });
+  it("returns sync time and counts", async () => {
+    expect((await get("")).rekordbox).toEqual({ syncedAt: "2026-12-06T09:00:00Z", notImported: 1, missing: 1 });
+  });
+  it("filters to tracks not in Rekordbox", async () => {
+    expect((await get("rekordbox=not-imported")).tracks.map((t: T) => t.id)).toEqual(["l3"]);
+  });
+  it("matches q against key", async () => {
+    expect((await get("q=9a")).tracks.map((t: T) => t.id)).toEqual(["l4"]);
+  });
+  it("lists Rekordbox tracks whose file is missing", async () => {
+    const d = await (await rekordbox.GET()).json();
+    expect(d).toEqual({ syncedAt: "2026-12-06T09:00:00Z", missing: [{ id: "r9", artist: "Old", title: "Track", path: "/gone/Old - Track.mp3" }] });
+  });
+  it("returns no sync and no missing tracks before the first sync", async () => {
+    unlinkSync(fx.p("rekordbox.json"));
+    expect(await (await rekordbox.GET()).json()).toEqual({ syncedAt: null, missing: [] });
   });
 });
 
@@ -349,6 +405,15 @@ describe("jobs", () => {
     } finally {
       delete process.env.FAKE_CRATE_FAIL;
     }
+  });
+  it("runs rekordbox-sync and rekordbox-playlist as engine jobs", async () => {
+    const sync = await (await jobs.POST(postJson("/api/jobs", { type: "rekordbox" }))).json();
+    const busy = await jobs.POST(postJson("/api/jobs", { type: "playlist" }));
+    expect(busy.status).toBe(409);
+    expect((await poll(sync.id)).result).toMatchObject({ ok: true, notImported: 2 });
+    const pl = await (await jobs.POST(postJson("/api/jobs", { type: "playlist" }))).json();
+    expect((await poll(pl.id)).result).toMatchObject({ path: "/x/crate-import.xml", count: 2 });
+    expect(calls().map((c) => c.argv[0])).toEqual(["rekordbox-sync", "rekordbox-playlist"]);
   });
   it("rejects an unknown type and 404s an unknown job", async () => {
     expect((await jobs.POST(postJson("/api/jobs", { type: "rm" }))).status).toBe(400);

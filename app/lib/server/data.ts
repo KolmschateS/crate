@@ -1,6 +1,6 @@
 import { paths, readJsonCached } from "./config";
 import { inside } from "./http";
-import type { CrateState, LibraryIndex } from "@/lib/types";
+import type { CrateState, LibraryIndex, RekordboxIndex } from "@/lib/types";
 
 export async function readState(): Promise<CrateState> {
   const s = await readJsonCached<CrateState>((await paths()).state);
@@ -9,6 +9,10 @@ export async function readState(): Promise<CrateState> {
 
 export async function readIndex(): Promise<LibraryIndex | null> {
   return readJsonCached<LibraryIndex>((await paths()).libraryIndex);
+}
+
+export async function readRekordbox(): Promise<RekordboxIndex | null> {
+  return readJsonCached<RekordboxIndex>((await paths()).rekordboxIndex);
 }
 
 type Raw = { path?: unknown; spectrogram_png?: unknown };

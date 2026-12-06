@@ -9,6 +9,7 @@ export type Settings = {
   state: string;
   libraryIndex: string;
   cache: string;
+  rekordboxIndex: string;
 };
 
 // Used only until the engine has written its own settings file.
@@ -19,6 +20,7 @@ const DEFAULTS: Settings = {
   state: "~/Music/Crate/.crate/state.json",
   libraryIndex: "~/Music/Crate/.crate/library.json",
   cache: "~/Music/Crate/.crate/cache",
+  rekordboxIndex: "~/Music/Crate/.crate/rekordbox.json",
 };
 
 export const expand = (p: string) => (p === "~" ? homedir() : p.startsWith("~/") ? path.join(homedir(), p.slice(2)) : p);
@@ -73,6 +75,7 @@ export async function paths() {
     state: expand(s.state),
     libraryIndex: expand(s.libraryIndex),
     cache: expand(s.cache),
+    rekordboxIndex: expand(s.rekordboxIndex),
   };
 }
 

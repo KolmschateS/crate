@@ -72,6 +72,21 @@ The app calls the engine; you can also run it yourself. Every command takes `--s
 
 `uv run crate --help` lists every command and flag.
 
+## Rekordbox
+
+Crate can read your Rekordbox 7 library and hand it new tracks. It never opens, writes or locks anything in the Rekordbox folder.
+
+- `uv run crate rekordbox-sync` copies `master.db` (with its `-wal` and `-shm` files) from `~/Library/Pioneer/rekordbox` into `~/Music/Crate/.crate/rekordbox-snapshot/` and reads only that copy. It writes every Rekordbox track (path, title, artist, BPM, key, genre, rating, whether the file exists) to `~/Music/Crate/.crate/rekordbox.json`, and reports how many DJ-folder tracks Rekordbox does not have yet.
+- `uv run crate rekordbox-playlist [--name NAME]` writes those not-yet-imported tracks as a rekordbox XML playlist to `~/Music/Crate/Rekordbox/crate-<date-time>.xml`. Run `rekordbox-sync` first.
+
+To import the XML in Rekordbox 7:
+
+1. Preferences > Advanced > Database > rekordbox xml > Imported Library: pick the XML file.
+2. Preferences > View > Layout: turn on "rekordbox xml" so it shows in the tree.
+3. Open rekordbox xml in the tree and drag the playlist into Collection or into a playlist.
+
+The folders are the `rekordbox`, `rekordboxIndex` and `rekordboxExport` keys in `settings.json`.
+
 ## Development
 
 ```sh

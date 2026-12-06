@@ -1,0 +1,78 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { plural, send } from "@/lib/client";
+import type { Job, JobType } from "@/lib/types";
+
+export const JOB_LABEL: Record<JobType, string> = {
+  scan: "Scanning sources",
+  index: "Indexing DJ folder",
+  apply: "Applying approved tracks",
+  lookup: "Looking up on Discogs",
+  research: "Researching tracks",
+};
+
+type ApplyResult = { results?: { id: string; action: string; status: string; error?: string }[] };
+
+function announce(job: Job) {
+  if (job.status === "error") return toast.error(`${JOB_LABEL[job.type]} failed`, { description: job.error });
+  const r = (job.result ?? {}) as Record<string, number>;
+  if (job.type === "scan") toast.success("Scan finished", { description: `${r.added ?? 0} added · ${r.updated ?? 0} updated · ${r.removed ?? 0} removed · ${r.total ?? 0} in inbox` });
+  if (job.type === "index") toast.success("DJ folder indexed", { description: r.total != null ? plural(r.total, "track") : undefined });
+  if (job.type === "lookup") toast.success("Discogs lookup finished", { description: [`${r.matched ?? 0} matched`, r.possible ? `${r.possible} possible` : "", `${r.unmatched ?? 0} not found`].filter(Boolean).join(" · ") });
+  if (job.type === "research") toast.success("Research finished", { description: "Proposals and questions are updated." });
+  if (job.type === "apply") {
+    const res = (job.result as ApplyResult)?.results ?? [];
+    const ok = (a: string) => res.filter((x) => x.status === "ok" && x.action === a).length;
+    const errs = res.filter((x) => x.status === "error");
+    const description = `Moved ${ok("library")} to the DJ folder · quarantined ${ok("quarantine")} · ${plural(errs.length, "error")}`;
+    if (errs.length) toast.warning("Applied with errors", { description: [description, ...errs.slice(0, 3).map((e) => e.error ?? e.id)].join("\n"), duration: 12000 });
+    else toast.success("Applied", { description });
+  }
+}
+
+type Ctx = { jobs: Partial<Record<JobType, Job>>; start: (t: JobType) => Promise<void>; finished: number };
+const JobsContext = createContext<Ctx>({ jobs: {}, start: async () => {}, finished: 0 });
+export const useJobs = () => useContext(JobsContext);
+
+export function JobsProvider({ children }: { children: React.ReactNode }) {
+  const [jobs, setJobs] = useState<Partial<Record<JobType, Job>>>({});
+  const [finished, setFinished] = useState(0);
+  const jobsRef = useRef(jobs);
+  useEffect(() => {
+    jobsRef.current = jobs;
+  }, [jobs]);
+
+  const start = useCallback(async (type: JobType) => {
+    const { ok, status, data } = await send<Job & { error?: string; id?: string }>("/api/jobs", { type });
+    if (ok) return setJobs((j) => ({ ...j, [type]: data }));
+    if (status === 409 && data.id) {
+      const r = await fetch(`/api/jobs/${data.id}`).then((r) => r.json() as Promise<Job>);
+      return setJobs((j) => ({ ...j, [type]: r }));
+    }
+    toast.error(`Could not start: ${JOB_LABEL[type].toLowerCase()}`, { description: data.error });
+  }, []);
+
+  const running = Object.values(jobs).some((j) => j?.status === "running");
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(async () => {
+      for (const job of Object.values(jobsRef.current)) {
+        if (job?.status !== "running") continue;
+        const r = await fetch(`/api/jobs/${job.id}`, { cache: "no-store" });
+        if (!r.ok) continue;
+        const next = (await r.json()) as Job;
+        setJobs((j) => ({ ...j, [next.type]: next }));
+        if (next.status !== "running") {
+          announce(next);
+          setFinished((n) => n + 1);
+        }
+      }
+    }, 800);
+    return () => clearInterval(t);
+  }, [running]);
+
+  const value = useMemo(() => ({ jobs, start, finished }), [jobs, start, finished]);
+  return <JobsContext.Provider value={value}>{children}</JobsContext.Provider>;
+}

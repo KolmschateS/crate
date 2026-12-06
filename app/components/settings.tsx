@@ -1,0 +1,139 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Plus, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { send, useJson } from "@/lib/client";
+import type { Settings } from "@/lib/server/config";
+import { cn } from "@/lib/utils";
+
+function Field({ id, label, hint, children }: { id?: string; label: string; hint: string; children: React.ReactNode }) {
+  return (
+    <div className="grid gap-3 border-b py-6 last:border-0 md:grid-cols-[240px_1fr] md:gap-8">
+      <div className="space-y-1">
+        <Label htmlFor={id} className="text-sm font-medium">{label}</Label>
+        <p className="text-sm text-muted-foreground">{hint}</p>
+      </div>
+      <div className="min-w-0 space-y-2">{children}</div>
+    </div>
+  );
+}
+
+function DiscogsSection() {
+  const { data, reload } = useJson<{ set?: boolean }>("/api/discogs-token");
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const call = async (method: "PUT" | "DELETE") => {
+    setBusy(true);
+    const r = await send<{ error?: string }>("/api/discogs-token", method === "PUT" ? { token: token.trim() } : {}, method);
+    setBusy(false);
+    if (r.ok) {
+      setToken("");
+      toast.success(method === "PUT" ? "Discogs token saved" : "Discogs token removed");
+    } else toast.error("Could not update the Discogs token", { description: r.data.error });
+    reload();
+  };
+  return (
+    <form
+      className="mt-6 rounded-xl border bg-card px-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (token.trim()) call("PUT");
+      }}
+    >
+      <Field id="discogs-token" label="Discogs" hint="Create a personal token at discogs.com → Settings → Developers.">
+        <p className="text-sm">
+          <span className={cn("mr-2 inline-block size-1.5 rounded-full align-middle", data?.set ? "bg-ok" : "bg-muted-foreground/50")} />
+          {data ? (data.set ? "Connected" : "Not set") : "Checking…"}
+        </p>
+        <div className="flex gap-2">
+          <Input
+            id="discogs-token"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={200}
+            placeholder={data?.set ? "Paste a new token to replace it" : "Personal access token"}
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+          />
+          <Button type="submit" disabled={busy || !token.trim()}>Save</Button>
+        </div>
+        {data?.set && (
+          <Button type="button" variant="ghost" size="sm" className="-ml-2.5 text-muted-foreground" disabled={busy} onClick={() => call("DELETE")}>
+            Remove token
+          </Button>
+        )}
+      </Field>
+    </form>
+  );
+}
+
+export function SettingsView() {
+  const { data, reload } = useJson<Settings & { libraryExists?: boolean }>("/api/settings");
+  const [form, setForm] = useState<Pick<Settings, "sources" | "library" | "quarantine"> | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    // Seed the form once the settings arrive.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (data && !form) setForm({ sources: data.sources, library: data.library, quarantine: data.quarantine });
+  }, [data, form]);
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form) return;
+    setBusy(true);
+    const body = { ...form, sources: form.sources.map((s) => s.trim()).filter(Boolean), library: form.library.trim(), quarantine: form.quarantine.trim() };
+    const r = await send<{ error?: string }>("/api/settings", body, "PUT");
+    setBusy(false);
+    if (r.ok) {
+      setForm(body);
+      reload();
+      toast.success("Settings saved");
+    } else toast.error("Could not save settings", { description: r.data.error });
+  };
+
+  const setSource = (i: number, v: string) => form && setForm({ ...form, sources: form.sources.map((s, j) => (j === i ? v : s)) });
+
+  return (
+    <div className="mx-auto max-w-4xl px-4 py-6 md:px-10 md:py-10">
+      <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+      <p className="mt-1 text-sm text-muted-foreground">Folders Crate reads from and writes to. Paths are absolute or start with ~.</p>
+      {form && (
+        <form onSubmit={save} className="mt-6">
+          <div className="rounded-xl border bg-card px-5">
+            <Field label="Sources" hint="Folders scanned for new downloads, such as Soulseek and Downloads.">
+              {form.sources.map((s, i) => (
+                <div key={i} className="flex gap-2">
+                  <Input aria-label={`Source ${i + 1}`} value={s} placeholder="~/Soulseek" onChange={(e) => setSource(i, e.target.value)} className="font-mono text-[13px]" />
+                  <Button type="button" variant="ghost" size="icon" aria-label={`Remove source ${i + 1}`} onClick={() => setForm({ ...form, sources: form.sources.filter((_, j) => j !== i) })}>
+                    <X />
+                  </Button>
+                </div>
+              ))}
+              <Button type="button" variant="outline" size="sm" onClick={() => setForm({ ...form, sources: [...form.sources, ""] })}>
+                <Plus /> Add source
+              </Button>
+            </Field>
+            <Field id="library" label="DJ folder" hint="Approved tracks land here as AIFF. Rekordbox reads this folder.">
+              <Input id="library" value={form.library} onChange={(e) => setForm({ ...form, library: e.target.value })} className="font-mono text-[13px]" />
+              {data?.libraryExists === false && (
+                <p className="text-sm text-suspect">This folder does not exist yet. Pick your existing DJ folder, or Crate creates it when it adds the first track.</p>
+              )}
+            </Field>
+            <Field id="quarantine" label="Quarantine" hint="Fakes and broken files are moved here unchanged.">
+              <Input id="quarantine" value={form.quarantine} onChange={(e) => setForm({ ...form, quarantine: e.target.value })} className="font-mono text-[13px]" />
+            </Field>
+          </div>
+          <div className="mt-4 flex justify-end">
+            <Button type="submit" disabled={busy}>Save settings</Button>
+          </div>
+        </form>
+      )}
+      <DiscogsSection />
+    </div>
+  );
+}

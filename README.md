@@ -1,0 +1,100 @@
+# Crate
+
+A local app for DJs. Crate scans your download folders (Soulseek, Downloads), catches fake bitrates with spectrum analysis, looks up releases on Discogs, and lets you approve tracks. Approved tracks are converted to AIFF in one DJ folder that Rekordbox reads. You can also browse your DJ folder with a spectrogram and a player.
+
+Everything runs on your machine: a Python engine (`crate/`) and a Next.js web app (`app/`) that calls it.
+
+## Requirements
+
+- macOS or Linux
+- [ffmpeg](https://ffmpeg.org) (`ffmpeg` and `ffprobe` on your PATH)
+- [uv](https://docs.astral.sh/uv/) (installs Python 3.12+ and the engine's dependencies)
+- [Bun](https://bun.sh) (or Node 20+)
+- Optional: a [Discogs personal token](https://www.discogs.com/settings/developers) for release lookups
+- Optional: the [Claude Code CLI](https://docs.claude.com/en/docs/claude-code) (`claude`) for "Ask Claude", which researches tracks Discogs did not find
+
+## Quick start
+
+```sh
+git clone <this repo> crate
+cd crate
+make setup   # uv sync + bun install
+make start   # builds the app and serves it
+```
+
+Open http://127.0.0.1:3000 and go to **Settings**:
+
+1. Set your **Sources** (folders to scan) and your **DJ folder**. Defaults: `~/Soulseek Downloads/complete`, `~/Downloads` and `~/Music/DJ`. A source that does not exist is skipped.
+2. Paste your **Discogs** token.
+
+Then press **Scan** in the Inbox, review the tracks, approve and apply.
+
+## Where your data lives
+
+Crate keeps its own files in `~/Music/Crate/.crate/`, never in this repo:
+
+| File | What |
+|------|------|
+| `settings.json` | Sources, DJ folder, quarantine folder and the paths below. Created with defaults on first run. |
+| `state.json` | The inbox: scanned tracks, your answers, lookups |
+| `library.json` | Index of your DJ folder (tags, quality, spectrum) |
+| `scan-cache.json` | Analysis per downloaded file, so a rescan only analyzes new or changed files |
+| `cache/` | Spectrogram images |
+| `discogs-token` | Your Discogs token (mode 600, never printed or logged) |
+
+Suspect files go to `~/Music/Crate/Quarantine` by default. Set `CRATE_SETTINGS` to use another settings file.
+
+## Safety
+
+- Your DJ folder is only read. Crate never moves, renames or retags files that are already there; it only adds new AIFF files, and never overwrites an existing name.
+- A downloaded original is removed only after its AIFF was written and tagged successfully, and only when it lies inside one of your sources.
+- Tracks you mark as fake or broken are moved unchanged to the quarantine folder.
+
+## Verdicts
+
+- `ok`: the frequency cutoff fits the claimed quality (lossless/320 about 19.5 to 22 kHz, 256 about 19, 192 about 18 to 19, 128 about 16).
+- `suspect`: the cutoff is far below the claim, such as a "320" or FLAC that stops at 16 kHz. That is almost always an upscaled 128 kbps file. Check the spectrogram.
+- `broken`: ffprobe or ffmpeg cannot read or decode the file.
+
+## CLI
+
+The app calls the engine; you can also run it yourself. Every command takes `--settings <file>` and prints one JSON object. Long commands print progress as JSON lines on stderr.
+
+| Command | What it does |
+|---------|--------------|
+| `uv run crate scan [--no-cache]` | Scan all sources into the inbox state |
+| `uv run crate index` | Build or refresh the index of your DJ folder (read-only) |
+| `uv run crate lookup [--limit N]` | Look up inbox tracks on Discogs (max 60 requests per minute) |
+| `uv run crate apply-approved` | Convert approved tracks to AIFF in the DJ folder; move quarantined ones |
+| `uv run crate answer` | Store an answer from stdin, e.g. `{"kind":"track","id":"<id>","answer":"approve"}` |
+| `uv run crate patch [--json '<patch>']` | Deep-merge a change into the state; never touches your answers |
+| `uv run crate token --set \| --status \| --clear` | Store (from stdin), check or remove the Discogs token |
+
+`uv run crate --help` lists every command and flag.
+
+## Development
+
+```sh
+make dev    # Next.js dev server on 127.0.0.1:3000
+make test   # pytest + vitest
+make lint   # ruff + eslint
+```
+
+The engine tests need `ffmpeg`. The app tests use a fake engine (`app/test/fake-crate.mjs`). See [app/README.md](app/README.md) for app notes.
+
+## Project layout
+
+```
+crate/               Python engine: scan, index, Discogs lookup, apply, state
+tests/               Engine tests (pytest)
+research-prompt.md   Prompt for "Ask Claude" research
+app/                 Next.js web app (Bun)
+  app/               Pages and API routes
+  components/        UI
+  lib/server/        Settings, engine calls, background jobs
+  test/              Route tests with a fake engine
+```
+
+## License
+
+MIT, see [LICENSE](LICENSE).

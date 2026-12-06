@@ -1,0 +1,60 @@
+#!/usr/bin/env node
+// Stand-in for `uv run crate` in tests and fixture runs: same argv, stdout and stderr contract.
+// FAKE_CRATE_LOG, if set, gets one JSON line {argv, stdin} per call.
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+const argv = process.argv.slice(2);
+const [cmd] = argv;
+const stdin = readFileSync(0, "utf8");
+if (process.env.FAKE_CRATE_LOG) appendFileSync(process.env.FAKE_CRATE_LOG, JSON.stringify({ argv, stdin }) + "\n");
+const settings = argv[argv.indexOf("--settings") + 1] ?? ".";
+const tokenFile = path.join(path.dirname(settings), "discogs-token");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const delay = Number(process.env.FAKE_CRATE_DELAY_MS ?? 50);
+const progress = async (total) => {
+  for (let done = 1; done <= total; done++) {
+    process.stderr.write(JSON.stringify({ event: "progress", done, total, file: `track-${done}.mp3` }) + "\n");
+    await sleep(delay);
+  }
+};
+
+if (process.env.FAKE_CRATE_FAIL) {
+  process.stderr.write("boom: engine failed\n");
+  process.exit(1);
+}
+if (cmd === "scan") {
+  await progress(3);
+  console.log(JSON.stringify({ added: 1, updated: 2, removed: 0, total: 3 }));
+} else if (cmd === "index") {
+  await progress(4);
+  console.log(JSON.stringify({ total: 4 }));
+} else if (cmd === "apply-approved") {
+  await progress(2);
+  console.log(JSON.stringify({ results: [
+    { id: "t1", action: "library", status: "ok", dest: "/x/Techno/A - B.aiff" },
+    { id: "t2", action: "quarantine", status: "error", error: "source is not a file" },
+  ] }));
+} else if (cmd === "lookup") {
+  if (!existsSync(tokenFile)) {
+    console.log(JSON.stringify({ error: "no Discogs token" }));
+    process.exit(1);
+  }
+  await progress(3);
+  console.log(JSON.stringify({ looked: 4, matched: 2, possible: 1, unmatched: 1 }));
+} else if (cmd === "token") {
+  // Like the engine: --set and --clear print {ok:true}; only --status prints {set}.
+  if (argv.includes("--set")) writeFileSync(tokenFile, stdin);
+  if (argv.includes("--clear")) rmSync(tokenFile, { force: true });
+  console.log(JSON.stringify(argv.includes("--status") ? { set: existsSync(tokenFile) } : { ok: true }));
+} else if (cmd === "answer") {
+  const body = JSON.parse(stdin);
+  if (body.answer === "bad") {
+    console.log(JSON.stringify({ error: "answer not allowed" }));
+    process.exit(1);
+  }
+  console.log(JSON.stringify(body.kind === "bulk" ? { ok: true, count: body.ids.length } : { ok: true }));
+} else {
+  console.log(JSON.stringify({ error: `unknown command ${cmd}` }));
+  process.exit(1);
+}

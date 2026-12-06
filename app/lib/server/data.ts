@@ -1,0 +1,24 @@
+import { paths, readJsonCached } from "./config";
+import { inside } from "./http";
+import type { CrateState, LibraryIndex } from "@/lib/types";
+
+export async function readState(): Promise<CrateState> {
+  const s = await readJsonCached<CrateState>((await paths()).state);
+  return { meta: s?.meta ?? {}, tracks: s?.tracks ?? {}, questions: s?.questions ?? {} };
+}
+
+export async function readIndex(): Promise<LibraryIndex | null> {
+  return readJsonCached<LibraryIndex>((await paths()).libraryIndex);
+}
+
+type Raw = { path?: unknown; spectrogram_png?: unknown };
+
+/** Looks up a track's audio file or spectrogram by id and returns its real path if it lies inside the allowed roots. */
+export async function trackFile(scope: string, id: string, key: "path" | "spectrogram_png") {
+  const p = await paths();
+  const tracks: Record<string, Raw> | undefined =
+    scope === "inbox" ? (await readState()).tracks : scope === "library" ? (await readIndex())?.tracks : undefined;
+  const t = tracks && Object.hasOwn(tracks, id) ? tracks[id] : undefined;
+  if (!t) return null;
+  return key === "path" ? inside(t.path, [...p.sources, p.library, p.quarantine]) : inside(t.spectrogram_png, [p.cache]);
+}

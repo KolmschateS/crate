@@ -1,0 +1,540 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { Check, ChevronRight, ExternalLink, MoreHorizontal, Radar, Search, ShieldAlert, SkipForward, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Section, TrackSheet, VerdictDot, trackName } from "@/components/track-sheet";
+import { useJobs } from "@/components/jobs";
+import { isTyping, plural, safeUrl, send, useJson } from "@/lib/client";
+import { ANSWER_LABEL, FILTERS, STATUS_LABEL, byOrder, isAnswered, isApproved, isDone, isUnmatched, needsLookup, needsReview, releaseInfo, type Filter } from "@/lib/inbox";
+import type { CrateState, InboxTrack, LibraryPage, Question } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+type Bulk = "approve" | "quarantine" | "skip";
+const BULK_DONE: Record<Bulk, string> = { approve: "Approved", quarantine: "Marked for quarantine", skip: "Skipped" };
+
+async function post<T = object>(body: object) {
+  const r = await send<T & { error?: string }>("/api/answer", body);
+  if (!r.ok) toast.error("Could not save your answer", { description: r.data.error });
+  return r.ok ? r.data : null;
+}
+
+const Chip = ({ children, className }: { children: React.ReactNode; className?: string }) => (
+  <span className={cn("inline-flex h-5 max-w-full items-center truncate rounded-full bg-muted px-2 text-xs text-foreground", className)}>{children}</span>
+);
+
+function StatusCell({ t }: { t: InboxTrack }) {
+  const label = t.error ? "Apply failed" : t.status && STATUS_LABEL[t.status] ? STATUS_LABEL[t.status] : t.answer ? ANSWER_LABEL[t.answer] ?? t.answer : null;
+  return (
+    <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+      {label && <span className={cn("shrink-0", t.error && "text-broken")}>{label}</span>}
+      {t.chosenGenre && <Chip>{t.chosenGenre}</Chip>}
+    </span>
+  );
+}
+
+function Quality({ t }: { t: InboxTrack }) {
+  return (
+    <span className="inline-flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
+      <VerdictDot verdict={t.verdict} />
+      {t.cutoffKhz != null ? `${t.cutoffKhz} kHz` : "–"}
+    </span>
+  );
+}
+
+function QuestionCard({ q, about, onSaved }: { q: Question; about?: string; onSaved: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState(q.note ?? "");
+  const [busy, setBusy] = useState(false);
+  const options = Array.isArray(q.options) ? q.options : [];
+  const pick = async (o: string) => {
+    setBusy(true);
+    if (await post({ kind: "question", id: q.id, answer: o, ...(note.trim() ? { note: note.trim() } : {}) })) setOpen(false);
+    setBusy(false);
+    onSaved();
+  };
+  if (isAnswered(q) && !open) {
+    return (
+      <div className="flex items-center justify-between gap-4 rounded-lg bg-muted/40 px-3 py-2.5">
+        <p className="min-w-0 text-sm">
+          <span className="text-muted-foreground">{q.title}</span> <span>{q.answer}</span>
+        </p>
+        <Button variant="ghost" size="xs" onClick={() => setOpen(true)}>Change</Button>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-2.5 rounded-lg bg-muted/40 p-3">
+      <div className="min-w-0">
+        <p className="text-sm font-medium">{q.title}</p>
+        {about && <p className="truncate text-xs text-muted-foreground">{about}</p>}
+        {q.body && <p className="mt-1 line-clamp-3 text-xs whitespace-pre-wrap text-muted-foreground">{q.body}</p>}
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {options.map((o, i) => (
+          <Button key={o} size="xs" variant="outline" disabled={busy} aria-pressed={q.answer === o} onClick={() => pick(o)}>
+            {o}
+            {i === 0 && <span className="font-normal text-muted-foreground">suggested</span>}
+          </Button>
+        ))}
+      </div>
+      <Label htmlFor={`qn-${q.id}`} className="sr-only">Note for Claude</Label>
+      <Input id={`qn-${q.id}`} className="h-7 text-xs" placeholder="Optional note for Claude" value={note} onChange={(e) => setNote(e.target.value)} />
+    </div>
+  );
+}
+
+function Questions({ questions, tracks, onSaved }: { questions: Question[]; tracks: InboxTrack[]; onSaved: () => void }) {
+  const [expanded, setExpanded] = useState(false);
+  const [showAnswered, setShowAnswered] = useState(false);
+  const open = questions.filter((q) => !isAnswered(q));
+  const answered = questions.length - open.length;
+  const shown = showAnswered ? questions : open;
+  return (
+    <section className="space-y-3">
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((e) => !e)}
+          className="inline-flex items-center gap-1.5 text-sm font-medium hover:text-foreground"
+        >
+          <ChevronRight className={cn("size-4 text-muted-foreground transition-transform", expanded && "rotate-90")} />
+          {open.length ? plural(open.length, "question") + " open" : "No open questions"}
+        </button>
+        {expanded && answered > 0 && (
+          <button type="button" className="text-xs text-muted-foreground underline-offset-4 hover:underline" onClick={() => setShowAnswered((s) => !s)}>
+            {showAnswered ? "hide answered" : `show answered (${answered})`}
+          </button>
+        )}
+      </div>
+      {expanded && shown.length > 0 && (
+        <div className="grid items-start gap-2 lg:grid-cols-2">
+          {shown.map((x) => {
+            const t = x.trackId ? tracks.find((t) => t.id === x.trackId) : undefined;
+            return <QuestionCard key={x.id} q={x} about={t ? trackName(t) : undefined} onSaved={onSaved} />;
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ReleaseBlock({ t }: { t: InboxTrack }) {
+  const r = releaseInfo(t);
+  if (r.kind === "none") return <p className="text-sm text-muted-foreground">No release info yet.</p>;
+  if (r.kind === "research") {
+    return (
+      <div className="space-y-2">
+        <p className="text-xs text-muted-foreground">From research{r.confidence ? ` · ${r.confidence}` : ""}</p>
+        <p className="text-sm">{[r.label, r.year].filter((x) => x !== undefined && x !== "").join(" · ") || "–"}</p>
+        {r.sources.length > 0 && (
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {r.sources.map((s) => (
+              <a key={s.url} href={s.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+                {s.label || new URL(s.url).hostname}
+                <ExternalLink className="size-3" />
+              </a>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+  const d = r.discogs;
+  const styles = Array.isArray(d.styles) ? d.styles : [];
+  const possible = r.kind === "possible";
+  return (
+    <div className={cn("space-y-2", possible && "text-muted-foreground")}>
+      {possible && <p className="text-xs">Possible match · Not confirmed — not used for tags</p>}
+      {safeUrl(d.url) ? (
+        <a href={d.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm font-medium underline-offset-4 hover:underline">
+          {d.title || "Release on Discogs"}
+          <ExternalLink className="size-3.5 text-muted-foreground" />
+        </a>
+      ) : (
+        <p className="text-sm font-medium">{d.title}</p>
+      )}
+      <p className="text-sm text-muted-foreground">{[d.label, d.catno, d.year].filter((x) => x !== undefined && x !== "" && x !== null).join(" · ") || "–"}</p>
+      {!possible && styles.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {styles.map((s) => <Chip key={s} className="text-muted-foreground">{s}</Chip>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function GenrePicker({ t, known, onSaved }: { t: InboxTrack; known: string[]; onSaved: () => void }) {
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const chosen = t.chosenGenre ?? "";
+  const suggestions = (Array.isArray(t.genreSuggestions) ? t.genreSuggestions : []).slice(0, 3);
+  const done = isDone(t);
+  const save = async (genre: string) => {
+    setBusy(true);
+    if (await post({ kind: "genre", id: t.id, genre })) setValue("");
+    setBusy(false);
+    onSaved();
+  };
+  return (
+    <div className="space-y-4">
+      <div className="flex min-h-9 items-center justify-between gap-3 rounded-lg bg-muted/40 px-3 py-2">
+        {chosen ? (
+          <p className="min-w-0 text-sm">
+            <span className="font-medium">{chosen}</span>
+            <span className="text-muted-foreground"> · written to the genre tag</span>
+          </p>
+        ) : (
+          <p className="text-sm">
+            <span className="font-medium">No genre</span>
+            <span className="text-muted-foreground"> · Genre tag stays empty</span>
+          </p>
+        )}
+        {chosen && !done && (
+          <Button variant="ghost" size="xs" disabled={busy} onClick={() => save("")}>
+            <X /> Clear
+          </Button>
+        )}
+      </div>
+      {suggestions.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-xs text-muted-foreground">Suggested</p>
+          <div className="flex flex-wrap gap-1.5">
+            {suggestions.map((g) => (
+              <Button
+                key={g}
+                size="sm"
+                variant={g === chosen ? "default" : "outline"}
+                className="rounded-full"
+                disabled={busy || done}
+                aria-pressed={g === chosen}
+                onClick={() => save(g === chosen ? "" : g)}
+              >
+                {g === chosen && <Check />}
+                {g}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (value.trim()) save(value.trim());
+        }}
+      >
+        <Label htmlFor={`genre-${t.id}`} className="sr-only">Other genre</Label>
+        <Input id={`genre-${t.id}`} list={`genres-${t.id}`} maxLength={60} placeholder="Other genre…" value={value} disabled={done} onChange={(e) => setValue(e.target.value)} />
+        <datalist id={`genres-${t.id}`}>
+          {known.map((g) => <option key={g} value={g} />)}
+        </datalist>
+        <Button type="submit" variant="secondary" disabled={busy || done || !value.trim()}>Set</Button>
+      </form>
+    </div>
+  );
+}
+
+function InboxDetail({ t, known, onAnswer, onSaved }: { t: InboxTrack; known: string[]; onAnswer: (a: Bulk) => void; onSaved: () => void }) {
+  const done = isDone(t);
+  return (
+    <>
+      <Section title="Release">
+        <ReleaseBlock t={t} />
+        {t.duplicate_of && <p className="text-sm text-muted-foreground">Possible duplicate of {t.duplicate_of}</p>}
+        {t.error && <p className="text-sm text-broken">Apply failed: {t.error}</p>}
+      </Section>
+      <Section title="Genre">
+        <GenrePicker t={t} known={known} onSaved={onSaved} />
+      </Section>
+      <div className="sticky bottom-0 -mx-5 space-y-2 border-t bg-popover px-5 py-4">
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={done} aria-pressed={t.answer === "approve"} onClick={() => onAnswer("approve")}>
+            <Check /> Approve <kbd className="ml-1 text-[10px] opacity-60 max-md:hidden">A</kbd>
+          </Button>
+          <Button variant="secondary" disabled={done} aria-pressed={t.answer === "quarantine"} onClick={() => onAnswer("quarantine")}>
+            <ShieldAlert /> Quarantine <kbd className="ml-1 text-[10px] opacity-60 max-md:hidden">Q</kbd>
+          </Button>
+          <Button variant="ghost" disabled={done} aria-pressed={t.answer === "skip"} onClick={() => onAnswer("skip")}>
+            <SkipForward /> Skip <kbd className="ml-1 text-[10px] opacity-60 max-md:hidden">S</kbd>
+          </Button>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          <StatusLine t={t} />
+          <span className="max-md:hidden"> · j/k next/previous · space play/pause</span>
+        </p>
+      </div>
+    </>
+  );
+}
+
+const StatusLine = ({ t }: { t: InboxTrack }) =>
+  t.error ? "Apply failed" : t.status && STATUS_LABEL[t.status] ? STATUS_LABEL[t.status] : t.answer ? ANSWER_LABEL[t.answer] ?? t.answer : "Waiting for your decision";
+
+export function InboxView() {
+  const { jobs, start, finished } = useJobs();
+  const { data, reload } = useJson<CrateState>("/api/state", 3000, [finished]);
+  const libGenres = useJson<LibraryPage>("/api/library?limit=0", 0, [finished]).data?.genres;
+  const [filter, setFilterState] = useState<Filter>("review");
+  const [q, setQ] = useState("");
+  const [selected, setCurrent] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [busyBulk, setBusyBulk] = useState(false);
+  const audio = useRef<HTMLAudioElement>(null);
+
+  const tracks = useMemo(() => byOrder(data?.tracks) as InboxTrack[], [data]);
+  const questions = useMemo(() => byOrder(data?.questions) as Question[], [data]);
+  const known = useMemo(
+    () => [...new Set([...(libGenres ?? []), ...tracks.map((t) => t.chosenGenre ?? "")].filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [libGenres, tracks],
+  );
+  const list = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    const rank: Record<string, number> = { suspect: 0, broken: 1, ok: 2 };
+    return tracks
+      .filter(FILTERS[filter].test)
+      .filter((t) => !needle || [t.artist, t.title, t.file, t.sourceName, t.chosenGenre].some((x) => String(x ?? "").toLowerCase().includes(needle)))
+      .sort((a, b) => (rank[a.verdict ?? "broken"] ?? 1) - (rank[b.verdict ?? "broken"] ?? 1));
+  }, [tracks, filter, q]);
+  const current = tracks.find((t) => t.id === selected) ?? null;
+  const approved = tracks.filter(isApproved).length;
+  const toLookUp = tracks.filter(needsLookup).length;
+  const unmatched = tracks.filter(isUnmatched).length;
+  const suspects = tracks.filter((t) => t.verdict === "suspect" && needsReview(t));
+  const dupes = tracks.filter((t) => t.duplicate_of && needsReview(t));
+  const visiblePicked = list.filter((t) => picked.has(t.id));
+  const pickedIds = visiblePicked.map((t) => t.id);
+  const reviewCount = tracks.filter(needsReview).length;
+
+  const setFilter = (f: Filter) => {
+    setFilterState(f);
+    setPicked(new Set());
+  };
+  const togglePick = (id: string) =>
+    setPicked((p) => {
+      const n = new Set(p);
+      if (!n.delete(id)) n.add(id);
+      return n;
+    });
+  const allPicked = list.length > 0 && visiblePicked.length === list.length;
+
+  const respond = async (t: InboxTrack, a: Bulk) => {
+    if (isDone(t)) return;
+    await post({ kind: "track", id: t.id, answer: a });
+    reload();
+  };
+  const bulk = async (ids: string[], a: Bulk) => {
+    if (!ids.length) return;
+    setBusyBulk(true);
+    const r = await post<{ count?: number }>({ kind: "bulk", ids, answer: a });
+    setBusyBulk(false);
+    if (r) {
+      toast.success(`${BULK_DONE[a]}: ${plural(r.count ?? ids.length, "track")}`);
+      setPicked(new Set());
+    }
+    reload();
+  };
+
+  // Keyboard: j/k move, a/q/s answer, space play/pause.
+  const keys = useRef({ list, current, open, respond });
+  useEffect(() => {
+    keys.current = { list, current, open, respond };
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+      const { list, current, respond } = keys.current;
+      const i = current ? list.findIndex((t) => t.id === current.id) : -1;
+      if (e.key === "j" || e.key === "k") {
+        const next = list[Math.min(list.length - 1, Math.max(0, i + (e.key === "j" ? 1 : -1)))];
+        if (next) {
+          setCurrent(next.id);
+          document.getElementById(`row-${next.id}`)?.scrollIntoView({ block: "nearest" });
+        }
+      } else if (current && e.key === "a") respond(current, "approve");
+      else if (current && e.key === "q") respond(current, "quarantine");
+      else if (current && e.key === "s") respond(current, "skip");
+      else if (e.key === " " && keys.current.open && audio.current) {
+        e.preventDefault();
+        if (audio.current.paused) audio.current.play().catch(() => {});
+        else audio.current.pause();
+      } else if (e.key === "Enter" && current) setOpen(true);
+      else return;
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const busy = (t: "scan" | "apply" | "research" | "lookup" | "index") => jobs[t]?.status === "running";
+  const summary = data?.meta.summary || (data ? `${plural(reviewCount, "track")} to review` : "");
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-8 px-4 py-6 md:px-10 md:py-10">
+      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <div className="min-w-0 flex-1 space-y-1">
+          <h1 className="text-2xl font-semibold tracking-tight">{data?.meta.title || "Inbox"}</h1>
+          <p className="truncate text-sm text-muted-foreground" title={summary}>{summary}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" disabled={busy("lookup")} onClick={() => start("lookup")}>
+            Look up on Discogs
+            {toLookUp > 0 && <span className="text-xs text-muted-foreground tabular-nums">{toLookUp}</span>}
+          </Button>
+          <Button variant="secondary" disabled={!approved || busy("apply")} onClick={() => start("apply")}>
+            Apply <span className="text-xs text-muted-foreground tabular-nums">{approved}</span>
+          </Button>
+          <Button disabled={busy("scan")} onClick={() => start("scan")}>Scan</Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="More actions" />}>
+              <MoreHorizontal />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-auto min-w-56">
+              {unmatched > 0 && (
+                <DropdownMenuItem disabled={busy("research")} onClick={() => start("research")}>
+                  Ask Claude about {unmatched} unmatched
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem disabled={busy("index")} onClick={() => start("index")}>Reindex library</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </header>
+
+      {questions.length > 0 && <Questions questions={questions} tracks={tracks} onSaved={reload} />}
+
+      {data && tracks.length === 0 ? (
+        <div className="flex flex-col items-center gap-3 px-6 py-20 text-center">
+          <Radar className="size-8 text-muted-foreground" />
+          <div>
+            <p className="font-medium">Your inbox is empty</p>
+            <p className="text-sm text-muted-foreground">Scan your download folders to check new tracks.</p>
+          </div>
+        </div>
+      ) : (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="-mx-4 max-w-[100vw] overflow-x-auto px-4 md:mx-0 md:px-0">
+              <div className="inline-flex rounded-lg bg-muted p-0.5" role="group" aria-label="Filter tracks">
+                {(Object.keys(FILTERS) as Filter[]).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-pressed={filter === k}
+                    onClick={() => setFilter(k)}
+                    className="inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-sm whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
+                  >
+                    {FILTERS[k].label}
+                    <span className="text-xs tabular-nums opacity-70">{tracks.filter(FILTERS[k].test).length}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="relative ml-auto w-full sm:w-56">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input type="search" aria-label="Search tracks" placeholder="Search" className="border-transparent bg-muted/50 pl-8 shadow-none" value={q} onChange={(e) => setQ(e.target.value)} />
+            </div>
+          </div>
+
+          {(suspects.length > 0 || dupes.length > 0) && (
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+              {suspects.length > 0 && (
+                <Button variant="link" className="h-auto p-0 text-muted-foreground hover:text-foreground" disabled={busyBulk} onClick={() => bulk(suspects.map((t) => t.id), "quarantine")}>
+                  {suspects.length === 1 ? "Quarantine the suspect track" : `Quarantine all ${suspects.length} suspect`}
+                </Button>
+              )}
+              {dupes.length > 0 && (
+                <Button variant="link" className="h-auto p-0 text-muted-foreground hover:text-foreground" disabled={busyBulk} onClick={() => bulk(dupes.map((t) => t.id), "skip")}>
+                  {dupes.length === 1 ? "Skip the duplicate" : `Skip all ${dupes.length} duplicates`}
+                </Button>
+              )}
+            </div>
+          )}
+
+          <Table className="table-fixed">
+            <TableHeader>
+              <TableRow className="border-border/60 hover:bg-transparent">
+                <TableHead className="w-9 pr-0 pl-1">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all visible tracks"
+                    className="size-4 accent-primary align-middle"
+                    checked={allPicked}
+                    ref={(el) => { if (el) el.indeterminate = visiblePicked.length > 0 && !allPicked; }}
+                    onChange={() => setPicked(allPicked ? new Set() : new Set(list.map((t) => t.id)))}
+                  />
+                </TableHead>
+                <TableHead className="text-xs font-normal text-muted-foreground">Track</TableHead>
+                <TableHead className="w-28 text-xs font-normal text-muted-foreground max-sm:hidden">Quality</TableHead>
+                <TableHead className="w-44 pr-1 text-xs font-normal text-muted-foreground max-sm:hidden">Status</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {list.map((t) => {
+                const sub = [t.sourceName, t.format].filter(Boolean).join(" · ");
+                return (
+                  <TableRow
+                    key={t.id}
+                    id={`row-${t.id}`}
+                    data-state={t.id === selected || picked.has(t.id) ? "selected" : undefined}
+                    className={cn("cursor-pointer border-border/40", isDone(t) && "opacity-55")}
+                    onClick={() => { setCurrent(t.id); setOpen(true); }}
+                  >
+                    <TableCell className="py-3 pr-0 pl-1 align-top sm:align-middle" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${trackName(t)}`}
+                        className="size-4 accent-primary align-middle"
+                        checked={picked.has(t.id)}
+                        onChange={() => togglePick(t.id)}
+                      />
+                    </TableCell>
+                    <TableCell className="py-3">
+                      <div className="truncate font-medium">{trackName(t)}</div>
+                      <div className="truncate text-xs text-muted-foreground">{sub || t.file}</div>
+                      <div className="mt-1 flex items-center gap-3 sm:hidden">
+                        <Quality t={t} />
+                        <StatusCell t={t} />
+                      </div>
+                    </TableCell>
+                    <TableCell className="py-3 max-sm:hidden"><Quality t={t} /></TableCell>
+                    <TableCell className="py-3 pr-1 max-sm:hidden"><StatusCell t={t} /></TableCell>
+                  </TableRow>
+                );
+              })}
+              {list.length === 0 && (
+                <TableRow className="hover:bg-transparent">
+                  <TableCell colSpan={4} className="py-16 text-center text-muted-foreground">Nothing here.</TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+
+          {visiblePicked.length > 0 && (
+            <div
+              role="toolbar"
+              aria-label="Selected tracks"
+              className="sticky bottom-4 z-20 mx-auto flex w-fit max-w-full items-center gap-0.5 rounded-xl border bg-popover p-1.5 pl-3 shadow-lg max-md:bottom-[calc(4.5rem+env(safe-area-inset-bottom))]"
+            >
+              <span className="mr-2 text-sm whitespace-nowrap tabular-nums">{visiblePicked.length} selected</span>
+              <Button size="sm" disabled={busyBulk} onClick={() => bulk(pickedIds, "approve")}>Approve</Button>
+              <Button size="sm" variant="ghost" disabled={busyBulk} onClick={() => bulk(pickedIds, "quarantine")}>Quarantine</Button>
+              <Button size="sm" variant="ghost" disabled={busyBulk} onClick={() => bulk(pickedIds, "skip")}>Skip</Button>
+              <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => setPicked(new Set())}>Clear</Button>
+            </div>
+          )}
+        </section>
+      )}
+
+      <TrackSheet track={current} scope="inbox" open={open} onOpenChange={setOpen} audioRef={audio}>
+        {current && <InboxDetail key={current.id} t={current} known={known} onAnswer={(a) => respond(current, a)} onSaved={reload} />}
+      </TrackSheet>
+    </div>
+  );
+}

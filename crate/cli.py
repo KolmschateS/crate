@@ -1,0 +1,125 @@
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from crate import discogs, index, settings, state
+from crate.scan import scan
+from crate.sort import apply
+
+
+def existing_dir(value):
+    p = Path(value).expanduser().resolve()
+    if not p.is_dir():
+        raise argparse.ArgumentTypeError(f"not a directory: {value}")
+    return p
+
+
+def emit(data, code=0):
+    print(json.dumps(data, ensure_ascii=False))
+    return code
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="crate", description="Check, tag and sort Soulseek downloads.")
+    sub = parser.add_subparsers(dest="command", required=True)
+    s = sub.add_parser("scan", help="scan all sources into the state (or, with --inbox, print one inbox's tracks)")
+    s.add_argument("--settings", default=settings.DEFAULT_PATH)
+    s.add_argument("--inbox", type=existing_dir, help="legacy mode: scan only this folder")
+    s.add_argument("--library", type=existing_dir)
+    s.add_argument("--cache", type=lambda v: Path(v).expanduser().resolve())
+    s.add_argument("--state", type=lambda v: Path(v).expanduser().resolve(), help="also merge results into this file")
+    s.add_argument("--no-cache", action="store_true", help="re-analyze every file instead of reusing scan-cache.json")
+    i = sub.add_parser("index", help="build or refresh the library index (read-only on the library)")
+    i.add_argument("--settings", default=settings.DEFAULT_PATH)
+    aa = sub.add_parser("apply-approved", help="apply the approved and quarantined tracks in the state")
+    aa.add_argument("--settings", default=settings.DEFAULT_PATH)
+    an = sub.add_parser("answer", help="store the DJ's answer from stdin ({kind, id, answer, edit?, note?})")
+    an.add_argument("--settings", default=settings.DEFAULT_PATH)
+    a = sub.add_parser("apply", help="execute a plan.json and print per-file results as JSON")
+    a.add_argument("--plan", type=Path, required=True)
+    a.add_argument("--inbox", type=existing_dir, required=True, help="only files inside the inbox are moved")
+    a.add_argument("--library", type=existing_dir, required=True)
+    a.add_argument("--quarantine", type=existing_dir, required=True)
+    pt = sub.add_parser("patch", help="deep-merge a JSON patch from stdin into the state (keeps the DJ's answers)")
+    pt.add_argument("--state", type=lambda v: Path(v).expanduser().resolve())
+    pt.add_argument("--settings", default=settings.DEFAULT_PATH)
+    pt.add_argument("--json", dest="patch_json", help="the patch as an argument instead of stdin")
+    tk = sub.add_parser("token", help="set (from stdin), check or clear the Discogs personal token")
+    tk.add_argument("--settings", default=settings.DEFAULT_PATH)
+    mode = tk.add_mutually_exclusive_group(required=True)
+    for flag in ("--set", "--status", "--clear"):
+        mode.add_argument(flag, action="store_true")
+    lk = sub.add_parser("lookup", help="look up proposed tracks on Discogs (release, label, year, style suggestions)")
+    lk.add_argument("--settings", default=settings.DEFAULT_PATH)
+    lk.add_argument("--limit", type=int)
+    args = parser.parse_args(argv)
+
+    if args.command == "scan" and not args.inbox:
+        cfg = settings.load(args.settings)
+        cache_file = cfg["state"].parent / "scan-cache.json"
+        tracks, cached = scan(
+            cfg["sources"], cfg["library"], cfg["cache"], cfg["libraryIndex"], 30, cache_file, args.no_cache
+        )
+        return emit({**state.merge(cfg["state"], tracks, cfg["library"]), "cached": cached})
+    if args.command == "scan" and not (args.library and args.cache):
+        parser.error("--inbox needs --library and --cache")
+    if args.command == "index":
+        cfg = settings.load(args.settings)
+        return emit(index.build(cfg["library"], cfg["libraryIndex"], cfg["cache"]))
+    if args.command == "apply-approved":
+        cfg = settings.load(args.settings)
+        cfg["quarantine"].mkdir(parents=True, exist_ok=True)
+        results = state.apply_approved(cfg["state"], cfg["sources"], cfg["library"], cfg["quarantine"])
+        added = [r["dest"] for r in results if r["action"] == "library" and r["status"] == "ok"]
+        if added:
+            index.build(cfg["library"], cfg["libraryIndex"], cfg["cache"], added)
+        return emit({"results": results})
+    if args.command == "answer":
+        try:
+            body = json.load(sys.stdin)
+        except ValueError:
+            body = None
+        err = (
+            state.answer(settings.load(args.settings)["state"], body)
+            if isinstance(body, dict)
+            else "invalid JSON object"
+        )
+        if err:
+            return emit({"error": err}, 1)
+        return emit({"ok": True, "count": len(body["ids"])} if body.get("kind") == "bulk" else {"ok": True})
+    if args.command == "token":
+        path = discogs.token_path(args.settings)
+        if args.status:
+            return emit({"set": bool(discogs.read_token(path))})
+        if args.clear:
+            path.unlink(missing_ok=True)
+            return emit({"ok": True})
+        value = sys.stdin.read().strip()
+        if not value:
+            return emit({"error": "empty token"}, 1)
+        discogs.set_token(path, value)
+        return emit({"ok": True})
+    if args.command == "lookup":
+        token = discogs.read_token(discogs.token_path(args.settings))
+        if not token:
+            return emit({"error": "no Discogs token"}, 1)
+        out = discogs.lookup(settings.load(args.settings)["state"], token, args.limit)
+        return emit(out, 1 if "error" in out else 0)
+    if args.command == "scan":
+        tracks, _ = scan([args.inbox], args.library, args.cache)
+        if args.state:
+            state.merge(args.state, tracks, args.library)
+        print(json.dumps(tracks, indent=2, ensure_ascii=False))
+        return 0
+    if args.command == "patch":
+        change = json.loads(args.patch_json) if args.patch_json is not None else json.load(sys.stdin)
+        if not isinstance(change, dict):
+            parser.error("patch must be a JSON object")
+        return emit(state.patch(args.state or settings.load(args.settings)["state"], change))
+    plan = json.loads(args.plan.read_text())
+    if not isinstance(plan, list):
+        parser.error("plan must be a JSON list")
+    results = apply(plan, [args.inbox], args.library, args.quarantine)
+    print(json.dumps(results, indent=2, ensure_ascii=False))
+    return int(any(r["status"] == "error" for r in results))

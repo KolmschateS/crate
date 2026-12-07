@@ -72,6 +72,12 @@ export type LibraryTrack = {
   reason?: string;
   spectrum?: Spectrum;
   hasSpectrogram?: boolean;
+  inRekordbox?: boolean | null;
+  rbId?: string;
+  myTags?: string[];
+  rating?: number;
+  color?: string | null;
+  pending?: QueueEntry;
 };
 
 export type LibraryIndex = {
@@ -79,9 +85,52 @@ export type LibraryIndex = {
   tracks: Record<string, LibraryTrack & { path?: string; spectrogram_png?: string | null }>;
 };
 
-export type LibraryPage = { total: number; tracks: LibraryTrack[]; genres: string[]; formats: string[]; indexed: boolean; updatedAt?: string };
+export type RekordboxTrack = {
+  path: string; title: string | null; artist: string | null; bpm: number | null; key: string | null; genre: string | null; rating: number; exists: boolean;
+  myTags?: string[]; color?: string | null; added?: string | null;
+};
+export type Families = Record<string, { color: string; symbol: string }>;
+export type RekordboxIndex = {
+  updatedAt: string; source: string; tracks: Record<string, RekordboxTrack>; tags?: Record<string, string[]>; families?: Families;
+};
+/** One track's queued edits in rekordbox-queue.json, keyed by Rekordbox content ID. */
+export type QueueEntry = { myTags?: { add: string[]; remove: string[] }; rating?: number };
+export type RekordboxStatus = {
+  syncedAt: string; notImported: number; missing: number; tagged: number; inRekordbox: number; tags: Record<string, string[]>; families: Families;
+};
+export type RekordboxWriteStatus = { ok: true; running: boolean; queued: number; backups: { name: string; createdAt: string }[] };
+export type RekordboxMissing = { syncedAt: string | null; missing: { id: string; artist: string | null; title: string | null; path: string }[] };
 
-export type JobType = "scan" | "index" | "apply" | "lookup" | "research";
+export type LibraryPage = {
+  total: number; tracks: LibraryTrack[]; genres: string[]; formats: string[]; indexed: boolean; updatedAt?: string; rekordbox?: RekordboxStatus | null;
+};
+
+export type Have = "library" | "inbox" | null;
+export type ReleaseTrack = { position: string; title: string | null; artist: string; remix: string | null };
+export type Release = { id: number; title: string | null; artist: string; styles: string[]; tracks: ReleaseTrack[] };
+export type RecordItem = {
+  artist: string; title: string | null; label: string | null; catno: string | null; year: number | null; formats: string[]; styles: string[]; thumb: string | null; uri: string; folder?: string | null;
+};
+export type WantItem = RecordItem & { id: string; liked: boolean; have: Have; tracks: (ReleaseTrack & { have: Have })[] | null };
+export type Wantlist = { updatedAt: string | null; username: string | null; items: WantItem[] };
+export type TrackNote = { bpm?: string; key?: string; star?: boolean };
+export type VinylNote = { family?: string; styles?: string[]; rpm?: Record<string, number>; tracks?: Record<string, TrackNote>; note?: string };
+export type VinylItem = RecordItem & { id: string; note: VinylNote; tracks: ReleaseTrack[] | null };
+export type Family = { name: string; symbol: string; color: string };
+export type Vinyl = { updatedAt: string | null; items: VinylItem[]; families: Family[] };
+
+export type BandcampStatus = "in_library" | "in_inbox" | "downloaded" | "missing";
+export type BandcampItem = {
+  key: string; artist: string; title: string; type: "album" | "track"; url: string | null; purchased: string | null; art: string | null; status: BandcampStatus;
+};
+export type BandcampIndex = {
+  updatedAt: string; fan: string;
+  items: Record<string, Omit<BandcampItem, "key" | "status"> & { status: Exclude<BandcampStatus, "in_inbox">; redownload?: string }>;
+  downloads: Record<string, { at: string; folder: string }>;
+};
+export type BandcampList = { syncedAt: string | null; fan: string | null; items: BandcampItem[] };
+
+export type JobType = "scan" | "index" | "apply" | "lookup" | "research" | "rekordbox" | "playlist" | "wantlist" | "vinyl" | "bandcamp" | "bandcampDownload" | "rbwrite";
 export type Job = {
   id: string;
   type: JobType;

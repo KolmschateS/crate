@@ -2,14 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowDown, ArrowUp, FolderSearch, RefreshCw, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, FolderSearch, MoreHorizontal, RefreshCw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Section, TrackSheet, VerdictBadge } from "@/components/track-sheet";
 import { useJobs } from "@/components/jobs";
-import { plural } from "@/lib/client";
-import type { LibraryPage, LibraryTrack } from "@/lib/types";
+import { FamilyDot, TagEditor } from "@/components/tag-editor";
+import { plural, useJson } from "@/lib/client";
+import { effectiveTags, familyOf } from "@/lib/rekordbox";
+import type { LibraryPage, LibraryTrack, QueueEntry, RekordboxMissing, RekordboxWriteStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const PAGE = 200;
@@ -29,7 +32,7 @@ const COLS = [
 const GRID =
   "grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_52px_44px] md:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,0.8fr)_52px_44px_96px] lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,0.8fr)_52px_52px_44px_80px_96px] xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,0.9fr)_52px_52px_44px_80px_96px]";
 
-const ALL = "__all";
+export const ALL = "__all";
 const VERDICT_ITEMS = { [ALL]: "All verdicts", ok: "OK", suspect: "Suspect", broken: "Broken" };
 
 function cell(t: LibraryTrack, key: (typeof COLS)[number]["key"]) {
@@ -37,9 +40,17 @@ function cell(t: LibraryTrack, key: (typeof COLS)[number]["key"]) {
   return t[key];
 }
 
+const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+export function ago(iso: string) {
+  const min = Math.round((new Date(iso).getTime() - Date.now()) / 60000);
+  if (Math.abs(min) < 60) return rtf.format(min, "minute");
+  if (Math.abs(min) < 1440) return rtf.format(Math.round(min / 60), "hour");
+  return rtf.format(Math.round(min / 1440), "day");
+}
+
 const fmtDuration = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : undefined);
 
-function FilterSelect({ label, value, onChange, items }: { label: string; value: string; onChange: (v: string) => void; items: Record<string, string> }) {
+export function FilterSelect({ label, value, onChange, items }: { label: string; value: string; onChange: (v: string) => void; items: Record<string, string> }) {
   return (
     <Select value={value || ALL} items={items} onValueChange={(v) => onChange(v === ALL || v == null ? "" : String(v))}>
       <SelectTrigger aria-label={label} className="h-8 w-full sm:w-40">
@@ -61,6 +72,7 @@ export function LibraryView() {
   const [genre, setGenre] = useState("");
   const [format, setFormat] = useState("");
   const [verdict, setVerdict] = useState("");
+  const [rb, setRb] = useState("");
   const [sort, setSort] = useState<{ key: string; dir: "asc" | "desc" }>({ key: "artist", dir: "asc" });
   const [page, setPage] = useState<LibraryPage | null>(null);
   const [rows, setRows] = useState<LibraryTrack[]>([]);
@@ -74,7 +86,8 @@ export function LibraryView() {
     return () => clearTimeout(t);
   }, [q]);
 
-  const params = new URLSearchParams({ q: query, genre, format, verdict, sort: sort.key, dir: sort.dir, limit: String(PAGE) });
+  const params = new URLSearchParams({ q: query, genre, format, verdict, rekordbox: rb === "not-imported" || rb === "untagged" ? rb : "", sort: sort.key, dir: sort.dir, limit: String(PAGE) });
+  const missing = useJson<RekordboxMissing>(rb === "missing" ? "/api/rekordbox" : null, 0, [finished]).data?.missing;
   const base = params.toString();
   const fetchPage = async (offset: number) => {
     const r = await fetch(`/api/library?${base}&offset=${offset}`, { cache: "no-store" });
@@ -87,6 +100,7 @@ export function LibraryView() {
       if (!live) return;
       setPage(d);
       setRows(d.tracks);
+      setSelected((s) => (s && d.tracks.find((t) => t.id === s.id)) || s);
       parent.current?.scrollTo({ top: 0 });
     });
     return () => { live = false; };
@@ -111,6 +125,16 @@ export function LibraryView() {
   const indexing = jobs.index?.status === "running";
   const toggleSort = (key: string) => setSort((s) => ({ key, dir: s.key === key && s.dir === "asc" ? "desc" : "asc" }));
   const updated = page?.updatedAt ? new Date(page.updatedAt) : null;
+  const sync = page?.rekordbox;
+  const playlist = jobs.playlist?.status === "done" ? (jobs.playlist.result as { path?: string | null }).path : null;
+  const rbs = useJson<RekordboxWriteStatus>(sync ? "/api/rekordbox/status" : null, 0, [finished]);
+  const families = sync?.families ?? {};
+  const family = (t: LibraryTrack) => familyOf(effectiveTags(t.myTags ?? [], t.pending), families);
+  const onPending = (id: string, pending: QueueEntry | undefined) => {
+    setRows((rs) => rs.map((r) => (r.id === id ? { ...r, pending } : r)));
+    setSelected((s) => (s?.id === id ? { ...s, pending } : s));
+    rbs.reload();
+  };
 
   if (page && !page.indexed) {
     return (
@@ -136,72 +160,132 @@ export function LibraryView() {
           <p className="text-sm text-muted-foreground tabular-nums">
             {page ? `${plural(page.total, "track")}${updated && !isNaN(+updated) ? ` · indexed ${updated.toLocaleString()}` : ""}` : "Loading…"}
           </p>
+          {sync && (
+            <p className="text-sm text-muted-foreground tabular-nums">
+              {sync.tagged.toLocaleString("en")} / {sync.inRekordbox.toLocaleString("en")} tagged
+            </p>
+          )}
         </div>
-        <Button variant="secondary" disabled={indexing} onClick={() => start("index")}>
-          <RefreshCw className={cn(indexing && "animate-spin")} /> Reindex
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" disabled={indexing} onClick={() => start("index")}>
+            <RefreshCw className={cn(indexing && "animate-spin")} /> Reindex
+          </Button>
+          <DropdownMenu onOpenChange={(o) => o && rbs.reload()}>
+            <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="More actions" />}>
+              <MoreHorizontal />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-auto min-w-56">
+              <DropdownMenuItem disabled={jobs.rekordbox?.status === "running"} onClick={() => start("rekordbox")}>
+                Sync Rekordbox
+                {sync && <span className="ml-auto pl-4 text-xs text-muted-foreground">synced {ago(sync.syncedAt)}</span>}
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={!sync?.notImported || jobs.playlist?.status === "running"} onClick={() => start("playlist")}>
+                Make playlist <span className="text-xs text-muted-foreground tabular-nums">{sync?.notImported ?? 0}</span>
+              </DropdownMenuItem>
+              {sync && (
+                <DropdownMenuItem disabled={!rbs.data || rbs.data.running || jobs.rbwrite?.status === "running"} onClick={() => start("rbwrite")}>
+                  Write to Rekordbox <span className="text-xs text-muted-foreground tabular-nums">{rbs.data?.queued ?? 0}</span>
+                  {rbs.data?.running && <span className="ml-auto pl-4 text-xs text-muted-foreground">Close Rekordbox first</span>}
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
+      {playlist && (
+        <div className="-mt-3 space-y-0.5 text-sm">
+          <p className="break-all select-all">{playlist}</p>
+          <p className="text-muted-foreground">In Rekordbox: Preferences › Advanced › Database › rekordbox xml, pick this file, then import the playlist.</p>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative w-full sm:w-72">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input type="search" aria-label="Search library" placeholder="Search artist, title, label, file" className="border-transparent bg-muted/50 pl-8 shadow-none" value={q} onChange={(e) => setQ(e.target.value)} />
+          <Input type="search" aria-label="Search library" placeholder="Search artist, title, label, key, file" className="border-transparent bg-muted/50 pl-8 shadow-none" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <div className="grid w-full grid-cols-3 gap-2 sm:flex sm:w-auto">
+        <div className={cn("grid w-full gap-2 sm:flex sm:w-auto", sync ? "grid-cols-2" : "grid-cols-3")}>
           <FilterSelect label="Genre" value={genre} onChange={setGenre} items={{ [ALL]: "All genres", ...Object.fromEntries((page?.genres ?? []).map((g) => [g, g])) }} />
           <FilterSelect label="Format" value={format} onChange={setFormat} items={{ [ALL]: "All formats", ...Object.fromEntries((page?.formats ?? []).map((f) => [f, f])) }} />
           <FilterSelect label="Verdict" value={verdict} onChange={setVerdict} items={VERDICT_ITEMS} />
+          {sync && (
+            <FilterSelect label="Rekordbox" value={rb} onChange={setRb}
+              items={{
+                [ALL]: "All tracks", untagged: `Untagged (${sync.inRekordbox - sync.tagged})`,
+                "not-imported": `Not in Rekordbox (${sync.notImported})`, missing: `Missing files (${sync.missing})`,
+              }} />
+          )}
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div role="row" className={cn(GRID, "gap-3 border-b border-border/60 px-1 text-xs text-muted-foreground")}>
-          {COLS.map((c) => (
-            <button
-              key={c.key}
-              role="columnheader"
-              aria-sort={sort.key === c.key ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
-              onClick={() => toggleSort(c.key)}
-              className={cn("flex h-9 min-w-0 items-center gap-1 text-left hover:text-foreground", c.cls, "num" in c && "justify-end", sort.key === c.key && "text-foreground")}
-            >
-              <span className="truncate">{c.label}</span>
-              {sort.key === c.key && (sort.dir === "asc" ? <ArrowUp className="size-3 shrink-0" /> : <ArrowDown className="size-3 shrink-0" />)}
-            </button>
+      {rb === "missing" ? (
+        <ul className="min-h-0 flex-1 overflow-y-auto">
+          {missing?.length === 0 && <li className="py-10 text-center text-sm text-muted-foreground">No missing files.</li>}
+          {missing?.map((m) => (
+            <li key={m.id} className="border-b border-border/40 px-1 py-2 text-sm">
+              <p className="truncate">{[m.artist, m.title].filter(Boolean).join(" – ") || "–"}</p>
+              <p className="truncate text-xs text-muted-foreground" title={m.path}>{m.path}</p>
+            </li>
           ))}
-        </div>
-        <div ref={parent} className="min-h-0 flex-1 overflow-y-auto" role="rowgroup">
-          {rows.length === 0 && page && <p className="py-10 text-center text-sm text-muted-foreground">No tracks match.</p>}
-          <div style={{ height: v.getTotalSize(), position: "relative" }}>
-            {items.map((it) => {
-              const t = rows[it.index];
-              return (
-                <div
-                  key={t.id}
-                  role="row"
-                  tabIndex={0}
-                  onClick={() => { setSelected(t); setOpen(true); }}
-                  onKeyDown={(e) => { if (e.key === "Enter") { setSelected(t); setOpen(true); } }}
-                  className={cn(GRID, "absolute inset-x-0 cursor-pointer items-center gap-3 border-b border-border/40 px-1 text-sm outline-none hover:bg-muted/50 focus-visible:bg-muted", selected?.id === t.id && open && "bg-muted")}
-                  style={{ height: ROW, transform: `translateY(${it.start}px)` }}
-                >
-                  {COLS.map((c) => {
-                    const val = cell(t, c.key);
-                    return (
-                      <div key={c.key} role="cell" className={cn("min-w-0 truncate", c.cls, "num" in c && "text-right tabular-nums", c.key !== "artist" && c.key !== "title" && "text-muted-foreground", c.key === "title" && "font-medium")}>
-                        {c.key === "cutoff" ? (
-                          <span className="inline-flex items-center gap-1.5">
-                            {t.verdict && t.verdict !== "ok" && <VerdictBadge verdict={t.verdict} />}
-                            {val != null ? `${val}` : "–"}
-                          </span>
-                        ) : val != null && val !== "" ? String(val) : "–"}
-                      </div>
-                    );
-                  })}
-                </div>
-              );
-            })}
+        </ul>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div role="row" className={cn(GRID, "gap-3 border-b border-border/60 px-1 text-xs text-muted-foreground")}>
+            {COLS.map((c) => (
+              <button
+                key={c.key}
+                role="columnheader"
+                aria-sort={sort.key === c.key ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
+                onClick={() => toggleSort(c.key)}
+                className={cn("flex h-9 min-w-0 items-center gap-1 text-left hover:text-foreground", c.cls, "num" in c && "justify-end", sort.key === c.key && "text-foreground")}
+              >
+                <span className="truncate">{c.label}</span>
+                {sort.key === c.key && (sort.dir === "asc" ? <ArrowUp className="size-3 shrink-0" /> : <ArrowDown className="size-3 shrink-0" />)}
+              </button>
+            ))}
+          </div>
+          <div ref={parent} className="min-h-0 flex-1 overflow-y-auto" role="rowgroup">
+            {rows.length === 0 && page && <p className="py-10 text-center text-sm text-muted-foreground">No tracks match.</p>}
+            <div style={{ height: v.getTotalSize(), position: "relative" }}>
+              {items.map((it) => {
+                const t = rows[it.index];
+                return (
+                  <div
+                    key={t.id}
+                    role="row"
+                    tabIndex={0}
+                    onClick={() => { setSelected(t); setOpen(true); }}
+                    onKeyDown={(e) => { if (e.key === "Enter") { setSelected(t); setOpen(true); } }}
+                    className={cn(GRID, "absolute inset-x-0 cursor-pointer items-center gap-3 border-b border-border/40 px-1 text-sm outline-none hover:bg-muted/50 focus-visible:bg-muted", selected?.id === t.id && open && "bg-muted")}
+                    style={{ height: ROW, transform: `translateY(${it.start}px)` }}
+                  >
+                    {COLS.map((c) => {
+                      const val = cell(t, c.key);
+                      return (
+                        <div key={c.key} role="cell" className={cn("min-w-0 truncate", c.cls, "num" in c && "text-right tabular-nums", c.key !== "artist" && c.key !== "title" && "text-muted-foreground", c.key === "title" && "font-medium")}>
+                          {c.key === "cutoff" ? (
+                            <span className="inline-flex items-center gap-1.5">
+                              {t.verdict && t.verdict !== "ok" && <VerdictBadge verdict={t.verdict} />}
+                              {val != null ? `${val}` : "–"}
+                            </span>
+                          ) : c.key === "title" && (t.inRekordbox === false || family(t)) ? (
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              {family(t) && <FamilyDot color={families[family(t)!].color} label={family(t)!} />}
+                              <span className="min-w-12 truncate">{val != null && val !== "" ? String(val) : "–"}</span>
+                              {t.inRekordbox === false && (
+                                <span className="inline-flex h-5 min-w-0 items-center truncate rounded-md border px-1.5 text-xs font-normal text-muted-foreground">Not in Rekordbox</span>
+                              )}
+                            </span>
+                          ) : val != null && val !== "" ? String(val) : "–"}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       <TrackSheet track={selected ? { ...selected, hasAudio: true } : null} scope="library" open={open} onOpenChange={setOpen}>
         {selected && (
@@ -218,6 +302,11 @@ export function LibraryView() {
                 </div>
               ))}
             </dl>
+          </Section>
+        )}
+        {selected?.rbId && sync && (
+          <Section title="Rekordbox">
+            <TagEditor track={selected} tags={sync.tags} families={families} onPending={(p) => onPending(selected.id, p)} />
           </Section>
         )}
       </TrackSheet>

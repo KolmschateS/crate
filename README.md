@@ -24,7 +24,7 @@ make start   # builds the app and serves it
 
 Open http://127.0.0.1:3000 and go to **Settings**:
 
-1. Set your **Sources** (folders to scan) and your **DJ folder**. Defaults: `~/Soulseek Downloads/complete`, `~/Downloads` and `~/Music/DJ`. A source that does not exist is skipped.
+1. Set your **Sources** (folders to scan) and your **DJ folder**. Defaults: `~/Soulseek Downloads/complete`, `~/Downloads`, `~/Music/Crate/Bandcamp` and `~/Music/DJ`. A source that does not exist is skipped.
 2. Paste your **Discogs** token.
 
 Then press **Scan** in the Inbox, review the tracks, approve and apply.
@@ -41,6 +41,12 @@ Crate keeps its own files in `~/Music/Crate/.crate/`, never in this repo:
 | `scan-cache.json` | Analysis per downloaded file, so a rescan only analyzes new or changed files |
 | `cache/` | Spectrogram images |
 | `discogs-token` | Your Discogs token (mode 600, never printed or logged) |
+| `wantlist.json`, `vinyl.json`, `releases.json` | Your Discogs wantlist and collection with your likes and label notes, and cached tracklists |
+| `bandcamp.json` | Your Bandcamp purchases with their status, and what Crate downloaded |
+| `bandcamp-cookie` | Your Bandcamp `identity` cookie (mode 600, never printed or logged) |
+| `rekordbox.json` | Your Rekordbox tracks, My Tags and ratings, read from a copy of `master.db` |
+| `rekordbox-queue.json` | Tag and rating edits waiting to be written to Rekordbox |
+| `rekordbox-owned.json` | IDs of the Rekordbox playlists and folders Crate made |
 
 Suspect files go to `~/Music/Crate/Quarantine` by default. Set `CRATE_SETTINGS` to use another settings file.
 
@@ -69,8 +75,80 @@ The app calls the engine; you can also run it yourself. Every command takes `--s
 | `uv run crate answer` | Store an answer from stdin, e.g. `{"kind":"track","id":"<id>","answer":"approve"}` |
 | `uv run crate patch [--json '<patch>']` | Deep-merge a change into the state; never touches your answers |
 | `uv run crate token --set \| --status \| --clear` | Store (from stdin), check or remove the Discogs token |
+| `uv run crate bandcamp-cookie --set \| --status \| --clear` | Store (from stdin), check or remove the Bandcamp cookie |
+| `uv run crate bandcamp-sync` | Read your Bandcamp collection and check which purchases are in your DJ folder |
+| `uv run crate bandcamp-download --key K \| --missing` | Download one purchase, or all missing ones, as AIFF |
 
 `uv run crate --help` lists every command and flag.
+
+## Rekordbox
+
+Crate reads your Rekordbox 7 library, hands it new tracks, and writes My Tags, ratings, track colours and its own playlists back. Reading never opens, writes or locks anything in the Rekordbox folder; writing only happens when you ask for it, with Rekordbox closed, after a backup.
+
+- `uv run crate rekordbox-sync` copies `master.db` (with its `-wal` and `-shm` files) from `~/Library/Pioneer/rekordbox` into `~/Music/Crate/.crate/rekordbox-snapshot/` and reads only that copy. It writes every Rekordbox track (path, title, artist, BPM, key, genre, rating, My Tags, colour, date added, whether the file exists) and your My Tag groups to `~/Music/Crate/.crate/rekordbox.json`, and reports how many DJ-folder tracks Rekordbox does not have yet.
+- `uv run crate rekordbox-playlist [--name NAME]` writes those not-yet-imported tracks as a rekordbox XML playlist to `~/Music/Crate/Rekordbox/crate-<date-time>.xml`. Run `rekordbox-sync` first.
+
+To import the XML in Rekordbox 7:
+
+1. Preferences > Advanced > Database > rekordbox xml > Imported Library: pick the XML file.
+2. Preferences > View > Layout: turn on "rekordbox xml" so it shows in the tree.
+3. Open rekordbox xml in the tree and drag the playlist into Collection or into a playlist.
+
+The folders are the `rekordbox`, `rekordboxIndex`, `rekordboxExport` and `rekordboxBackups` keys in `settings.json`.
+
+### Writing to Rekordbox
+
+In the Library, open a track and toggle its My Tags (grouped by family, style, sound and use) or set its 0–5 star rating. Edits are queued in `rekordbox-queue.json` (a muted dot marks them) and written together with ⋯ › Write to Rekordbox. That item is disabled while Rekordbox runs.
+
+- `uv run crate rekordbox-queue` merges edits from stdin, keyed by Rekordbox content ID: `{"123": {"myTags": {"add": ["house"], "remove": ["deep"]}, "rating": 4}}`. `null` clears a track.
+- `uv run crate rekordbox-status` reports whether Rekordbox runs, the number of queued tracks and the backups.
+- `uv run crate rekordbox-write` refuses while Rekordbox runs (`{"error": "Close Rekordbox first"}`), backs up, writes the queued tags and ratings, sets track colours, rebuilds Crate's playlists, commits, clears the queue and syncs again.
+
+A write sets the colour of every track with a family tag: house Yellow, techno Blue, electro Purple, trance Pink, break Orange, ambient Aqua, function Green (Red stays free). With several family tags the first in that order wins; tracks without one keep their colour. The mapping and a sticker symbol per family are the `families` key in `settings.json`.
+
+Crate builds normal playlists (not smart lists) from your tags, rebuilt on every write:
+
+- `01 Genre/<Family>/<family> - <style>` for every family and style that share a track, plus `<family> ★5`; `01 Genre/Use/<use tag>`. Sorted by rating, then BPM.
+- `00 Inbox` at the top: DJ-folder tracks without a family tag or without a rating. The Library's Untagged filter and its "tagged" count use the same rule.
+- `98 Smarts/<D-M-YYYY> dump` for each day that tracks were added to Rekordbox, over the whole history.
+
+Ownership: Crate records the ID of every playlist and folder it makes in `rekordbox-owned.json` and only ever deletes or recreates those. It skips a list when you already have one with that name in the same folder (`08-10-2026 dump` counts as `8-10-2026 dump`), never creates empty lists, and keeps a folder of its own when you put a playlist of yours in it. The first write moves your existing children of `01 Genre` into `99 Legacy/01 Genre (old)`; nothing is deleted. Crate never touches cues, beatgrids, analysis files or file paths.
+
+### Backups and restore
+
+Before every write and restore Crate copies `master.db`, `master.db-wal`, `master.db-shm`, `masterPlaylists6.xml` and `rekordbox-owned.json` (those that exist) into `~/Music/Crate/Backups/master-<YYYYMMDD-HHMMSS>/` and keeps the newest 20.
+
+Settings › Rekordbox backups lists them with a Restore button (disabled while Rekordbox runs). `uv run crate rekordbox-restore --name master-<YYYYMMDD-HHMMSS>` does the same: it refuses while Rekordbox runs, backs up the current state, copies the backup's files back (removing a newer `-wal`/`-shm` the backup does not have) and syncs again.
+
+## Wantlist
+
+The Wantlist tab shows your Discogs wantlist, read with your Discogs token. Crate never writes to Discogs.
+
+- `uv run crate discogs-wants` reads your username and every wantlist page into `~/Music/Crate/.crate/wantlist.json`.
+- `uv run crate discogs-release <id>` reads one release's tracklist into `releases.json` and prints it. The app does this the first time you open a release.
+- Likes (the heart) stay in `wantlist.json` only. A re-sync keeps them.
+- The copy button puts a Soulseek search on the clipboard: "Artist Title" for a release, "Artist Title Remixer" for a track. It leaves out `-` (Soulseek reads `-word` as "exclude"), brackets, "(Original Mix)", "feat. …" and Discogs suffixes like "(2)".
+- "in library" or "in inbox" means a track with the same artist and title (ignoring case, Unicode form and punctuation) is in your DJ folder index or your inbox. Before you open a release, only its own artist and title are compared.
+
+## Vinyl
+
+The Vinyl tab registers your records and prints labels for them. It is separate from your DJ folder.
+
+- `uv run crate discogs-collection` reads every release in your Discogs collection (all folders, with the folder name) into `vinyl.json`.
+- Per record you set a family, styles (Discogs styles are suggested), RPM per side, BPM, key and a ★ per track, and a short note. Crate never fills these in for you. They are stored in `vinyl.json` under `notes` and survive every re-sync.
+- Families are the same `families` key in `settings.json` that sets the Rekordbox colours, for example `{"house": {"color": "Yellow", "symbol": "▲"}}`; the colour must be a Rekordbox colour name (Pink, Red, Orange, Yellow, Green, Aqua, Blue, Purple). Without it Crate uses house ▲, techno ●, electro ■, trance ◆, break ✚, ambient ○ and function ★.
+- Tick records to queue them, then press **Print labels**. The print view lays them out on A4 sheets of Avery L7160 labels (21 per sheet, 63.5 × 38.1 mm). "Start at label" reuses a partly used sheet. Print from the browser with margins set to none and scale at 100 %, or save as PDF. Turn on **Colour** to print the family symbol in its colour.
+- Each label shows the family symbol, the RPM, catno and artist, the tracks per side with BPM and key (blank lines to fill in by pen where empty), style abbreviations and a QR code to the Discogs release. The same label fits a CD case.
+## Bandcamp
+
+The **Bandcamp** tab lists what you bought on Bandcamp, shows whether each purchase is already in your DJ folder, and downloads the missing ones as AIFF. Bandcamp has no official API for fans; Crate uses the same requests as your fan page, at most one per second.
+
+1. In **Settings**, set your **Bandcamp username** (the name in `bandcamp.com/<name>`). Your collection must be public.
+2. Press **Sync**. Crate reads every purchase and matches its tracks against your DJ folder index on artist and title (ignoring case, accents and punctuation). Status: **In library**, **Downloaded**, **In inbox** (downloaded, waiting in the inbox) or **Missing**. Physical-only purchases without a download are left out.
+3. To download, paste your Bandcamp `identity` cookie in **Settings**: log in at bandcamp.com, open your browser's developer tools, go to Application (Chrome) or Storage (Safari, Firefox) › Cookies › bandcamp.com, and copy the value of `identity`. Crate stores it with mode 600, sends it only to bandcamp.com, and never prints it. When it expires, Crate asks for a fresh one.
+4. Press **Download missing**, or **Download** on one row. Albums are unzipped into `~/Music/Crate/Bandcamp/<Artist - Title>/`. That folder is one of your sources, so **Scan** in the Inbox picks the files up for the usual check.
+
+The folder is the `bandcamp` key in `settings.json`. Settings from before this feature get the key and the source once; if you remove the source later, Crate leaves it out.
 
 ## Development
 
@@ -85,7 +163,7 @@ The engine tests need `ffmpeg`. The app tests use a fake engine (`app/test/fake-
 ## Project layout
 
 ```
-crate/               Python engine: scan, index, Discogs lookup, apply, state
+crate/               Python engine: scan, index, Discogs lookup, apply, state, Rekordbox read/write
 tests/               Engine tests (pytest)
 research-prompt.md   Prompt for "Ask Claude" research
 app/                 Next.js web app (Bun)

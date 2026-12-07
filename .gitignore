@@ -18,3 +18,4 @@ test-results/
 # Local files
 .env*
 .DS_Store
+.claude/worktrees/

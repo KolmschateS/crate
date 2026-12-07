@@ -3,11 +3,15 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Plus, X } from "lucide-react";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { send, useJson } from "@/lib/client";
 import type { Settings } from "@/lib/server/config";
+import type { RekordboxWriteStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 function Field({ id, label, hint, children }: { id?: string; label: string; hint: string; children: React.ReactNode }) {
@@ -22,18 +26,31 @@ function Field({ id, label, hint, children }: { id?: string; label: string; hint
   );
 }
 
-function DiscogsSection() {
-  const { data, reload } = useJson<{ set?: boolean }>("/api/discogs-token");
-  const [token, setToken] = useState("");
+type Secret = { api: string; field: "token" | "cookie"; id: string; label: string; noun: string; hint: string; placeholder: string; maxLength: number };
+
+const DISCOGS: Secret = {
+  api: "/api/discogs-token", field: "token", id: "discogs-token", label: "Discogs", noun: "Discogs token",
+  hint: "Create a personal token at discogs.com → Settings → Developers.", placeholder: "Personal access token", maxLength: 200,
+};
+const BANDCAMP: Secret = {
+  api: "/api/bandcamp-cookie", field: "cookie", id: "bandcamp-cookie", label: "Bandcamp cookie", noun: "Bandcamp cookie",
+  hint: "Needed to download. Log in at bandcamp.com, then copy the identity cookie's value from your browser's developer tools (Application → Cookies).",
+  placeholder: "identity cookie value", maxLength: 4000,
+};
+
+/** A secret the engine keeps (chmod 600): only its status comes back, never the value. */
+function SecretSection({ s }: { s: Secret }) {
+  const { data, reload } = useJson<{ set?: boolean }>(s.api);
+  const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const call = async (method: "PUT" | "DELETE") => {
     setBusy(true);
-    const r = await send<{ error?: string }>("/api/discogs-token", method === "PUT" ? { token: token.trim() } : {}, method);
+    const r = await send<{ error?: string }>(s.api, method === "PUT" ? { [s.field]: value.trim() } : {}, method);
     setBusy(false);
     if (r.ok) {
-      setToken("");
-      toast.success(method === "PUT" ? "Discogs token saved" : "Discogs token removed");
-    } else toast.error("Could not update the Discogs token", { description: r.data.error });
+      setValue("");
+      toast.success(method === "PUT" ? `${s.noun} saved` : `${s.noun} removed`);
+    } else toast.error(`Could not update the ${s.noun}`, { description: r.data.error });
     reload();
   };
   return (
@@ -41,30 +58,30 @@ function DiscogsSection() {
       className="mt-6 rounded-xl border bg-card px-5"
       onSubmit={(e) => {
         e.preventDefault();
-        if (token.trim()) call("PUT");
+        if (value.trim()) call("PUT");
       }}
     >
-      <Field id="discogs-token" label="Discogs" hint="Create a personal token at discogs.com → Settings → Developers.">
+      <Field id={s.id} label={s.label} hint={s.hint}>
         <p className="text-sm">
           <span className={cn("mr-2 inline-block size-1.5 rounded-full align-middle", data?.set ? "bg-ok" : "bg-muted-foreground/50")} />
           {data ? (data.set ? "Connected" : "Not set") : "Checking…"}
         </p>
         <div className="flex gap-2">
           <Input
-            id="discogs-token"
+            id={s.id}
             type="password"
             autoComplete="off"
             spellCheck={false}
-            maxLength={200}
-            placeholder={data?.set ? "Paste a new token to replace it" : "Personal access token"}
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
+            maxLength={s.maxLength}
+            placeholder={data?.set ? `Paste a new ${s.field} to replace it` : s.placeholder}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
           />
-          <Button type="submit" disabled={busy || !token.trim()}>Save</Button>
+          <Button type="submit" disabled={busy || !value.trim()}>Save</Button>
         </div>
         {data?.set && (
           <Button type="button" variant="ghost" size="sm" className="-ml-2.5 text-muted-foreground" disabled={busy} onClick={() => call("DELETE")}>
-            Remove token
+            Remove {s.field}
           </Button>
         )}
       </Field>
@@ -72,21 +89,68 @@ function DiscogsSection() {
   );
 }
 
+function RekordboxSection() {
+  const { data, reload } = useJson<RekordboxWriteStatus>("/api/rekordbox/status");
+  const [target, setTarget] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const restore = async () => {
+    if (!target) return;
+    setBusy(true);
+    const r = await send<{ error?: string }>("/api/rekordbox/restore", { name: target });
+    setBusy(false);
+    setTarget(null);
+    if (r.ok) toast.success("Backup restored", { description: target });
+    else toast.error("Could not restore the backup", { description: r.data.error });
+    reload();
+  };
+  return (
+    <div className="mt-6 rounded-xl border bg-card px-5">
+      <Field label="Rekordbox backups" hint="Crate backs up master.db before every write. The newest 20 are kept.">
+        {data?.running && <p className="text-sm text-muted-foreground">Close Rekordbox first</p>}
+        {data && !data.backups.length && <p className="text-sm text-muted-foreground">No backups yet.</p>}
+        {!data && <p className="text-sm text-muted-foreground">Checking…</p>}
+        <ul className="divide-y">
+          {data?.backups.map((b) => (
+            <li key={b.name} className="flex items-center justify-between gap-2 py-1.5 text-sm tabular-nums">
+              <span>{new Date(b.createdAt).toLocaleString()}</span>
+              <Button variant="ghost" size="sm" disabled={data.running || busy} onClick={() => setTarget(b.name)}>Restore</Button>
+            </li>
+          ))}
+        </ul>
+      </Field>
+      <AlertDialog open={!!target} onOpenChange={(o) => !o && setTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Restore this backup?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Rekordbox goes back to {target && data ? new Date(data.backups.find((b) => b.name === target)?.createdAt ?? "").toLocaleString() : ""}. Crate backs up the current library first.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction disabled={busy} onClick={restore}>Restore</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
 export function SettingsView() {
   const { data, reload } = useJson<Settings & { libraryExists?: boolean }>("/api/settings");
-  const [form, setForm] = useState<Pick<Settings, "sources" | "library" | "quarantine"> | null>(null);
+  const [form, setForm] = useState<Pick<Settings, "sources" | "library" | "quarantine"> & { bandcampFan: string } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     // Seed the form once the settings arrive.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (data && !form) setForm({ sources: data.sources, library: data.library, quarantine: data.quarantine });
+    if (data && !form) setForm({ sources: data.sources, library: data.library, quarantine: data.quarantine, bandcampFan: data.bandcampFan ?? "" });
   }, [data, form]);
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form) return;
     setBusy(true);
-    const body = { ...form, sources: form.sources.map((s) => s.trim()).filter(Boolean), library: form.library.trim(), quarantine: form.quarantine.trim() };
+    const body = { ...form, sources: form.sources.map((s) => s.trim()).filter(Boolean), library: form.library.trim(), quarantine: form.quarantine.trim(), bandcampFan: form.bandcampFan.trim() };
     const r = await send<{ error?: string }>("/api/settings", body, "PUT");
     setBusy(false);
     if (r.ok) {
@@ -127,13 +191,18 @@ export function SettingsView() {
             <Field id="quarantine" label="Quarantine" hint="Fakes and broken files are moved here unchanged.">
               <Input id="quarantine" value={form.quarantine} onChange={(e) => setForm({ ...form, quarantine: e.target.value })} className="font-mono text-[13px]" />
             </Field>
+            <Field id="bandcamp-fan" label="Bandcamp username" hint="The name in your fan page address, bandcamp.com/name. Your collection must be public.">
+              <Input id="bandcamp-fan" value={form.bandcampFan} placeholder="name" onChange={(e) => setForm({ ...form, bandcampFan: e.target.value })} className="font-mono text-[13px]" />
+            </Field>
           </div>
           <div className="mt-4 flex justify-end">
             <Button type="submit" disabled={busy}>Save settings</Button>
           </div>
         </form>
       )}
-      <DiscogsSection />
+      <SecretSection s={DISCOGS} />
+      <SecretSection s={BANDCAMP} />
+      <RekordboxSection />
     </div>
   );
 }

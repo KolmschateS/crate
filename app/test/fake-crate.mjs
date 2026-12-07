@@ -42,11 +42,43 @@ if (cmd === "scan") {
   }
   await progress(3);
   console.log(JSON.stringify({ looked: 4, matched: 2, possible: 1, unmatched: 1 }));
-} else if (cmd === "token") {
+} else if (cmd === "rekordbox-sync") {
+  console.log(JSON.stringify({ ok: true, tracks: 3, missing: 1, notImported: 2, updatedAt: "2026-12-06T09:00:00Z" }));
+} else if (cmd === "rekordbox-playlist") {
+  console.log(JSON.stringify({ ok: true, path: "/x/crate-import.xml", count: 2, name: "Crate import" }));
+} else if (cmd === "discogs-wants" || cmd === "discogs-collection") {
+  await progress(2);
+  console.log(JSON.stringify({ ok: true, username: "dj", items: 2 }));
+} else if (cmd === "discogs-release") {
+  const id = Number(argv[argv.length - 1]);
+  console.log(JSON.stringify({ id, title: "Fetched", artist: "A", styles: [], tracks: [{ position: "A1", title: "B", artist: "A", remix: null }] }));
+} else if (cmd === "wantlist-like" || cmd === "vinyl-note") {
+  console.log(JSON.stringify({ ok: true }));
+} else if (cmd === "bandcamp-sync") {
+  await progress(2);
+  console.log(JSON.stringify({ ok: true, total: 4, inLibrary: 1, downloaded: 1, missing: 2, updatedAt: "2026-12-07T10:00:00+00:00" }));
+} else if (cmd === "bandcamp-download") {
+  await progress(1);
+  console.log(JSON.stringify({ downloaded: 1, failed: [] }));
+} else if (cmd === "rekordbox-status") {
+  console.log(JSON.stringify({ ok: true, running: false, queued: 2, backups: [{ name: "master-20261207-020304", createdAt: "2026-12-07T02:03:04" }] }));
+} else if (cmd === "rekordbox-queue") {
+  console.log(JSON.stringify({ ok: true, queued: Object.values(JSON.parse(stdin)).filter((v) => v !== null).length }));
+} else if (cmd === "rekordbox-write") {
+  console.log(JSON.stringify({ ok: true, backup: "master-20261207-020304", tags: 3, ratings: 1, colors: 467, playlists: 92 }));
+} else if (cmd === "rekordbox-restore") {
+  const name = argv[argv.indexOf("--name") + 1];
+  if (name === "master-20990101-000000") {
+    console.log(JSON.stringify({ error: "Close Rekordbox first" }));
+    process.exit(1);
+  }
+  console.log(JSON.stringify({ ok: true, restored: name }));
+} else if (cmd === "token" || cmd === "bandcamp-cookie") {
   // Like the engine: --set and --clear print {ok:true}; only --status prints {set}.
-  if (argv.includes("--set")) writeFileSync(tokenFile, stdin);
-  if (argv.includes("--clear")) rmSync(tokenFile, { force: true });
-  console.log(JSON.stringify(argv.includes("--status") ? { set: existsSync(tokenFile) } : { ok: true }));
+  const file = cmd === "token" ? tokenFile : path.join(path.dirname(settings), "bandcamp-cookie");
+  if (argv.includes("--set")) writeFileSync(file, stdin);
+  if (argv.includes("--clear")) rmSync(file, { force: true });
+  console.log(JSON.stringify(argv.includes("--status") ? { set: existsSync(file) } : { ok: true }));
 } else if (cmd === "answer") {
   const body = JSON.parse(stdin);
   if (body.answer === "bad") {

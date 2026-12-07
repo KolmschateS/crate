@@ -3,7 +3,7 @@ import json
 import sys
 from pathlib import Path
 
-from crate import discogs, index, settings, state
+from crate import bandcamp, discogs, index, records, rekordbox, rekordbox_write, settings, state
 from crate.scan import scan
 from crate.sort import apply
 
@@ -53,6 +53,42 @@ def main(argv=None):
     lk = sub.add_parser("lookup", help="look up proposed tracks on Discogs (release, label, year, style suggestions)")
     lk.add_argument("--settings", default=settings.DEFAULT_PATH)
     lk.add_argument("--limit", type=int)
+    rs = sub.add_parser("rekordbox-sync", help="read a copy of the Rekordbox library into rekordbox.json")
+    rs.add_argument("--settings", default=settings.DEFAULT_PATH)
+    rp = sub.add_parser("rekordbox-playlist", help="write a Rekordbox XML playlist of library tracks not in Rekordbox")
+    rp.add_argument("--settings", default=settings.DEFAULT_PATH)
+    rp.add_argument("--name")
+    for name, text in (
+        ("discogs-wants", "fetch your Discogs wantlist into wantlist.json (keeps your likes)"),
+        ("discogs-collection", "fetch your Discogs collection into vinyl.json (keeps your notes)"),
+        ("wantlist-like", "like or unlike a wantlist release from stdin ({id, liked}); local only"),
+        ("vinyl-note", "store your note for a vinyl release from stdin ({id, note}); local only"),
+    ):
+        sub.add_parser(name, help=text).add_argument("--settings", default=settings.DEFAULT_PATH)
+    dr = sub.add_parser("discogs-release", help="fetch a release's tracklist into releases.json and print it")
+    dr.add_argument("id", type=int)
+    dr.add_argument("--settings", default=settings.DEFAULT_PATH)
+    bk = sub.add_parser("bandcamp-cookie", help="set (from stdin), check or clear the Bandcamp identity cookie")
+    bk.add_argument("--settings", default=settings.DEFAULT_PATH)
+    mode = bk.add_mutually_exclusive_group(required=True)
+    for flag in ("--set", "--status", "--clear"):
+        mode.add_argument(flag, action="store_true")
+    bs = sub.add_parser("bandcamp-sync", help="read the Bandcamp collection into bandcamp.json with library status")
+    bs.add_argument("--settings", default=settings.DEFAULT_PATH)
+    bd = sub.add_parser("bandcamp-download", help="download Bandcamp purchases as AIFF into the Bandcamp folder")
+    bd.add_argument("--settings", default=settings.DEFAULT_PATH)
+    which = bd.add_mutually_exclusive_group(required=True)
+    which.add_argument("--key", help="one purchase, e.g. a123456")
+    which.add_argument("--missing", action="store_true", help="every purchase that is not in the library yet")
+    rst = sub.add_parser("rekordbox-status", help="is Rekordbox running, queued edits and backups")
+    rst.add_argument("--settings", default=settings.DEFAULT_PATH)
+    rq = sub.add_parser("rekordbox-queue", help="merge My Tag/rating edits from stdin into the write queue")
+    rq.add_argument("--settings", default=settings.DEFAULT_PATH)
+    rw = sub.add_parser("rekordbox-write", help="back up master.db, then write the queue, colours and playlists")
+    rw.add_argument("--settings", default=settings.DEFAULT_PATH)
+    rr = sub.add_parser("rekordbox-restore", help="back up master.db, then put a backup back")
+    rr.add_argument("--settings", default=settings.DEFAULT_PATH)
+    rr.add_argument("--name", required=True)
     args = parser.parse_args(argv)
 
     if args.command == "scan" and not args.inbox:
@@ -88,8 +124,9 @@ def main(argv=None):
         if err:
             return emit({"error": err}, 1)
         return emit({"ok": True, "count": len(body["ids"])} if body.get("kind") == "bulk" else {"ok": True})
-    if args.command == "token":
-        path = discogs.token_path(args.settings)
+    if args.command in ("token", "bandcamp-cookie"):
+        token = args.command == "token"
+        path = discogs.token_path(args.settings) if token else bandcamp.cookie_path(args.settings)
         if args.status:
             return emit({"set": bool(discogs.read_token(path))})
         if args.clear:
@@ -97,14 +134,60 @@ def main(argv=None):
             return emit({"ok": True})
         value = sys.stdin.read().strip()
         if not value:
-            return emit({"error": "empty token"}, 1)
+            return emit({"error": "empty token" if token else "empty cookie"}, 1)
         discogs.set_token(path, value)
         return emit({"ok": True})
+    if args.command in ("bandcamp-sync", "bandcamp-download"):
+        cfg = settings.load(args.settings)
+        cookie = discogs.read_token(bandcamp.cookie_path(args.settings))
+        if args.command == "bandcamp-sync":
+            out = bandcamp.sync(cfg, cookie)
+        else:
+            out = bandcamp.download(cfg, cookie, args.key) if cookie else {"error": bandcamp.NO_COOKIE}
+        return emit(out, 1 if "error" in out else 0)
     if args.command == "lookup":
         token = discogs.read_token(discogs.token_path(args.settings))
         if not token:
             return emit({"error": "no Discogs token"}, 1)
         out = discogs.lookup(settings.load(args.settings)["state"], token, args.limit)
+        return emit(out, 1 if "error" in out else 0)
+    if args.command in ("wantlist-like", "vinyl-note"):
+        home = settings.load(args.settings)["state"].parent
+        try:
+            body = json.load(sys.stdin)
+        except ValueError:
+            body = None
+        if args.command == "wantlist-like":
+            err = records.like(home / "wantlist.json", body)
+        else:
+            err = records.note(home / "vinyl.json", body)
+        return emit({"error": err}, 1) if err else emit({"ok": True})
+    if args.command in ("discogs-wants", "discogs-collection", "discogs-release"):
+        home = settings.load(args.settings)["state"].parent
+        token = discogs.read_token(discogs.token_path(args.settings))
+        if not token:
+            return emit({"error": "no Discogs token"}, 1)
+        if args.command == "discogs-release":
+            out = records.run(records.release, home / "releases.json", token, args.id)
+        else:
+            collection = args.command == "discogs-collection"
+            out = records.run(records.sync, home / ("vinyl.json" if collection else "wantlist.json"), token, collection)
+        return emit(out, 1 if "error" in out else 0)
+    if args.command in ("rekordbox-sync", "rekordbox-playlist"):
+        cfg = settings.load(args.settings)
+        out = rekordbox.sync(cfg) if args.command == "rekordbox-sync" else rekordbox.playlist(cfg, args.name)
+        return emit(out, 1 if "error" in out else 0)
+    if args.command.startswith("rekordbox-"):
+        cfg = settings.load(args.settings)
+        if args.command == "rekordbox-queue":
+            try:
+                out = rekordbox_write.queue(cfg, json.load(sys.stdin))
+            except ValueError:
+                out = {"error": "invalid JSON"}
+        elif args.command == "rekordbox-restore":
+            out = rekordbox_write.restore(cfg, args.name)
+        else:
+            out = rekordbox_write.status(cfg) if args.command == "rekordbox-status" else rekordbox_write.write(cfg)
         return emit(out, 1 if "error" in out else 0)
     if args.command == "scan":
         tracks, _ = scan([args.inbox], args.library, args.cache)

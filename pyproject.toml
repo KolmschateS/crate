@@ -6,7 +6,11 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
-dependencies = ["numpy", "mutagen"]
+dependencies = [
+    "numpy",
+    "mutagen",
+    "pyrekordbox>=0.5.0",
+]
 
 [project.scripts]
 crate = "crate.cli:main"

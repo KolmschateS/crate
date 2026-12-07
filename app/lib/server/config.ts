@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import type { Families } from "@/lib/types";
 
 export type Settings = {
   sources: string[];
@@ -9,16 +10,20 @@ export type Settings = {
   state: string;
   libraryIndex: string;
   cache: string;
+  rekordboxIndex: string;
+  families?: Families;
+  bandcampFan?: string;
 };
 
 // Used only until the engine has written its own settings file.
 const DEFAULTS: Settings = {
-  sources: ["~/Soulseek Downloads/complete", "~/Downloads"],
+  sources: ["~/Soulseek Downloads/complete", "~/Downloads", "~/Music/Crate/Bandcamp"],
   library: "~/Music/DJ",
   quarantine: "~/Music/Crate/Quarantine",
   state: "~/Music/Crate/.crate/state.json",
   libraryIndex: "~/Music/Crate/.crate/library.json",
   cache: "~/Music/Crate/.crate/cache",
+  rekordboxIndex: "~/Music/Crate/.crate/rekordbox.json",
 };
 
 export const expand = (p: string) => (p === "~" ? homedir() : p.startsWith("~/") ? path.join(homedir(), p.slice(2)) : p);
@@ -73,6 +78,7 @@ export async function paths() {
     state: expand(s.state),
     libraryIndex: expand(s.libraryIndex),
     cache: expand(s.cache),
+    rekordboxIndex: expand(s.rekordboxIndex),
   };
 }
 
@@ -84,12 +90,14 @@ export function validateSettings(b: unknown): string | null {
   if (!Array.isArray(o.sources) || !o.sources.every(isPath)) return "sources must be a list of absolute or ~ paths";
   if (!isPath(o.library)) return "library must be an absolute or ~ path";
   if (!isPath(o.quarantine)) return "quarantine must be an absolute or ~ path";
+  if (o.bandcampFan !== undefined && !(typeof o.bandcampFan === "string" && /^[\w-]{0,64}$/.test(o.bandcampFan))) return "bandcampFan must be a Bandcamp username";
   return null;
 }
 
-export async function writeSettings(b: Pick<Settings, "sources" | "library" | "quarantine">) {
+export async function writeSettings(b: Pick<Settings, "sources" | "library" | "quarantine" | "bandcampFan">) {
   const file = settingsPath();
   const next = { ...(await readSettings()), sources: b.sources, library: b.library, quarantine: b.quarantine };
+  if (b.bandcampFan !== undefined) next.bandcampFan = b.bandcampFan;
   await mkdir(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   await writeFile(tmp, JSON.stringify(next, null, 2) + "\n");

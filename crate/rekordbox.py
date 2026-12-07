@@ -1,0 +1,155 @@
+"""Read-only bridge to Rekordbox: reads a copy of master.db, writes rekordbox.json and Rekordbox XML playlists.
+Never opens, writes or locks anything in the Rekordbox folder or the library (writing lives in rekordbox_write)."""
+
+import json
+import logging
+import os
+import shutil
+import unicodedata
+import xml.etree.ElementTree as ET
+from datetime import UTC, datetime
+from pathlib import Path
+from urllib.parse import quote
+
+from crate.state import save
+
+DB_FILES = ("master.db", "master.db-wal", "master.db-shm")
+# Rekordbox's fixed track colour IDs (djmdColor.ID; the user may rename them, the IDs stay).
+COLORS = {"1": "Pink", "2": "Red", "3": "Orange", "4": "Yellow", "5": "Green", "6": "Aqua", "7": "Blue", "8": "Purple"}
+
+
+def nfc(path):
+    return unicodedata.normalize("NFC", path)
+
+
+def snapshot(src_dir, dest_dir):
+    """Copy master.db and its WAL/SHM files (those that exist) into dest_dir; return the copied master.db."""
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    for name in DB_FILES:
+        (dest_dir / name).unlink(missing_ok=True)
+        if (src_dir / name).exists():
+            shutil.copyfile(src_dir / name, dest_dir / name)
+    return dest_dir / "master.db"
+
+
+def open_db(db_path):
+    from pyrekordbox import MasterDatabase
+
+    logging.getLogger("pyrekordbox").setLevel(logging.CRITICAL)  # after import: its logger module sets WARNING
+    return MasterDatabase(path=str(db_path))
+
+
+def vocabulary(db):
+    """My Tags as {group: [names]} in Rekordbox's order."""
+    from pyrekordbox.masterdb.models import DjmdMyTag
+
+    tags = db.get_my_tag().order_by(DjmdMyTag.Seq).all()
+    return {g.Name: [t.Name for t in tags if t.ParentID == g.ID] for g in tags if g.ParentID == "root"}
+
+
+def rows(db):
+    """Content rows as dicts, with the track's My Tag names and the date it was added to Rekordbox."""
+    names = {t.ID: t.Name for t in db.get_my_tag().all()}
+    my_tags = {}
+    for s in db.get_my_tag_songs().all():
+        if s.MyTagID in names:
+            my_tags.setdefault(str(s.ContentID), []).append(names[s.MyTagID])
+    fields = ("ID", "FolderPath", "Title", "ArtistName", "BPM", "KeyName", "GenreName", "Rating", "ColorID")
+    out = []
+    for c in db.get_content().all():
+        added = c.StockDate or (c.created_at and c.created_at.date().isoformat())
+        out.append({**{f: getattr(c, f) for f in fields}, "added": added, "MyTags": my_tags.get(str(c.ID), [])})
+    return out
+
+
+def read(db_path):
+    """Opens the copy at db_path; returns (content rows, My Tag vocabulary)."""
+    db = open_db(db_path)
+    try:
+        return rows(db), vocabulary(db)
+    finally:
+        db.close()
+
+
+def track(row):
+    path = nfc(row["FolderPath"] or "")
+    return {
+        "path": path,
+        "title": row["Title"] or None,
+        "artist": row["ArtistName"] or None,
+        "bpm": row["BPM"] / 100 if row["BPM"] else None,
+        "key": row["KeyName"] or None,
+        "genre": row["GenreName"] or None,
+        "rating": row["Rating"] or 0,
+        "exists": os.path.exists(path),
+        "myTags": row["MyTags"],
+        "color": COLORS.get(str(row["ColorID"])),
+        "added": row["added"] or None,
+    }
+
+
+def not_imported(library_tracks, rekordbox_tracks):
+    """Library index tracks whose NFC path is not among the Rekordbox NFC paths."""
+    known = {nfc(t["path"]) for t in rekordbox_tracks.values()}
+    return [t for t in library_tracks.values() if nfc(t["path"]) not in known]
+
+
+def build_xml(tracks, name):
+    root = ET.Element("DJ_PLAYLISTS", Version="1.0.0")
+    ET.SubElement(root, "PRODUCT", Name="Crate", Version="1", Company="")
+    coll = ET.SubElement(root, "COLLECTION", Entries=str(len(tracks)))
+    for i, t in enumerate(tracks, 1):
+        attrs = {
+            "TrackID": str(i),
+            "Name": t.get("title") or Path(t.get("file") or t["path"]).stem,
+            "Artist": t.get("artist"),
+            "Genre": t.get("genre"),
+            "Label": t.get("label"),
+            "Year": t.get("year"),
+            "Location": "file://localhost" + quote(t["path"], safe="/"),
+        }
+        ET.SubElement(coll, "TRACK", {k: str(v) for k, v in attrs.items() if v not in (None, "")})
+    top = ET.SubElement(ET.SubElement(root, "PLAYLISTS"), "NODE", Type="0", Name="ROOT", Count="1")
+    node = ET.SubElement(top, "NODE", Name=name, Type="1", KeyType="0", Entries=str(len(tracks)))
+    for i in range(1, len(tracks) + 1):
+        ET.SubElement(node, "TRACK", Key=str(i))
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode")
+
+
+def library_tracks(cfg):
+    path = cfg["libraryIndex"]
+    return json.loads(path.read_text())["tracks"] if path.exists() else {}
+
+
+def sync(cfg):
+    src = cfg["rekordbox"]
+    if not (src / "master.db").exists():
+        return {"error": f"Rekordbox library not found: {src / 'master.db'}"}
+    index = cfg["rekordboxIndex"]
+    content, tags = read(snapshot(src, index.parent / "rekordbox-snapshot"))
+    tracks = {str(r["ID"]): track(r) for r in content}
+    updated = datetime.now(UTC).isoformat(timespec="seconds")
+    data = {"updatedAt": updated, "source": str(src), "tracks": tracks, "tags": tags, "families": cfg["families"]}
+    save(index, data)
+    return {
+        "ok": True,
+        "tracks": len(tracks),
+        "missing": sum(not t["exists"] for t in tracks.values()),
+        "notImported": len(not_imported(library_tracks(cfg), tracks)),
+        "updatedAt": updated,
+    }
+
+
+def playlist(cfg, name=None):
+    index = cfg["rekordboxIndex"]
+    if not index.exists():
+        return {"error": "Sync Rekordbox first"}
+    now = datetime.now()
+    name = name or f"Crate {now:%Y-%m-%d}"
+    todo = not_imported(library_tracks(cfg), json.loads(index.read_text())["tracks"])
+    if not todo:
+        return {"ok": True, "path": None, "count": 0, "name": name}
+    out = cfg["rekordboxExport"] / f"crate-{now:%Y%m%d-%H%M%S}.xml"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(build_xml(todo, name), encoding="utf-8")
+    return {"ok": True, "path": str(out), "count": len(todo), "name": name}

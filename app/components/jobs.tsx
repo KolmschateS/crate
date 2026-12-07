@@ -46,8 +46,9 @@ function announce(job: Job) {
   if (job.type === "rbwrite" || job.type === "setExport") {
     const missing = (job.result as { notInRekordbox?: unknown[] }).notInRekordbox?.length ?? 0;
     const description = [
-      `${plural(r.tags ?? 0, "tag change")} · ${plural(r.ratings ?? 0, "rating")} · ${plural(r.colors ?? 0, "colour")} · ${plural(r.playlists ?? 0, "playlist")}`,
+      `${plural(r.tags ?? 0, "tag change")} · ${plural(r.ratings ?? 0, "rating")} · ${plural(r.colors ?? 0, "colour")} · ${plural(r.genres ?? 0, "genre")} · ${plural(r.playlists ?? 0, "playlist")}`,
       missing ? `${plural(missing, "track")} not in Rekordbox yet — import them first` : "",
+      r.waitingForImport ? `${plural(r.waitingForImport, "inbox track")} waiting for Rekordbox import before their tags carry over` : "",
     ].filter(Boolean).join("\n");
     toast[missing ? "warning" : "success"]("Written to Rekordbox", { description, duration: missing ? 12000 : undefined });
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FILTERS, applyPrompt, approvedPairs, needsLookup, isUnmatched, nextId, releaseInfo } from "@/lib/inbox";
+import { FILTERS, applyPrompt, approvedPairs, downloadedDay, isWaiting, needsLookup, isUnmatched, nextId, releaseInfo } from "@/lib/inbox";
 import type { InboxTrack } from "@/lib/types";
 
 const t = (over: Partial<InboxTrack>): InboxTrack => ({ id: "x", status: "proposed", ...over });
@@ -93,5 +93,23 @@ describe("applyPrompt", () => {
   it("says how many tracks move where", () => {
     expect(applyPrompt(22, 3, "~/Music/DJ")).toBe("Move 22 approved tracks into ~/Music/DJ as AIFF and 3 to quarantine?");
     expect(applyPrompt(1, 0, "~/Music/DJ")).toBe("Move 1 approved track into ~/Music/DJ as AIFF?");
+  });
+});
+
+describe("inbox tagging", () => {
+  it("Applied holds the applied tracks", () => {
+    expect(FILTERS.applied.test(t({ status: "applied" }))).toBe(true);
+    expect(FILTERS.applied.test(t({ status: "quarantined" }))).toBe(false);
+  });
+  it("isWaiting is true for applied tracks with tags or a rating not carried to Rekordbox yet", () => {
+    expect(isWaiting(t({ status: "applied", intake: { myTags: ["house"], rating: 0 } }))).toBe(true);
+    expect(isWaiting(t({ status: "applied", intake: { myTags: [], rating: 3 } }))).toBe(true);
+    expect(isWaiting(t({ status: "applied", intake: { myTags: ["house"], rating: 0, carried: true } }))).toBe(false);
+    expect(isWaiting(t({ status: "applied", intake: { myTags: [], rating: 0 } }))).toBe(false);
+    expect(isWaiting(t({ intake: { myTags: ["house"], rating: 0 } }))).toBe(false);
+  });
+  it("downloadedDay shows the day a track was downloaded, nothing without one", () => {
+    expect(downloadedDay(t({ downloadedAt: "2026-12-04T10:00:00+00:00" }))).toMatch(/2026/);
+    expect(downloadedDay(t({}))).toBe("");
   });
 });

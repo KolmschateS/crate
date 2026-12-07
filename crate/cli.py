@@ -188,7 +188,7 @@ def main(argv=None):
     if args.command == "apply-approved":
         cfg = settings.load(args.settings)
         cfg["quarantine"].mkdir(parents=True, exist_ok=True)
-        results = state.apply_approved(cfg["state"], cfg["sources"], cfg["library"], cfg["quarantine"])
+        results = state.apply_approved(cfg["state"], cfg["sources"], cfg["library"], cfg["quarantine"], cfg["families"])
         added = [r["dest"] for r in results if r["action"] == "library" and r["status"] == "ok"]
         if added:
             index.build(cfg["library"], cfg["libraryIndex"], cfg["cache"], added)

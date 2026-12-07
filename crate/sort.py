@@ -15,6 +15,11 @@ from crate.scan import TAG_KEYS, is_lossless, probe, read_tags
 FRAMES = {"artist": TPE1, "title": TIT2, "genre": TCON, "bpm": TBPM, "key": TKEY, "label": TPUB, "year": TDRC}
 
 
+def family_genre(tags, families):
+    """The genre for a track's family tags in family order, e.g. "House / Techno"; "" without a family."""
+    return " / ".join(f.capitalize() for f in families if f in tags)
+
+
 def safe(name):
     return re.sub(r'[\x00-\x1f/\\:*?"<>|]', "_", str(name or "")).strip().strip(".").strip()[:120]
 

@@ -12,6 +12,7 @@ from crate import (
     gig,
     imports,
     index,
+    playlists,
     records,
     rekordbox,
     rekordbox_write,
@@ -147,6 +148,12 @@ def main(argv=None):
             ("audio-models", "download the audio models into the crate home (checks size and sha256)"),
             ("import-list", "audio files and zips in the importFrom folders (Downloads)"),
             ("import-move", "move files from stdin ({paths}) out of the importFrom folders into the imports folder"),
+            ("playlists-view", "the Rekordbox playlist tree with the queued playlist changes applied"),
+            ("playlist-ops", "queue playlist changes from stdin ({ops: [...]}) or drop one ({dismiss: id})"),
+            ("playlist-undo", "take back the last queued playlist change"),
+            ("playlist-redo", "queue the last taken-back playlist change again"),
+            ("playlist-changes", "the queued playlist changes in words, with their conflicts"),
+            ("playlist-write", "back up master.db, then write only the queued playlist changes"),
         )
     ]
     for p in (az, sm, sg, mp, ss, sd, se, gc, gk, gb, *plain):
@@ -179,6 +186,12 @@ def main(argv=None):
         "gig-context": gig.context,
         "gig-check": lambda cfg: gig.check(cfg, read_json_stdin()),
         "gig-build": lambda cfg: gig.build(cfg, read_json_stdin()),
+        "playlists-view": playlists.show,
+        "playlist-ops": lambda cfg: playlists.add(cfg, read_json_stdin()),
+        "playlist-undo": lambda cfg: playlists.step(cfg, back=True),
+        "playlist-redo": lambda cfg: playlists.step(cfg, back=False),
+        "playlist-changes": playlists.changes,
+        "playlist-write": rekordbox_write.playlist_write,
     }
     if args.command in set_commands:
         out = set_commands[args.command](settings.load(args.settings))

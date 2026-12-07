@@ -136,6 +136,7 @@ def test_status_lists_backups_newest_first_and_queue_count(cfg, capsys, tmp_path
         "ok": True,
         "running": False,
         "queued": 2,
+        "pendingPlaylistOps": 0,
         "backups": [
             {"name": "master-20261205-093000", "createdAt": "2026-12-05T09:30:00"},
             {"name": "master-20261201-100000", "createdAt": "2026-12-01T10:00:00"},
@@ -448,6 +449,7 @@ def fake_write(cfg, tmp_path, monkeypatch):
     monkeypatch.setattr(rw, "apply_genres", lambda db, c, f: (0, []))
     monkeypatch.setattr(rekordbox, "vocabulary", lambda db: {})
     monkeypatch.setattr(rw, "plan", lambda *a: [])
+    monkeypatch.setattr(rw.plist, "write_ops", lambda db, entries, owned: {"applied": [], "ids": {}, "conflicts": 0})
     monkeypatch.setattr(rekordbox, "sync", lambda c: {"ok": True})
 
     def rebuild(db, wanted, state):
@@ -735,3 +737,101 @@ def test_dedupe_keeps_one_row_per_track_and_tag(copy):
         assert Counter((s.ContentID, s.MyTagID) for s in db.get_my_tag_songs().all()) == dict.fromkeys(pairs, 1)
     finally:
         db.close()
+
+
+# --- playlist changes ----------------------------------------------------------------------------------------------
+
+
+def test_playlist_write_refuses_while_the_library_is_open(cfg, capsys, monkeypatch, tmp_path):
+    (tmp_path / "pioneer" / "master.db").write_bytes(b"db")
+    monkeypatch.setattr(rw, "running", lambda src: ["rekordboxAgent"])
+    code, out = run(capsys, "playlist-write", "--settings", cfg)
+    assert code == 1 and out == {"error": "Close Rekordbox first (rekordboxAgent still has the library open)"}
+    assert not (tmp_path / "backups").exists()
+
+
+def test_status_counts_pending_playlist_changes(cfg, capsys, tmp_path):
+    (tmp_path / "crate" / "playlist-ops.json").write_text(json.dumps({"ops": [{"id": "a"}, {"id": "b"}], "undone": []}))
+    assert run(capsys, "rekordbox-status", "--settings", cfg)[1]["pendingPlaylistOps"] == 2
+
+
+def test_write_applies_playlist_changes_and_keeps_conflicts_and_new_ones(cfg, capsys, fake_write, monkeypatch):
+    from crate import playlists as pl
+
+    _, use = fake_write
+    use(FakeDb())
+    c = settings.load(cfg)
+    ops = [{"id": "a", "op": {"type": "rename", "id": "tmp:x"}}, {"id": "b", "op": {"type": "rename", "id": "9"}}]
+    pl.path(c).write_text(json.dumps({"ops": ops, "undone": [{"id": "z"}]}))
+
+    def write_ops(db, entries, owned):
+        assert [e["id"] for e in entries] == ["a", "b"] and owned == {"OLD"}
+        pl.path(c).write_text(json.dumps({"ops": [*ops, {"id": "c", "op": {"listId": "tmp:x"}}], "undone": []}))
+        return {"applied": ["a"], "ids": {"tmp:x": "123"}, "conflicts": 1}
+
+    monkeypatch.setattr(pl, "write_ops", write_ops)
+    code, out = run(capsys, "rekordbox-write", "--settings", cfg)
+    assert code == 0 and (out["playlistOps"], out["playlistConflicts"]) == (1, 1)
+    left = json.loads(pl.path(c).read_text())
+    assert left == {"ops": [{**ops[1], "names": {}}, {"id": "c", "op": {"listId": "123"}, "names": {}}], "undone": []}
+
+
+def view_shape(v):
+    """The tree without ids: (path, seq, kind, trackIds) in tree order."""
+    by = {n["id"]: n for n in v["nodes"]}
+
+    def path(n):
+        return (*path(by[n["parentId"]]), n["name"]) if n["parentId"] in by else (n["name"],)
+
+    return [(path(n), n["seq"], n["kind"], n["trackIds"]) for n in v["nodes"]]
+
+
+@needs_snapshot
+def test_playlist_write_on_a_copy_gives_the_tree_the_view_showed(copy, cfg, capsys, monkeypatch, tmp_path):
+    from crate import playlists as pl
+
+    c = settings.load(cfg)
+    rekordbox.sync(c)
+    base, _, _ = pl.context(c)
+    lists = [n for n in base if n["kind"] == "list" and len(n["trackIds"]) >= 3]
+    mine, inner = lists[0], next(n for n in lists[1:] if n["parentId"] != "root")
+    gone = next(n for n in lists if n["id"] not in (mine["id"], inner["id"]))
+    pid = mine["id"]
+
+    def do(*ops):
+        out = pl.add(c, {"ops": list(ops)})
+        assert out.get("ok"), out
+        return {n["id"]: n for n in pl.show(c)["nodes"]}
+
+    def entry(ids, p):
+        return dict(zip(("trackId", "occurrence"), pl.ident(ids, p), strict=True))
+
+    do(
+        {"type": "createFolder", "tempId": "tmp:f", "name": "Crate test", "parentId": "root", "index": 0},
+        {"type": "createList", "tempId": "tmp:l", "name": "warmup", "parentId": "tmp:f", "index": 0},
+        {"type": "addTracks", "listId": "tmp:l", "trackIds": mine["trackIds"][:3], "index": 0},
+    )
+    ids = do({"type": "addTracks", "listId": pid, "trackIds": [mine["trackIds"][0]], "index": 1})[pid]["trackIds"]
+    ids = do({"type": "moveTracks", "listId": pid, "entries": [entry(ids, 2)], "toIndex": 0})[pid]["trackIds"]
+    do(
+        {"type": "removeTracks", "listId": pid, "entries": [entry(ids, len(ids) - 1)]},
+        {"type": "rename", "id": pid, "name": "renamed by Crate"},
+        {"type": "moveNode", "id": pid, "parentId": "tmp:f", "index": 1},
+        {"type": "duplicate", "id": "tmp:l", "tempId": "tmp:d", "parentId": "root", "index": 1},
+        {"type": "setOrder", "listId": "tmp:d", "trackIds": mine["trackIds"][:3][::-1]},
+        {"type": "moveNode", "id": inner["id"], "parentId": "root", "index": 0},
+        {"type": "deleteNode", "id": gone["id"]},
+    )
+    want = pl.show(c)
+    assert want["pending"] == 12 and want["conflicts"] == []
+
+    code, out = run(capsys, "playlist-write", "--settings", cfg)
+    assert code == 0, out
+    assert (out["applied"], out["conflicts"]) == (12, 0)
+    assert (tmp_path / "backups" / out["backup"] / "master.db").exists()
+    got = pl.show(c)  # rekordbox.json was synced again from the written copy
+    assert got["pending"] == 0
+    assert view_shape(got) == view_shape(want)
+    after = tree(copy)
+    assert gone["id"] not in after and gone["id"] not in songs(copy)
+    assert "root" not in after  # moving to the top level adds no "root" row

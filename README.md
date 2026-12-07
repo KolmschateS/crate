@@ -47,6 +47,7 @@ Crate keeps its own files in `~/Music/Crate/.crate/`, never in this repo:
 | `rekordbox.json` | Your Rekordbox tracks, My Tags and ratings, read from a copy of `master.db` |
 | `rekordbox-queue.json` | Tag and rating edits waiting to be written to Rekordbox |
 | `rekordbox-owned.json` | IDs of the Rekordbox playlists and folders Crate made |
+| `playlist-ops.json` | Changes to your own Rekordbox playlists waiting to be written (see Playlists) |
 | `compass.json` | The frozen angle per tag behind the fingerprints |
 | `sets.json` | Your gig sets (see Sets) |
 
@@ -146,6 +147,26 @@ Ownership: Crate records the ID of every playlist and folder it makes in `rekord
 Before every write and restore Crate copies `master.db`, `master.db-wal`, `master.db-shm`, `masterPlaylists6.xml` and `rekordbox-owned.json` (those that exist) into `~/Music/Crate/Backups/master-<YYYYMMDD-HHMMSS>/` and keeps the newest 20.
 
 Settings › Rekordbox backups lists them with a Restore button (disabled while Rekordbox runs). `uv run crate rekordbox-restore --name master-<YYYYMMDD-HHMMSS>` does the same: it refuses while Rekordbox runs, backs up the current state, copies the backup's files back (removing a newer `-wal`/`-shm` the backup does not have) and syncs again.
+
+## Playlists
+
+Crate edits your own Rekordbox playlist tree: folders, lists and the tracks in them. Edits are queued in `~/Music/Crate/.crate/playlist-ops.json` and reach `master.db` only on a write, with the same checks as Write to Rekordbox: refused while Rekordbox (or `rekordboxAgent`) has the library open, after a backup.
+
+- **Ops.** `createFolder`, `createList`, `rename`, `moveNode`, `deleteNode`, `duplicate`, `addTracks`, `moveTracks`, `removeTracks` and `setOrder` (freezes a sorted view as the list's order). Playlists are named by their Rekordbox ID, tracks by their Rekordbox content ID; a new folder or list gets a `tmp:<uuid>` ID that later ops can use. A list can hold a track more than once: `moveTracks` and `removeTracks` name each entry as `{trackId, occurrence}` (0 is its first copy in the list).
+- **Rebase.** Every op is stored with the sibling or track right before its position. When you changed the list or folder in Rekordbox since, the op still lands after that anchor, or at its index when the anchor is gone. Only an op whose playlist or track no longer exists becomes a conflict: it is skipped, listed with its reason, and kept until you dismiss it.
+- **Locked.** Crate's own playlists (`rekordbox-owned.json`: `01 Genre`, `00 Inbox`, the dumps, exported sets) are rebuilt on every write, so ops on them, or into them, are refused: duplicate one to edit a copy. Deleting a folder that holds one is refused too. Smart lists are read-only (Rekordbox does not store their tracks); duplicating a folder leaves its smart lists out.
+- **Delete** removes the playlist (with what a folder holds) from Rekordbox, never a file. Until the write it is listed under `recentlyDeleted`; dismissing the delete brings it back.
+- **Writing.** Write to Rekordbox (`rekordbox-write`) also writes the queued playlist changes (`playlistOps`, `playlistConflicts` in its output); **Write playlist changes** (`playlist-write`) writes only them. Written ops leave the queue, conflicts and ops added meanwhile stay, and the redo stack is cleared.
+
+| Command | What it does |
+|---|---|
+| `uv run crate playlists-view` | The tree from `rekordbox.json` with the queue applied: `{nodes: [{id, name, parentId, kind: folder\|list\|smart, seq, trackIds, locked, pending, conflict?}], tracks, pending, conflicts, recentlyDeleted}` |
+| `uv run crate playlist-ops` | Queues `{ops: [...]}` from stdin (1–500; every ID must exist, positions in range, names 1–128 characters; one bad op refuses them all), or drops one with `{dismiss: id}` |
+| `uv run crate playlist-undo` / `playlist-redo` | Takes back the last queued op, or queues it again |
+| `uv run crate playlist-changes` | The queue in words, such as `Added 3 tracks to 02 Gigs › Vrijdag › opener`, with each conflict's reason |
+| `uv run crate playlist-write` | Backs up, writes only the queued playlist changes, syncs again |
+
+The app's routes: `GET /api/playlists`, `POST /api/playlists/ops`, `POST /api/playlists/undo` and `/redo`, `GET /api/playlists/changes`, `POST /api/playlists/write` (a `playlistWrite` job). `GET /api/rekordbox/status` counts the queue as `pendingPlaylistOps`.
 
 ## Wantlist
 

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { crateRoot, settingsPath } from "./config";
+import { json } from "./http";
 
 export type Progress = { done: number; total: number; file: string };
 export type RunResult = { code: number | null; stdout: string; stderr: string };
@@ -48,3 +49,11 @@ export function parseJson(s: string): Record<string, unknown> | null {
 /** Last non-progress stderr lines, for an error message. */
 export const errorText = (r: RunResult) =>
   r.stderr.split("\n").filter((l) => l.trim() && !l.includes('"event"')).slice(-5).join("\n") || `exited with code ${r.code}`;
+
+/** Answers `crate <cmd>`'s JSON, or {error} with `status` when it fails. */
+export async function engineJson(cmd: string, opts: { stdin?: string } = {}, status = 400) {
+  const r = await runCrate(cmd, opts);
+  const out = parseJson(r.stdout);
+  if (r.code === 0 && out && !("error" in out)) return json(out);
+  return json({ error: typeof out?.error === "string" ? out.error : errorText(r) }, status);
+}

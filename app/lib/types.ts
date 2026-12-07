@@ -121,7 +121,7 @@ export type QueueEntry = { myTags?: { add: string[]; remove: string[] }; rating?
 export type RekordboxStatus = {
   syncedAt: string; notImported: number; missing: number; tagged: number; inRekordbox: number; tags: Record<string, string[]>; families: Families; tagSets: TagSets;
 };
-export type RekordboxWriteStatus = { ok: true; running: boolean; queued: number; backups: { name: string; createdAt: string }[] };
+export type RekordboxWriteStatus = { ok: true; running: boolean; queued: number; pendingPlaylistOps: number; backups: { name: string; createdAt: string }[] };
 export type RekordboxMissing = { syncedAt: string | null; missing: { id: string; artist: string | null; title: string | null; path: string }[] };
 
 /** Counts per filter option, each over the result of all the other filters. */
@@ -168,7 +168,7 @@ export type BandcampIndex = {
 };
 export type BandcampList = { syncedAt: string | null; fan: string | null; items: BandcampItem[] };
 
-export type JobType = "scan" | "index" | "apply" | "lookup" | "research" | "rekordbox" | "playlist" | "wantlist" | "vinyl" | "bandcamp" | "bandcampDownload" | "rbwrite" | "setExport" | "analyze" | "dupes" | "map" | "gigparse";
+export type JobType = "scan" | "index" | "apply" | "lookup" | "research" | "rekordbox" | "playlist" | "wantlist" | "vinyl" | "bandcamp" | "bandcampDownload" | "rbwrite" | "setExport" | "analyze" | "dupes" | "map" | "gigparse" | "playlistWrite";
 export type Job = {
   id: string;
   type: JobType;

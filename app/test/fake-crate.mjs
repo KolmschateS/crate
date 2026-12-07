@@ -69,7 +69,28 @@ if (cmd === "scan") {
   const { paths } = JSON.parse(stdin);
   console.log(JSON.stringify({ moved: paths.map((p) => ({ from: p, to: `/imports/${path.basename(p)}` })), failed: [] }));
 } else if (cmd === "rekordbox-status") {
-  console.log(JSON.stringify({ ok: true, running: false, queued: 2, backups: [{ name: "master-20261207-020304", createdAt: "2026-12-07T02:03:04" }] }));
+  console.log(JSON.stringify({ ok: true, running: false, queued: 2, pendingPlaylistOps: 1, backups: [{ name: "master-20261207-020304", createdAt: "2026-12-07T02:03:04" }] }));
+} else if (cmd === "playlists-view") {
+  console.log(JSON.stringify({ nodes: [{ id: "1", name: "02 Gigs", parentId: "root", kind: "folder", seq: 1, trackIds: [], locked: false, pending: false }], tracks: {}, pending: 0, conflicts: [], recentlyDeleted: [] }));
+} else if (cmd === "playlist-ops") {
+  const body = JSON.parse(stdin);
+  if (body.ops?.[0]?.id === "locked") {
+    console.log(JSON.stringify({ error: '"00 Inbox" is managed by Crate and rebuilt on every write; duplicate it to edit a copy' }));
+    process.exit(1);
+  }
+  console.log(JSON.stringify(body.dismiss ? { ok: true, pending: 0 } : { ok: true, pending: body.ops.length, ids: body.ops.map((_, i) => `o${i + 1}`) }));
+} else if (cmd === "playlist-undo") {
+  console.log(JSON.stringify({ ok: true, undone: 'Renamed 02 Gigs to "Gigs"', pending: 0 }));
+} else if (cmd === "playlist-redo") {
+  console.log(JSON.stringify({ error: "Nothing to redo" }));
+  process.exit(1);
+} else if (cmd === "playlist-changes") {
+  console.log(JSON.stringify({ changes: [
+    { id: "o1", at: "2026-12-07T10:00:00+00:00", label: 'Renamed 02 Gigs to "Gigs"' },
+    { id: "o2", at: "2026-12-07T10:00:00+00:00", label: "Added 3 tracks to 02 Gigs › Vrijdag", conflict: "Vrijdag no longer exists" },
+  ] }));
+} else if (cmd === "playlist-write") {
+  console.log(JSON.stringify({ ok: true, backup: "master-20261207-020304", applied: 3, conflicts: 0 }));
 } else if (cmd === "rekordbox-queue") {
   console.log(JSON.stringify({ ok: true, queued: Object.values(JSON.parse(stdin)).filter((v) => v !== null).length }));
 } else if (cmd === "rekordbox-write") {

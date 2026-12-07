@@ -1,6 +1,7 @@
 """Writes My Tags, ratings, track colours and Crate's own playlists into Rekordbox's master.db.
 Only while Rekordbox is closed, and always after a backup. Never touches cues, beatgrids, analysis, file paths or
-playlists Crate did not create (except the one-time move of the old `01 Genre` children into `99 Legacy`)."""
+playlists Crate did not create (except the one-time move of the old `01 Genre` children into `99 Legacy`, and the
+playlist changes the user queued in playlist-ops.json)."""
 
 import json
 import os
@@ -12,6 +13,7 @@ from datetime import date, datetime
 from pathlib import Path
 from uuid import uuid4
 
+from crate import playlists as plist
 from crate import rekordbox, state
 from crate.records import update
 from crate.sets import SECTIONS
@@ -124,6 +126,7 @@ def status(cfg):
         "ok": True,
         "running": bool(running(cfg["rekordbox"])),
         "queued": len(load(queue)),
+        "pendingPlaylistOps": len(plist.load(cfg)["ops"]),
         "backups": backups(cfg["rekordboxBackups"]),
     }
 
@@ -540,6 +543,7 @@ def write(cfg, export=None):
         return {"error": f"Rekordbox library not found: {src / 'master.db'}"}
     queue_file, owned_file = files(cfg)
     todo, state, before = load(queue_file), load(owned_file), load(owned_file)
+    pending = plist.load(cfg)["ops"]
     sets = load(sets_path(cfg)).get("sets", {})
     if export and export not in sets:
         return {"error": f"Unknown set: {export}"}
@@ -560,6 +564,7 @@ def write(cfg, export=None):
         colors = apply_colors(db, content, cfg["families"])
         genres, new_genres = apply_genres(db, content, cfg["families"]) if cfg["writeGenre"] else (0, [])
         tracks = {str(r["ID"]): rekordbox.track(r) for r in content}
+        ops = plist.write_ops(db, pending, set(state.get("ids", [])))  # never touches Crate's own lists
         wanted = plan(tracks, rekordbox.vocabulary(db), cfg["families"], cfg["library"])
         library = rekordbox.library_tracks(cfg)
         cid_of = content_ids(tracks, library)
@@ -584,10 +589,13 @@ def write(cfg, export=None):
             del left[cid]
 
     update(queue_file, done)
+    plist.written(cfg, ops)
     rekordbox.sync(cfg)
     return {
         "ok": True,
         "backup": name,
+        "playlistOps": len(ops["applied"]),
+        "playlistConflicts": ops["conflicts"],
         "tags": tags,
         "ratings": ratings,
         "colors": colors,
@@ -606,6 +614,28 @@ def content_ids(tracks, library):
     """Library id -> Rekordbox content id, by path (tracks: content id -> rekordbox.track())."""
     by_path = {rekordbox.nfc(t["path"]): cid for cid, t in tracks.items() if t["path"]}
     return {i: by_path[p] for i, t in library.items() if (p := rekordbox.nfc(t.get("path") or "")) in by_path}
+
+
+def playlist_write(cfg):
+    """Writes only the queued playlist changes (no tags, ratings, colours, genres or Crate's playlists), with the same
+    checks and backup as write()."""
+    src = cfg["rekordbox"]
+    if names := running(src):
+        return not_closed(names)
+    if not (src / "master.db").exists():
+        return {"error": f"Rekordbox library not found: {src / 'master.db'}"}
+    _, owned_file = files(cfg)
+    pending = plist.load(cfg)["ops"]
+    name = backup(src, cfg["rekordboxBackups"], owned_file)
+    db = rekordbox.open_db(src / "master.db")
+    try:
+        ops = plist.write_ops(db, pending, set(load(owned_file).get("ids", [])))
+        db.commit()
+    finally:
+        db.close()
+    plist.written(cfg, ops)
+    rekordbox.sync(cfg)
+    return {"ok": True, "backup": name, "applied": len(ops["applied"]), "conflicts": ops["conflicts"]}
 
 
 def not_in_rekordbox(missing, library):

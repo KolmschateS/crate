@@ -22,7 +22,7 @@ make setup   # uv sync + bun install
 make start   # builds the app and serves it
 ```
 
-Open http://127.0.0.1:3000 and go to **Settings**:
+Open http://127.0.0.1:4317 and go to **Settings** (set `PORT` to use another port, e.g. `PORT=5000 make start`):
 
 1. Set your **Sources** (folders to scan) and your **DJ folder**. Defaults: `~/Soulseek Downloads/complete`, `~/Downloads`, `~/Music/Crate/Bandcamp`, `~/Music/Crate/Imports` and `~/Music/DJ`. A source that does not exist is skipped.
 2. Paste your **Discogs** token.
@@ -334,7 +334,7 @@ Views in `views.json` (`{views: {<id>: {name, trackIds, exportToRekordbox}}}`) w
 ## Development
 
 ```sh
-make dev    # Next.js dev server on 127.0.0.1:3000
+make dev    # Next.js dev server on 127.0.0.1:4317 (PORT=… to change)
 make test   # pytest + vitest
 make lint   # ruff + eslint
 ```

@@ -3,12 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -H 127.0.0.1",
+    "dev": "next dev -H 127.0.0.1 -p ${PORT:-4317}",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "crate": "next build && next start -H 127.0.0.1 -p 3000"
+    "crate": "next build && next start -H 127.0.0.1 -p ${PORT:-4317}"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

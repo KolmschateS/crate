@@ -3,7 +3,7 @@ import json
 import sys
 from pathlib import Path
 
-from crate import bandcamp, discogs, index, records, rekordbox, rekordbox_write, settings, state
+from crate import audio, bandcamp, discogs, dupes, index, records, rekordbox, rekordbox_write, settings, state
 from crate.scan import scan
 from crate.sort import apply
 
@@ -13,6 +13,13 @@ def existing_dir(value):
     if not p.is_dir():
         raise argparse.ArgumentTypeError(f"not a directory: {value}")
     return p
+
+
+def read_json_stdin():
+    try:
+        return json.load(sys.stdin)
+    except ValueError:
+        return None
 
 
 def emit(data, code=0):
@@ -89,7 +96,42 @@ def main(argv=None):
     rr = sub.add_parser("rekordbox-restore", help="back up master.db, then put a backup back")
     rr.add_argument("--settings", default=settings.DEFAULT_PATH)
     rr.add_argument("--name", required=True)
+    az = sub.add_parser("analyze", help="embed library and inbox tracks with an audio model (needs `make audio`)")
+    az.add_argument("--model", choices=list(audio.EMBEDDERS), help="default: settings audioModel")
+    az.add_argument("--limit", type=int)
+    sm = sub.add_parser("similar", help="tracks that sound like, mix with or are tagged like a track")
+    sm.add_argument("--id", required=True)
+    sm.add_argument("--mode", choices=("sound", "mix", "tags"), default="sound")
+    sm.add_argument("--k", type=int, default=10)
+    sg = sub.add_parser("suggest", help="My Tag suggestions for a track, from its sound neighbours and Discogs styles")
+    sg.add_argument("--id", required=True)
+    plain = [
+        sub.add_parser(name, help=text)
+        for name, text in (
+            ("tagcheck", "family outliers and missing style tags, from sound neighbours"),
+            ("tagcheck-ignore", "hide a tag check item from stdin ({id, kind, tag})"),
+            ("dupes", "group the same recordings in library and inbox by fingerprint (never deletes)"),
+            ("audio-status", "audio extra, models, fpcalc and how many tracks are analysed"),
+            ("audio-models", "download the audio models into the crate home (checks size and sha256)"),
+        )
+    ]
+    for p in (az, sm, sg, *plain):
+        p.add_argument("--settings", default=settings.DEFAULT_PATH)
     args = parser.parse_args(argv)
+
+    audio_commands = {
+        "analyze": lambda cfg: audio.analyze(cfg, args.model or cfg["audioModel"], args.limit),
+        "similar": lambda cfg: audio.similar(cfg, args.id, args.mode, args.k),
+        "suggest": lambda cfg: audio.suggest(cfg, args.id),
+        "tagcheck": audio.tagcheck,
+        "tagcheck-ignore": lambda cfg: audio.ignore(cfg, read_json_stdin()),
+        "dupes": dupes.run,
+        "audio-status": audio.status,
+        "audio-models": lambda cfg: audio.download_models(audio.models_dir(cfg)),
+    }
+    if args.command in audio_commands:
+        out = audio_commands[args.command](settings.load(args.settings))
+        return emit(out, 1 if "error" in out else 0)
 
     if args.command == "scan" and not args.inbox:
         cfg = settings.load(args.settings)

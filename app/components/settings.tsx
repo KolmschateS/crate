@@ -9,9 +9,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useJobs } from "@/components/jobs";
 import { send, useJson } from "@/lib/client";
 import type { Settings } from "@/lib/server/config";
-import type { RekordboxWriteStatus } from "@/lib/types";
+import type { AudioStatus, RekordboxWriteStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 function Field({ id, label, hint, children }: { id?: string; label: string; hint: string; children: React.ReactNode }) {
@@ -136,6 +137,31 @@ function RekordboxSection() {
   );
 }
 
+function AudioSection() {
+  const { jobs, start, finished } = useJobs();
+  const { data } = useJson<AudioStatus>("/api/sound/status", 0, [finished]);
+  const ready = !!data?.installed && data.models;
+  return (
+    <div className="mt-6 rounded-xl border bg-card px-5">
+      <Field label="Audio" hint="Sound analysis on this Mac for Lijkt op and tag suggestions.">
+        {data ? (
+          <>
+            <p className="text-sm">
+              <span className={cn("mr-2 inline-block size-1.5 rounded-full align-middle", ready ? "bg-ok" : "bg-muted-foreground/50")} />
+              {ready ? `Installed · ${data.model}` : "Not installed"}
+            </p>
+            {!ready && <p className="text-sm text-muted-foreground">Run <code className="font-mono text-[13px]">make audio</code> in the crate-tool folder.</p>}
+            <p className="text-sm text-muted-foreground tabular-nums">{data.analysed.toLocaleString("en")} / {data.total.toLocaleString("en")} analysed</p>
+            <Button variant="secondary" size="sm" disabled={!ready || jobs.analyze?.status === "running"} onClick={() => start("analyze")}>Analyse</Button>
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">Checking…</p>
+        )}
+      </Field>
+    </div>
+  );
+}
+
 export function SettingsView() {
   const { data, reload } = useJson<Settings & { libraryExists?: boolean }>("/api/settings");
   const [form, setForm] = useState<Pick<Settings, "sources" | "library" | "quarantine"> & { bandcampFan: string } | null>(null);
@@ -203,6 +229,7 @@ export function SettingsView() {
       <SecretSection s={DISCOGS} />
       <SecretSection s={BANDCAMP} />
       <RekordboxSection />
+      <AudioSection />
     </div>
   );
 }

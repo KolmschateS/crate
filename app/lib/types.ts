@@ -130,7 +130,7 @@ export type BandcampIndex = {
 };
 export type BandcampList = { syncedAt: string | null; fan: string | null; items: BandcampItem[] };
 
-export type JobType = "scan" | "index" | "apply" | "lookup" | "research" | "rekordbox" | "playlist" | "wantlist" | "vinyl" | "bandcamp" | "bandcampDownload" | "rbwrite";
+export type JobType = "scan" | "index" | "apply" | "lookup" | "research" | "rekordbox" | "playlist" | "wantlist" | "vinyl" | "bandcamp" | "bandcampDownload" | "rbwrite" | "analyze" | "dupes";
 export type Job = {
   id: string;
   type: JobType;
@@ -140,3 +140,7 @@ export type Job = {
   error?: string;
   startedAt: string;
 };
+
+export type SimilarResult = { id: string; scope: "library" | "inbox" | "vinyl"; artist?: string; title?: string; score: number; reason: string };
+export type TagSuggestion = { tag: string; source: "neighbours" | "discogs"; score: number; why: string };
+export type AudioStatus = { model: string; installed: boolean; models: boolean; fpcalc: boolean; analysed: number; total: number };

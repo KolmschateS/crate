@@ -16,7 +16,7 @@ beforeEach(() => {
 });
 afterEach(() => { delete process.env.FAKE_CRATE_LOG; });
 
-const calls = (): { argv: string[] }[] =>
+const calls = (): { argv: string[]; stdin: string }[] =>
   existsSync(fx.p("calls.log")) ? readFileSync(fx.p("calls.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
 const tail = (argv: string[]) => argv.filter((_, i) => i !== argv.indexOf("--settings") && i !== argv.indexOf("--settings") + 1);
 
@@ -52,6 +52,26 @@ describe("suggest", () => {
   });
   it("rejects a bad id", async () => {
     expect((await suggest.GET(req("/api/sound/suggest?id=--k"))).status).toBe(400);
+  });
+});
+
+describe("tagcheck ignore", () => {
+  it("hands {id, kind, tag} to tagcheck-ignore", async () => {
+    const r = await tagcheck.POST(postJson("/api/sound/tagcheck", { id: "l1", kind: "outlier", tag: "house", extra: 1 }));
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ok: true });
+    expect(tail(calls()[0].argv)).toEqual(["tagcheck-ignore"]);
+    expect(JSON.parse(calls()[0].stdin)).toEqual({ id: "l1", kind: "outlier", tag: "house" });
+  });
+  it("rejects a bad body without running the engine", async () => {
+    for (const b of [{}, { id: "-x", kind: "outlier", tag: "house" }, { id: "l1", kind: "odd", tag: "house" }, { id: "l1", kind: "missing", tag: "" }]) {
+      expect((await tagcheck.POST(postJson("/api/sound/tagcheck", b))).status).toBe(400);
+    }
+    expect(calls()).toEqual([]);
+  });
+  it("403s a foreign Origin", async () => {
+    const r = await tagcheck.POST(postJson("/api/sound/tagcheck", { id: "l1", kind: "outlier", tag: "house" }, { origin: "http://evil.example" }));
+    expect(r.status).toBe(403);
   });
 });
 

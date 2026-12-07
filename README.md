@@ -181,6 +181,35 @@ Settings: `audioModel` is the model behind sound, mix, suggest and the tag check
 
 In the app, the Library track sheet shows **Lijkt op** with **Klinkt als** and **Mixt met**, and dashed tag suggestions: a click queues the tag for **Write to Rekordbox**. **Settings › Audio** shows whether the extra is installed and starts **Analyse**.
 
+## Tag-studio
+
+The **Tag** tab is a workspace for tagging one track after another. The left column is the queue, the middle column is the current track and the right column holds its tags.
+
+- **Queue.** The smart lists, each with its count:
+  - **★5 zonder tag**: rating 5 and no family tag.
+  - **Uitschieters**: the tag check's family outliers, for example "electro? 9/10 buren: house".
+  - **Mist style**: the tag check's missing styles.
+  - **00 Inbox**: no family or no rating.
+  - **Vinyl**: vinyl tracks without a family tag. Only records whose tracklist is cached appear here.
+
+  Queued edits count. A list stays as it was when you picked it, so tagging a track does not shift the queue; pick the list again to refresh it.
+- **Current track.** Title, artist, BPM, key and format, the spectrogram with a playhead, the player, and buttons to jump to ¼, ½ and ¾ or 15 s back and forward. **Lijkt op** lists tracks that sound like or mix with this one. **Tags overnemen** copies that track's tags from every group except energy and mood (its family replaces yours), and you can adjust them afterwards.
+- **Tags.** Every tag group, with energy and mood one-of, and the rating. The suggestions from `crate suggest` show as dashed chips with their reason: a click adds one, **Neem suggesties over** adds all of them. For a tag check item, **Negeer** hides it for good (`tagcheck-ignore`).
+- **Vinyl tracks** have no player and no rating. Their suggestions come from tracks with the same tags (`similar --mode tags`), and the record's Discogs styles show as a hint. Edits are saved in the record's note (`tracks.<position>.tags`), the same as in the Vinyl tab.
+- **Saving.** Digital edits go through the Rekordbox queue, as in the Library, and reach Rekordbox only when you press **Write to Rekordbox**. That button is disabled while Rekordbox is running.
+- **Counter.** The top shows tagged tracks out of the tracks in Rekordbox, and **vandaag**: how many tracks you changed in this tab today. That count is kept in this browser only.
+- **Keyboard** (also under **?**, off while you type in a field):
+
+  | Key | Action |
+  |-----|--------|
+  | Space | Play or pause |
+  | Q / W / E | Jump to ¼, ½ or ¾ |
+  | J / K | 15 s back or forward |
+  | 1–7 | Toggle the families in vocabulary order |
+  | Shift+1–5 | Set energy e1–e5 |
+  | Enter | Accept all suggestions |
+  | ← / → | Previous or next track |
+
 ## Development
 
 ```sh

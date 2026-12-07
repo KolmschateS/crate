@@ -41,6 +41,12 @@ export function toggleTag(t: Synced, p: QueueEntry | undefined, tag: string, riv
   return apply(t, p, { myTags: { add: on ? [] : [tag], remove: on ? [tag] : rivals.filter((r) => r !== tag && have.includes(r)) } });
 }
 
+/** Queues whatever turns the track's tags into `tags`. */
+export function setTags(t: Synced, p: QueueEntry | undefined, tags: string[]): Change {
+  const have = effectiveTags(t.myTags, p);
+  return apply(t, p, { myTags: { add: tags.filter((x) => !have.includes(x)), remove: have.filter((x) => !tags.includes(x)) } });
+}
+
 /** My Tag groups the next rekordbox-write creates when missing (CRATE_GROUPS in crate/rekordbox_write.py). */
 export const CRATE_GROUPS: Record<string, string[]> = {
   energy: ["e1", "e2", "e3", "e4", "e5"],

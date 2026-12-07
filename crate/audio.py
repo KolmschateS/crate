@@ -487,6 +487,7 @@ def tagcheck(cfg):
                         "kind": "outlier",
                         "tag": fam[0],
                         "majority": major[0][0] if major else None,
+                        "majorityCount": major[0][1] if major else 0,
                         "share": share,
                     }
                 )

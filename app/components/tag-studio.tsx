@@ -172,6 +172,10 @@ export function TagStudio() {
   useEffect(() => {
     window.scrollTo({ top: 0 });
   }, [current?.key]);
+  const doneRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (current?.done) doneRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [current?.done]);
   const ignore = async () => {
     if (!current?.check) return;
     const r = await send<{ error?: string }>("/api/sound/tagcheck", { id: current.id, ...current.check });
@@ -189,8 +193,9 @@ export function TagStudio() {
       if (playable && !player.isCurrent(playable)) player.play(playable);
       else player.toggle();
     }
-    if (a.type === "jump") player.jump(a.at);
-    if (a.type === "seek") player.seekBy(a.by);
+    const mine = !!playable && player.isCurrent(playable); // J K Q W E steer only this track, not another one playing
+    if (a.type === "jump" && mine) player.jump(a.at);
+    if (a.type === "seek" && mine) player.seekBy(a.by);
     if (a.type === "family" && v.family?.[a.index]) applyTags(toggleIn(on, v.family[a.index], []));
     const energy = a.type === "energy" ? sets.energy?.tags[a.index] : undefined;
     if (energy) applyTags(withTag(on, energy, rivals(sets, energy)));
@@ -285,7 +290,7 @@ export function TagStudio() {
                     : [track?.bpm && `${Math.round(track.bpm)} BPM`, track?.key, track?.format].filter(Boolean).join(" · ")}
                 </p>
                 {current.done ? (
-                  <div className="flex items-center gap-3 pt-1">
+                  <div ref={doneRef} className="flex items-center gap-3 pt-1">
                     <p className="flex items-center gap-1.5 text-sm text-ok"><Check className="size-4" /> Done</p>
                     {items.length > 1 && <Button size="sm" variant="secondary" onClick={next}>Next →</Button>}
                   </div>
@@ -295,11 +300,13 @@ export function TagStudio() {
               </div>
               {playable && (
                 <PlayControls track={playable}>
-                  {[0.25, 0.5, 0.75].map((f, i) => (
-                    <Button key={f} variant="ghost" size="sm" disabled={!player.isCurrent(playable)} onClick={() => player.jump(f)} aria-label={`Jump to ${f * 100}%`}>
-                      {["¼", "½", "¾"][i]}
-                    </Button>
-                  ))}
+                  <span className="flex whitespace-nowrap">
+                    {[0.25, 0.5, 0.75].map((f, i) => (
+                      <Button key={f} variant="ghost" size="sm" className="max-sm:h-10 max-sm:min-w-10" disabled={!player.isCurrent(playable)} onClick={() => player.jump(f)} aria-label={`Jump to ${f * 100}%`}>
+                        {["¼", "½", "¾"][i]}
+                      </Button>
+                    ))}
+                  </span>
                 </PlayControls>
               )}
               <SimilarSection
@@ -308,6 +315,7 @@ export function TagStudio() {
                 sets={sets}
                 onPlay={play}
                 onPending={() => {}}
+                onOpen={(r) => r.scope !== "vinyl" && player.open({ id: r.id, scope: r.scope, artist: r.artist, title: r.title })}
                 onAdopt={adopt}
                 adoptable={(r) => tagsOf(r.id).length > 0}
                 suggest={false}
@@ -331,7 +339,7 @@ export function TagStudio() {
           {current && (
             <Section title="Suggestions">
               <SuggestionChips suggestions={suggestions} on={on} disabled={busy} onAdd={(t) => applyTags(addTags(on, [t], sets))} />
-              {suggestions.some((s) => !on.includes(s.tag)) && <p className="text-xs text-muted-foreground">Solid: strong, taken by Enter. Faint: add by hand.</p>}
+              {suggestions.some((s) => !on.includes(s.tag)) && <p className="text-xs text-muted-foreground">Solid = strong; Enter adds strong ones that don&apos;t clash with what you set. Faint: add by hand.</p>}
               {vid && record?.styles.length ? <p className="text-xs text-muted-foreground">Discogs: {record.styles.join(" · ")}</p> : null}
               {suggestions.some((s) => !on.includes(s.tag)) ? (
                 <Button variant="secondary" size="sm" disabled={busy || accepted.length === on.length && accepted.every((t) => on.includes(t))} onClick={acceptAll}>Accept suggestions</Button>

@@ -123,6 +123,15 @@ describe("state", () => {
     expect(d.tracks.t1.size).toBe(1000);
     expect(d.tracks.out.size).toBeUndefined();
   });
+  it("falls back to the size the scan recorded when the file can't be read", async () => {
+    const s = JSON.parse(readFileSync(fx.p("state.json"), "utf8"));
+    s.tracks.out.size = 4321;
+    s.tracks.t1.size = 1;
+    writeFileSync(fx.p("state.json"), JSON.stringify(s));
+    const d = await (await stateRoute.GET()).json();
+    expect(d.tracks.out.size).toBe(4321);
+    expect(d.tracks.t1.size).toBe(1000);
+  });
   it("returns an empty state when the file is missing", async () => {
     unlinkSync(fx.p("state.json"));
     const d = await (await stateRoute.GET()).json();

@@ -14,9 +14,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Section, TrackSheet, VerdictDot, trackName } from "@/components/track-sheet";
 import { useJobs } from "@/components/jobs";
 import { useOpener, usePlayer } from "@/components/player";
-import { isTyping, plural, safeUrl, send, useJson } from "@/lib/client";
+import { CONTROLS, isTyping, plural, safeUrl, send, useJson } from "@/lib/client";
 import {
-  ANSWER_LABEL, FILTERS, STATUS_LABEL, applyPrompt, byOrder, isAnswered, isApproved, isDone, isDuplicate, isUnmatched, needsLookup, needsReview, nextId, releaseInfo,
+  ANSWER_LABEL, FILTERS, STATUS_LABEL, applyPrompt, approvedPairs, byOrder, isAnswered, isApproved, isDone, isDuplicate, isUnmatched, needsLookup, needsReview, nextId, releaseInfo,
   type Filter,
 } from "@/lib/inbox";
 import type { Settings } from "@/lib/server/config";
@@ -338,7 +338,7 @@ export function InboxView() {
     setOpen(true);
   };
   useOpener("inbox", show);
-  // The player bar opens an inbox track from another tab with /inbox?track=<id>.
+  // The player bar or a Similar title opens an inbox track from another tab with /inbox?track=<id>.
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("track");
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reading the URL once on mount
@@ -365,6 +365,7 @@ export function InboxView() {
   const unmatched = tracks.filter(isUnmatched).length;
   const suspects = tracks.filter((t) => t.verdict === "suspect" && needsReview(t));
   const dupes = tracks.filter(isDuplicate);
+  const pairs = approvedPairs(tracks).length;
   const toQuarantine = tracks.filter((t) => t.answer === "quarantine" && !isDone(t)).length;
   const visiblePicked = list.filter((t) => picked.has(t.id));
   const pickedIds = visiblePicked.map((t) => t.id);
@@ -394,13 +395,6 @@ export function InboxView() {
     setCurrent(next);
     document.getElementById(`row-${next}`)?.scrollIntoView({ block: "nearest" });
   };
-  useEffect(() => {
-    const id = new URLSearchParams(location.search).get("track"); // a Similar title links here
-    if (!id) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- opening the linked track once, on arrival
-    setCurrent(id);
-    setOpen(true);
-  }, []);
   const bulk = async (ids: string[], a: Bulk) => {
     if (!ids.length) return;
     setBusyBulk(true);
@@ -413,7 +407,7 @@ export function InboxView() {
     reload();
   };
 
-  // Keyboard: j/k move, a/q/s answer, space plays the open track (once loaded, the shared player toggles it).
+  // Keyboard: j/k move, a/q/s answer, space plays or pauses the open track; nothing while another dialog (Apply) is open.
   const keys = useRef({ list, current, open, respond, player });
   useEffect(() => {
     keys.current = { list, current, open, respond, player };
@@ -421,7 +415,8 @@ export function InboxView() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
-      const { list, current, respond } = keys.current;
+      const { list, current, respond, open, player } = keys.current;
+      if (document.querySelectorAll("[role=dialog],[role=alertdialog]").length > (open ? 1 : 0)) return;
       const i = current ? list.findIndex((t) => t.id === current.id) : -1;
       if (e.key === "j" || e.key === "k") {
         const next = list[Math.min(list.length - 1, Math.max(0, i + (e.key === "j" ? 1 : -1)))];
@@ -432,9 +427,10 @@ export function InboxView() {
       } else if (current && e.key === "a") respond(current, "approve");
       else if (current && e.key === "q") respond(current, "quarantine");
       else if (current && e.key === "s") respond(current, "skip");
-      else if (e.key === " " && keys.current.open && current && !keys.current.player.isCurrent(current)) {
-        e.preventDefault();
-        keys.current.player.play({ id: current.id, scope: "inbox", artist: current.artist, title: current.title, file: current.file });
+      else if (e.key === " " && open && current && !(e.target as HTMLElement).closest?.(CONTROLS)) {
+        e.preventDefault(); // in the drawer (a dialog) the player's own Space handler stays out
+        if (player.isCurrent(current)) player.toggle();
+        else player.play({ id: current.id, scope: "inbox", artist: current.artist, title: current.title, file: current.file });
       } else if (e.key === "Enter" && current) setOpen(true);
       else return;
     };
@@ -512,6 +508,10 @@ export function InboxView() {
               <Input type="search" aria-label="Search tracks" placeholder="Search" className="border-transparent bg-muted/50 pl-8 shadow-none" value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
           </div>
+
+          {filter === "duplicates" && pairs > 0 && (
+            <p role="status" className="text-sm text-suspect">{plural(pairs, "duplicate pair")} both approved — keep one?</p>
+          )}
 
           {(suspects.length > 0 || dupes.length > 0) && (
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
@@ -607,7 +607,7 @@ export function InboxView() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Apply your decisions?</AlertDialogTitle>
-            <AlertDialogDescription>{applyPrompt(approved, toQuarantine, libraryDir ?? "the DJ folder")}</AlertDialogDescription>
+            <AlertDialogDescription>{applyPrompt(approved, toQuarantine, libraryDir ?? "the DJ folder", pairs)}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>

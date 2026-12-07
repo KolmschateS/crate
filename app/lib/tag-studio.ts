@@ -55,11 +55,11 @@ export function smartLists({ tracks, families, check, vinyl, vinylTags = {} }: {
 }
 
 /** The frozen queue (null: the live list) with the live reasons; items the live list no longer holds are resolved and
- * left out, but the current one stays, marked done. */
+ * left out, but the current one stays, marked done (its reason too). */
 export function queueView(frozen: QueueItem[] | null, live: QueueItem[], currentKey: string | null): QueueItem[] {
   if (!frozen) return live;
   const byKey = new Map(live.map((i) => [i.key, i]));
-  return frozen.flatMap((i) => byKey.get(i.key) ?? (i.key === currentKey ? [{ ...i, done: true }] : []));
+  return frozen.flatMap((i) => byKey.get(i.key) ?? (i.key === currentKey ? [{ ...i, reason: "done", done: true }] : []));
 }
 
 /** The key next to `key` in `dir` (stays at the ends; the first when `key` is not in the list). */
@@ -99,13 +99,14 @@ export const addTags = (mine: string[], tags: string[], sets: TagSets) => tags.r
 /** A suggestion Enter accepts: at least 5 in 10 neighbours carry it, or Discogs gives it 0.30 or more. */
 export const isStrong = (s: TagSuggestion) => s.score >= (s.source === "neighbours" ? 0.5 : 0.3);
 
-/** "Accept suggestions": the strong ones added to `mine`, strongest first; a family only when `mine` has none (the
- * strongest), and one tag per one-of set (energy, mood). */
+/** "Accept suggestions": the strong ones added to `mine`, strongest first; a family or a one-of tag (energy, mood) only
+ * when `mine` has none of that set (then the strongest). */
 export function acceptTags(mine: string[], suggestions: TagSuggestion[], family: string[], sets: TagSets) {
-  const taken = new Set(mine.some((t) => family.includes(t)) ? ["family"] : []);
+  const groupOf = (tag: string) => (family.includes(tag) ? "family" : Object.keys(sets).find((g) => sets[g].oneOf && sets[g].tags.includes(tag)));
+  const taken = new Set(mine.map(groupOf));
   const tags: string[] = [];
   for (const s of suggestions.filter(isStrong).sort((a, b) => b.score - a.score)) {
-    const group = family.includes(s.tag) ? "family" : Object.keys(sets).find((g) => sets[g].oneOf && sets[g].tags.includes(s.tag));
+    const group = groupOf(s.tag);
     if (group && taken.has(group)) continue;
     if (group) taken.add(group);
     tags.push(s.tag);

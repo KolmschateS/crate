@@ -6,7 +6,7 @@ import * as library from "@/app/api/library/route";
 import * as jobs from "@/app/api/jobs/route";
 import * as job from "@/app/api/jobs/[id]/route";
 import { COLOR_HEX } from "@/lib/rekordbox";
-import { GREY, colourBy, colourOf, inBox, inBpm, pointInfo, nearest, toScreen, zoomAt, type View } from "@/lib/spectrum";
+import { GREY, bpmScale, colourBy, colourOf, inBox, inBpm, pointInfo, nearest, toScreen, zoomAt, type View } from "@/lib/spectrum";
 
 const W = 400, H = 300;
 const ID: View = { k: 1, x: 0, y: 0 };
@@ -70,6 +70,17 @@ describe("spectrum colours", () => {
     expect(new Set([slow[0], mid[0], fast[0]]).size).toBe(3);
     expect(colourBy({ tags: [], bpm: 90 }, "bpm")[0]).toBe(slow[0]); // clamped
     expect(colourBy({ tags: [], bpm: null }, "bpm")).toEqual([GREY, 0.15]);
+  });
+  it("spreads the BPM gradient over the filtered range", () => {
+    expect(bpmScale("", "")).toEqual([100, 150]);
+    expect(bpmScale("120", "130")).toEqual([120, 130]);
+    expect(bpmScale("160", "")).toEqual([160, 210]);
+    expect(bpmScale("", "90")).toEqual([40, 90]);
+    const range = bpmScale("120", "130");
+    expect(colourBy({ tags: [], bpm: 120 }, "bpm", range)[0]).toBe(colourBy({ tags: [], bpm: 100 }, "bpm")[0]);
+    expect(colourBy({ tags: [], bpm: 130 }, "bpm", range)[0]).toBe(colourBy({ tags: [], bpm: 150 }, "bpm")[0]);
+    expect(colourBy({ tags: [], bpm: 124 }, "bpm", [124, 124])[1]).toBe(0.9);
+    expect(colourBy({ tags: [], bpm: 124 }, "bpm", [124, 124])[0]).not.toMatch(/NaN/);
   });
   it("colours by energy, one colour per level", () => {
     const cs = [1, 2, 3, 4, 5].map((e) => colourBy({ tags: [`e${e}`] }, "energy")[0]);

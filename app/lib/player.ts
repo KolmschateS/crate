@@ -2,7 +2,7 @@
 export type PlayerTrack = { id: string; scope: "library" | "inbox"; artist?: string; title?: string; file?: string };
 export type PlayerState = { current: PlayerTrack | null; queue: PlayerTrack[]; history: PlayerTrack[] };
 export type PlayerAction =
-  | { type: "play" | "enqueue" | "playNext" | "remove"; track: PlayerTrack }
+  | { type: "play" | "enqueue" | "playNext" | "remove" | "failed"; track: PlayerTrack }
   | { type: "move"; track: PlayerTrack; by: 1 | -1 }
   | { type: "next" };
 
@@ -19,6 +19,7 @@ export function playerReducer(s: PlayerState, a: PlayerAction): PlayerState {
   const t = pick(a.track); // callers pass whole library rows; keep history small in localStorage
   if (a.type === "play") return { current: t, queue: without(s.queue, t), history: [t, ...without(s.history, t)].slice(0, HISTORY_MAX) };
   if (a.type === "enqueue") return s.queue.some(same(t)) ? s : { ...s, queue: [...s.queue, t] };
+  if (a.type === "failed") return { ...s, history: without(s.history, t) }; // a load that failed is no play
   if (a.type === "playNext") return { ...s, queue: [t, ...without(s.queue, t)] };
   if (a.type !== "move") return { ...s, queue: without(s.queue, t) }; // remove
   const i = s.queue.findIndex(same(t)), j = i + a.by;
@@ -27,6 +28,16 @@ export function playerReducer(s: PlayerState, a: PlayerAction): PlayerState {
   [queue[i], queue[j]] = [queue[j], queue[i]];
   return { ...s, queue };
 }
+
+const MEDIA_ERROR: Record<number, string> = {
+  2: "Could not load this track (network error).",
+  3: "This file is damaged and could not be decoded.",
+  4: "This file can't be played: the browser does not support its format and it could not be converted.",
+};
+
+/** The player's message for a MediaError `code`, with the audio route's HTTP `status` when known. */
+export const playError = (code: number, status?: number) =>
+  status === 404 ? "File not found." : MEDIA_ERROR[code] ?? "This track can't be played.";
 
 /** CSS box that shows only the plot of a spectrogram image: crate/scan.py draws ffmpeg showspectrumpic at s=1024x384
  * with legend=1, a 1024×384 plot centred between equal side margins and 64 px above and below (1306×512 in all). */

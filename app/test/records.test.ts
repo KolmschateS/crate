@@ -177,6 +177,10 @@ describe("vinyl BPM and key", () => {
     expect(camelot("Db")).toBe("3B");
     expect(camelot("C")).toBe("8B");
     expect(camelot("Ebm")).toBe("2A");
+    expect(camelot("A minor")).toBe("8A");
+    expect(camelot("Amin")).toBe("8A");
+    expect(camelot("C major")).toBe("8B");
+    expect(camelot("Dbmaj")).toBe("3B");
     expect(camelot("")).toBe("");
   });
   it("rejects other keys", () => {

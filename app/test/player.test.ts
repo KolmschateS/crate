@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HISTORY_MAX, emptyPlayer, playerReducer, plotCrop, seekFraction, type PlayerState, type PlayerTrack } from "@/lib/player";
+import { HISTORY_MAX, emptyPlayer, playError, playerReducer, plotCrop, seekFraction, type PlayerState, type PlayerTrack } from "@/lib/player";
 
 const t = (id: string, scope: PlayerTrack["scope"] = "library"): PlayerTrack => ({ id, scope, title: id });
 const ids = (xs: PlayerTrack[]) => xs.map((x) => x.id);
@@ -40,6 +40,21 @@ describe("playerReducer", () => {
     expect(ids(s.history)).toEqual(["b", "a"]);
     const end = run(emptyPlayer, { type: "play", track: t("a") }, { type: "next" });
     expect(end.current?.id).toBe("a");
+  });
+});
+
+describe("failed loads", () => {
+  it("drop the track from history but keep it current", () => {
+    const s = run(emptyPlayer, { type: "play", track: t("a") }, { type: "play", track: t("b") }, { type: "failed", track: t("b") });
+    expect(s.current?.id).toBe("b");
+    expect(ids(s.history)).toEqual(["a"]);
+  });
+  it("say File not found for a 404, else what the media error means", () => {
+    expect(playError(4, 404)).toBe("File not found.");
+    expect(playError(2, 404)).toBe("File not found.");
+    expect(playError(4, 200)).toMatch(/format/);
+    expect(playError(3)).toMatch(/damaged/);
+    expect(playError(9)).toBe("This track can't be played.");
   });
 });
 

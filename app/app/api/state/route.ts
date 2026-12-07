@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** The state file without absolute paths; hasAudio / hasSpectrogram tell the UI what it may request, size is the
- * readable file's bytes and duplicateId the inbox track a duplicate repeats. */
+ * readable file's bytes (else what the scan recorded) and duplicateId the inbox track a duplicate repeats. */
 export async function GET() {
   const [s, p] = await Promise.all([readState(), paths()]);
   const roots = [...p.sources, p.library, p.quarantine];
@@ -20,7 +20,7 @@ export async function GET() {
         const duplicateId = t.duplicate_of ? byPath.get(t.duplicate_of) : undefined;
         return [id, {
           ...rest, hasAudio: !!real, hasSpectrogram: !!(await inside(spectrogram_png, [p.cache])),
-          ...(real && { size: (await stat(real)).size }), ...(duplicateId && { duplicateId }),
+          ...(real && { size: (await stat(real).catch(() => null))?.size ?? rest.size }), ...(duplicateId && { duplicateId }),
         }];
       }),
     ),

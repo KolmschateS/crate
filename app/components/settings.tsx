@@ -147,7 +147,7 @@ function AudioSection() {
   const ready = !!data?.installed && data.models;
   return (
     <div className="mt-6 rounded-xl border bg-card px-5">
-      <Field label="Audio" hint="Sound analysis on this Mac for Lijkt op and tag suggestions.">
+      <Field label="Audio" hint="Sound analysis on this Mac for Similar and tag suggestions.">
         {data ? (
           <>
             <p className="text-sm">

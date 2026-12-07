@@ -153,6 +153,18 @@ describe("vinyl note", () => {
   it("accepts a track without a Discogs position (Tag tab id vinyl:<rid>:)", async () => {
     expect((await put({ id: "1", note: { tracks: { "": { tags: ["house"] } } } })).status).toBe(200);
   });
+  it("keeps a note whose untouched old values are invalid: drops them and says so", async () => {
+    write("vinyl.json", { updatedAt: "x", items: {}, notes: { 1: { tracks: { A1: { bpm: 124, key: "xx", tags: ["house"] }, A2: { key: "H" } } } } });
+    const r = await put({ id: "1", note: { tracks: { A1: { bpm: 124, key: "xx", tags: ["house", "e3"] }, A2: { key: "H", star: true } } } });
+    expect(r.status).toBe(200);
+    expect((await r.json()).dropped).toEqual(["A1 key xx", "A2 key H"]);
+    expect(JSON.parse(calls()[0].stdin).note).toEqual({ tracks: { A1: { bpm: "124", tags: ["house", "e3"] }, A2: { star: true } } });
+  });
+  it("still rejects an invalid value the DJ changed", async () => {
+    write("vinyl.json", { updatedAt: "x", items: {}, notes: { 1: { tracks: { A1: { key: "xx" } } } } });
+    expect((await put({ id: "1", note: { tracks: { A1: { key: "yy" } } } })).status).toBe(400);
+    expect(calls()).toEqual([]);
+  });
   it("rejects bad fields without calling the engine", async () => {
     for (const n of [
       { rpm: { A: 40 } }, { rpm: { side: 33 } }, { styles: "Techno" }, { styles: ["x".repeat(41)] },

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp, FolderSearch, MoreHorizontal, RefreshCw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -71,6 +72,7 @@ export function FilterSelect({ label, value, onChange, items }: { label: string;
 
 export function LibraryView() {
   const { jobs, start, finished } = useJobs();
+  const router = useRouter();
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
   const [genre, setGenre] = useState("");
@@ -306,7 +308,7 @@ export function LibraryView() {
       )}
 
       <LibraryTrackSheet track={selected} open={open} onOpenChange={setOpen} tags={sync?.tags ?? null} tagSets={sync?.tagSets ?? DEFAULT_TAG_SETS} families={families} onPending={onPending} compass={compass ?? null}
-        onOpen={(r) => (r.scope === "library" ? openTrack(r.id) : location.assign(trackHref(r)))} />
+        onOpen={(r) => (r.scope === "library" ? openTrack(r.id) : router.push(trackHref(r)))} />
     </div>
   );
 }

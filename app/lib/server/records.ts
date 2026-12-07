@@ -14,6 +14,9 @@ const file = async (name: string) => path.join(path.dirname((await paths()).stat
 
 export const readReleases = async () => (await readJsonCached<Record<string, Release>>(await file("releases.json"))) ?? {};
 
+/** The DJ's notes per record id, as stored in vinyl.json. */
+export const readVinylNotes = async () => (await readJsonCached<VinylFile>(await file("vinyl.json")))?.notes ?? {};
+
 const byArtist = (a: RecordItem, b: RecordItem) =>
   a.artist.localeCompare(b.artist, undefined, { sensitivity: "base" }) || String(a.title).localeCompare(String(b.title));
 

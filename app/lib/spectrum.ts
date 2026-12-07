@@ -56,11 +56,17 @@ const bpmOf = (bpm: number | string | null | undefined) => Number(bpm) || null;
 /** Blue (0) to red (1). */
 const ramp = (t: number) => `hsl(${Math.round(220 - 220 * Math.min(1, Math.max(0, t)))} 80% 55%)`;
 
-/** [colour, alpha] on a gradient: BPM 100–150 (clamped) or energy e1–e5; faint grey when unknown. */
-export function colourBy(p: { tags: string[]; bpm?: number | string | null }, by: "bpm" | "energy"): [string, number] {
+/** The BPM gradient's ends: the BPM filter's range (inputs as typed; an open end lies 50 BPM off), else 100–150. */
+export function bpmScale(min: string, max: string): [number, number] {
+  const lo = Number(min) || (Number(max) ? Number(max) - 50 : 100);
+  return [lo, Number(max) || lo + 50];
+}
+
+/** [colour, alpha] on a gradient: BPM over `range` (clamped) or energy e1–e5; faint grey when unknown. */
+export function colourBy(p: { tags: string[]; bpm?: number | string | null }, by: "bpm" | "energy", [lo, hi] = [100, 150]): [string, number] {
   const v = by === "bpm" ? bpmOf(p.bpm) : energyOf(p.tags);
   if (v == null) return [GREY, 0.15];
-  return [ramp(by === "bpm" ? (v - 100) / 50 : (v - 1) / 4), 0.9];
+  return [ramp(by === "bpm" ? (v - lo) / Math.max(1, hi - lo) : (v - 1) / 4), 0.9];
 }
 
 /** "124 BPM · 8A · e4" for the hover. */

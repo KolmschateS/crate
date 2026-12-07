@@ -15,12 +15,22 @@ export const needsLookup = (t: T) => open(t) && !t.discogs;
 /** Open tracks Discogs did not find or only possibly found: candidates for Claude research. */
 export const isUnmatched = (t: T) => open(t) && (t.discogs?.match === false || t.discogs?.match === "possible");
 
-/** An open duplicate whose twin (in `all`, the inbox) was not dropped, i.e. no copy has been chosen yet. Takes
- * Array.filter's arguments so FILTERS can hold it. */
+const twinOf = (t: InboxTrack, all: InboxTrack[]) => (t.duplicateId ? all.find((x) => x.id === t.duplicateId) : undefined);
+
+/** Duplicates in `all` (the inbox) approved together with the track they repeat: Apply would move both. */
+export const approvedPairs = (all: InboxTrack[]) =>
+  all.flatMap((t): [InboxTrack, InboxTrack][] => {
+    const twin = twinOf(t, all);
+    return t.duplicate_of && twin && isApproved(t) && isApproved(twin) ? [[t, twin]] : [];
+  });
+
+/** A duplicate whose twin (in `all`, the inbox) was not dropped: still open, or approved together with its twin, i.e.
+ * no copy has been chosen yet. Takes Array.filter's arguments so FILTERS can hold it. */
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Array.filter's index
 export function isDuplicate(t: InboxTrack, _i = 0, all: InboxTrack[] = []) {
-  const twin = t.duplicateId ? all.find((x) => x.id === t.duplicateId) : undefined;
-  return !!t.duplicate_of && needsReview(t) && !(twin?.answer === "skip" || twin?.answer === "quarantine");
+  const twin = twinOf(t, all);
+  const both = !!twin && isApproved(t) && isApproved(twin);
+  return !!t.duplicate_of && (needsReview(t) || both) && !(twin?.answer === "skip" || twin?.answer === "quarantine");
 }
 
 export const FILTERS = {
@@ -40,9 +50,10 @@ export function nextId(list: { id: string }[], id: string) {
   return i < 0 ? null : (list[i + 1] ?? list[i - 1])?.id ?? null;
 }
 
-/** The question before Apply moves files. */
-export const applyPrompt = (approved: number, quarantine: number, library: string) =>
-  `Move ${plural(approved, "approved track")} into ${library} as AIFF${quarantine ? ` and ${quarantine} to quarantine` : ""}?`;
+/** The question before Apply moves files; `pairs` duplicates approved together with their twin are flagged. */
+export const applyPrompt = (approved: number, quarantine: number, library: string, pairs = 0) =>
+  `Move ${plural(approved, "approved track")} into ${library} as AIFF${quarantine ? ` and ${quarantine} to quarantine` : ""}?` +
+  (pairs ? ` ${plural(pairs, "duplicate pair")} both approved — keep one?` : "");
 
 export const byOrder = <V extends { order?: number }>(o: Record<string, V> | undefined) =>
   Object.entries(o ?? {})

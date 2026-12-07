@@ -12,7 +12,7 @@ import { FamilyDot, TagChips } from "@/components/tag-editor";
 import { Detail as VinylDetail } from "@/components/vinyl";
 import { plural, send, useJson } from "@/lib/client";
 import { DEFAULT_TAG_SETS, toggleTag, withTag } from "@/lib/rekordbox";
-import { GREY, colourBy, colourOf, inBox, inBpm, pointInfo, nearest, toScreen, zoomAt, type View } from "@/lib/spectrum";
+import { GREY, bpmScale, colourBy, colourOf, inBox, inBpm, pointInfo, nearest, toScreen, zoomAt, type View } from "@/lib/spectrum";
 import type { LibraryPage, LibraryTrack, QueueEntry, SpectrumMap, SpectrumPoint, Vinyl } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -179,9 +179,11 @@ export function SpectrumView() {
 
   const points = useMemo(() => (data?.points ?? []).filter((p) => (!kind || p.kind === kind) && inBpm(p, bpmMin, bpmMax)), [data, kind, bpmMin, bpmMax]);
   const families = useMemo(() => data?.families ?? {}, [data]);
+  const scale = bpmScale(bpmMin, bpmMax);
+  const [lo, hi] = scale;
   const colour = useMemo(
-    () => (p: SpectrumPoint) => (highlight === BY_BPM ? colourBy(p, "bpm") : highlight === BY_ENERGY ? colourBy(p, "energy") : colourOf(p, families, highlight || null)),
-    [families, highlight],
+    () => (p: SpectrumPoint) => (highlight === BY_BPM ? colourBy(p, "bpm", [lo, hi]) : highlight === BY_ENERGY ? colourBy(p, "energy") : colourOf(p, families, highlight || null)),
+    [families, highlight, lo, hi],
   );
   const selectedIds = useMemo(() => new Set(ids), [ids]);
   const selected = useMemo(() => points.filter((p) => selectedIds.has(p.id)), [points, selectedIds]);
@@ -288,9 +290,9 @@ export function SpectrumView() {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
         {highlight === BY_BPM || highlight === BY_ENERGY ? (
           <span className="inline-flex items-center gap-1.5">
-            {highlight === BY_BPM ? "100" : "e1"}
+            {highlight === BY_BPM ? scale[0] : "e1"}
             <span className="inline-block h-1.5 w-16 rounded-full" style={{ background: "linear-gradient(to right, hsl(220 80% 55%), hsl(110 80% 55%), hsl(0 80% 55%))" }} />
-            {highlight === BY_BPM ? "150 BPM" : "e5"}
+            {highlight === BY_BPM ? `${scale[1]} BPM` : "e5"}
           </span>
         ) : (
           <>

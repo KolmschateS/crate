@@ -2,7 +2,9 @@
 
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { SpectrumChart } from "@/components/spectrum-chart";
-import { PlayControls } from "@/components/player";
+import { Pause, Play } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { PlayControls, usePlayer } from "@/components/player";
 import { cn } from "@/lib/utils";
 import type { Spectrum } from "@/lib/types";
 
@@ -75,13 +77,25 @@ export function TrackSheet({
 }) {
   const t = track;
   const name = t ? trackName(t) : "";
+  const p = usePlayer();
+  const on = !!t && p.isCurrent(t) && p.playing;
   return (
     <Sheet open={open && !!t} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="gap-0 overflow-y-auto p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl" initialFocus={false}>
         {t && (
           <>
             <SheetHeader className="gap-1.5 border-b px-5 py-4 pr-12">
-              <SheetTitle className="text-base leading-snug">{name}</SheetTitle>
+              <div className="flex items-start gap-2">
+                {scope === "inbox" && t.hasAudio !== false && (
+                  <Button
+                    size="icon-sm" variant="secondary" className="shrink-0 rounded-full" aria-label={on ? "Pause" : "Play"}
+                    onClick={() => (p.isCurrent(t) ? p.toggle() : p.play({ id: t.id, scope, artist: t.artist, title: t.title, file: t.file }))}
+                  >
+                    {on ? <Pause /> : <Play />}
+                  </Button>
+                )}
+                <SheetTitle className="text-base leading-snug">{name}</SheetTitle>
+              </div>
               <SheetDescription className="break-all text-xs">{t.file}</SheetDescription>
               <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground tabular-nums">
                 <VerdictBadge verdict={t.verdict} />

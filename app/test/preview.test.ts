@@ -1,9 +1,9 @@
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ctx, makeFixture, req } from "./fixture";
 import * as audio from "@/app/api/audio/[scope]/[id]/route";
-import { needsTranscode, playable, previewName } from "@/lib/server/preview";
+import { needsTranscode, playable, prunePreviews, previewName } from "@/lib/server/preview";
 
 let fx: ReturnType<typeof makeFixture>;
 beforeEach(() => {
@@ -47,6 +47,22 @@ describe("playable", () => {
     expect(ffmpegCalls()).toHaveLength(1);
     expect(ffmpegCalls()[0]).toEqual(expect.arrayContaining(["-i", src, "-c:a", "flac"]));
   });
+  it("reads only local files (-protocol_whitelist file before -i)", async () => {
+    await playable(fx.p("library/Techno/x.aiff"), fx.p("cache"));
+    const args = ffmpegCalls()[0];
+    const w = args.indexOf("-protocol_whitelist");
+    expect(args[w + 1]).toBe("file");
+    expect(w).toBeGreaterThan(-1);
+    expect(w).toBeLessThan(args.indexOf("-i"));
+  });
+  it("drops the older copy of a file when it changed", async () => {
+    const src = fx.p("library/Techno/x.aiff");
+    const first = await playable(src, fx.p("cache"));
+    utimesSync(src, new Date(), new Date(Date.now() + 60_000));
+    const second = await playable(src, fx.p("cache"));
+    expect(second).not.toBe(first);
+    expect(readdirSync(fx.p("cache/preview"))).toEqual([path.basename(second)]);
+  });
   it("runs ffmpeg once for concurrent first requests", async () => {
     const src = fx.p("library/Techno/x.aiff");
     const outs = await Promise.all([1, 2, 3].map(() => playable(src, fx.p("cache"))));
@@ -60,6 +76,33 @@ describe("playable", () => {
     expect(readdirSync(fx.p("cache/preview"))).toEqual([]);
     await expect(playable(src, fx.p("cache"))).rejects.toThrow();
     expect(ffmpegCalls()).toHaveLength(2);
+  });
+});
+
+describe("prunePreviews", () => {
+  const file = (name: string, bytes: number, ageS: number) => {
+    const f = fx.p(`cache/preview/${name}`);
+    writeFileSync(f, Buffer.alloc(bytes));
+    const t = new Date(Date.now() - ageS * 1000);
+    utimesSync(f, t, t);
+  };
+  it("removes the least recently used copies until the folder fits", async () => {
+    mkdirSync(fx.p("cache/preview"), { recursive: true });
+    file("old-1.flac", 400, 300);
+    file("mid-1.flac", 400, 200);
+    file("new-1.flac", 400, 100);
+    await prunePreviews(fx.p("cache/preview"), 1000);
+    expect(readdirSync(fx.p("cache/preview")).sort()).toEqual(["mid-1.flac", "new-1.flac"]);
+  });
+  it("removes leftover .tmp files but not one being written", async () => {
+    mkdirSync(fx.p("cache/preview"), { recursive: true });
+    file("a-1.flac.123.tmp", 10, 7200);
+    file("b-1.flac.123.tmp", 10, 5);
+    await prunePreviews(fx.p("cache/preview"), 1e9);
+    expect(readdirSync(fx.p("cache/preview"))).toEqual(["b-1.flac.123.tmp"]);
+  });
+  it("does nothing without a folder", async () => {
+    await expect(prunePreviews(fx.p("cache/none"), 10)).resolves.toBeUndefined();
   });
 });
 

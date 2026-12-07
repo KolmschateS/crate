@@ -8,8 +8,8 @@ import { TrackFingerprint } from "@/components/fingerprint";
 import { LibraryTrackSheet } from "@/components/library";
 import { useRoute } from "@/components/similar";
 import { trackName } from "@/components/track-sheet";
-import { isTyping, useJson } from "@/lib/client";
-import { HISTORY_MAX, emptyPlayer, playerReducer, plotCrop, seekFraction, type PlayerState, type PlayerTrack } from "@/lib/player";
+import { CONTROLS, isTyping, useJson } from "@/lib/client";
+import { HISTORY_MAX, emptyPlayer, playError, playerReducer, plotCrop, seekFraction, type PlayerState, type PlayerTrack } from "@/lib/player";
 import { DEFAULT_TAG_SETS, effectiveTags } from "@/lib/rekordbox";
 import type { LibraryPage, SimilarResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -18,11 +18,8 @@ const HISTORY = "crate.playerHistory";
 const url = (t: PlayerTrack) => `/api/audio/${t.scope}/${encodeURIComponent(t.id)}`;
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
-const MEDIA_ERROR: Record<number, string> = {
-  2: "Could not load this track (network error).",
-  3: "This file is damaged and could not be decoded.",
-  4: "This file can't be played: the browser does not support its format and it could not be converted.",
-};
+/** Elements Space belongs to: controls it activates, and open dialogs. */
+const SPACE_OWNERS = `${CONTROLS},[role=dialog],[role=alertdialog]`;
 
 type Player = {
   state: PlayerState;
@@ -42,6 +39,7 @@ type Player = {
   move: (t: PlayerTrack, by: 1 | -1) => void;
   open: (t: PlayerTrack) => void;
   setOpener: (scope: PlayerTrack["scope"], fn: ((id: string) => void) | null) => void;
+  dismiss: () => void;
 };
 
 const Ctx = createContext<Player | null>(null);
@@ -117,7 +115,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const player: Player = {
     state, playing, loading, error, audio, isCurrent,
     play: (t) => {
-      if (state.current && state.current.id === t.id && state.current.scope === t.scope) a()?.play().catch(() => {});
+      setError(null);
+      const el = a();
+      // the same track resumes; after an error it loads again (a retry)
+      if (state.current && state.current.id === t.id && state.current.scope === t.scope && !el?.error) el?.play().catch(() => {});
       else load(t);
       dispatch({ type: "play", track: t });
     },
@@ -140,18 +141,21 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     move: (track, by) => dispatch({ type: "move", track, by }),
     open,
     setOpener,
+    dismiss: () => setError(null),
   };
 
-  // Space plays or pauses anywhere but in a field; pages that handle it first (another track) call preventDefault.
-  const toggleRef = useRef(player.toggle);
+  // Space plays or pauses once a track is loaded, but not in a field, on a control (Space activates it) or in a dialog;
+  // pages that handle it first (another track) call preventDefault.
+  const toggleRef = useRef({ toggle: player.toggle, loaded: false });
   useEffect(() => {
-    toggleRef.current = player.toggle;
+    toggleRef.current = { toggle: player.toggle, loaded: !!state.current };
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.code !== "Space" || e.defaultPrevented || isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.code !== "Space" || e.defaultPrevented || isTyping(e) || e.metaKey || e.ctrlKey || e.altKey || !toggleRef.current.loaded) return;
+      if ((e.target as HTMLElement | null)?.closest?.(SPACE_OWNERS)) return;
       e.preventDefault();
-      toggleRef.current();
+      toggleRef.current.toggle();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -174,10 +178,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         onEnded={() => { setPlaying(false); player.next(); }}
         onError={(e) => {
           const code = e.currentTarget.error?.code;
-          if (!code || code === 1) return; // aborted by loading another track
-          setError(MEDIA_ERROR[code] ?? "This track can't be played.");
+          if (!code || code === 1 || !state.current) return; // aborted by loading another track
+          const t = state.current, src = e.currentTarget.src;
           setPlaying(false);
           setLoading(false);
+          dispatch({ type: "failed", track: t });
+          fetch(src, { method: "HEAD" }).then((r) => r.status, () => undefined).then((status) => {
+            if (a()?.src === src) setError(playError(code, status));
+          });
         }}
       />
       <LibraryTrackSheet
@@ -188,6 +196,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         tagSets={sync?.tagSets ?? DEFAULT_TAG_SETS}
         families={sync?.families ?? {}}
         onPending={() => sheetPage.reload()}
+        onOpen={(r) => r.scope !== "vinyl" && open({ id: r.id, scope: r.scope, artist: r.artist, title: r.title })}
         compass={page?.compass ?? null}
       />
     </Ctx.Provider>
@@ -200,7 +209,7 @@ export function PlayControls({ track, children }: { track: PlayerTrack; children
   const on = p.isCurrent(track) && p.playing;
   return (
     <div className="flex flex-wrap items-center gap-1">
-      <Button size="sm" variant="secondary" onClick={() => (p.isCurrent(track) ? p.toggle() : p.play(track))}>
+      <Button size="sm" variant="secondary" className="max-sm:h-10" onClick={() => (p.isCurrent(track) ? p.toggle() : p.play(track))}>
         {on ? <Pause /> : <Play />} {on ? "Pause" : "Play"}
       </Button>
       <Button size="sm" variant="ghost" onClick={() => p.playNext(track)}>Play next</Button>
@@ -378,11 +387,11 @@ export function PlayerBar() {
       {expanded && <Panel current={t} />}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2">
         <div className="flex items-center">
-          <Button variant="ghost" size="icon-sm" aria-label="Back 15 seconds" onClick={() => p.seekBy(-15)}><RotateCcw /></Button>
-          <Button size="icon" className="rounded-full" aria-label={p.playing ? "Pause" : "Play"} onClick={p.toggle}>
+          <Button variant="ghost" size="icon-sm" className="max-sm:size-10" aria-label="Back 15 seconds" onClick={() => p.seekBy(-15)}><RotateCcw /></Button>
+          <Button size="icon" className="rounded-full max-sm:size-10" aria-label={p.playing ? "Pause" : "Play"} onClick={p.toggle}>
             {p.playing ? <Pause /> : <Play />}
           </Button>
-          <Button variant="ghost" size="icon-sm" aria-label="Forward 15 seconds" onClick={() => p.seekBy(15)}><RotateCw /></Button>
+          <Button variant="ghost" size="icon-sm" className="max-sm:size-10" aria-label="Forward 15 seconds" onClick={() => p.seekBy(15)}><RotateCw /></Button>
           {p.state.queue.length > 0 && (
             <Button variant="ghost" size="icon-sm" aria-label="Next in queue" onClick={p.next}><SkipForward /></Button>
           )}
@@ -397,7 +406,10 @@ export function PlayerBar() {
           </span>
         </button>
         {p.error ? (
-          <p role="alert" className="min-w-0 flex-1 text-sm text-broken max-md:order-first max-md:basis-full">{p.error}</p>
+          <div className="flex min-w-0 flex-1 items-center gap-1 max-md:order-first max-md:basis-full">
+            <p role="alert" className="min-w-0 flex-1 text-sm text-broken">{p.error}</p>
+            <Button variant="ghost" size="icon-sm" aria-label="Dismiss" onClick={p.dismiss}><X /></Button>
+          </div>
         ) : (
           <div className="flex min-w-0 flex-1 items-center gap-2 max-md:order-first max-md:basis-full">
             <SeekBar key={`${t.scope}:${t.id}`} track={t} at={at} dur={dur} />

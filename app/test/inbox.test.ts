@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FILTERS, applyPrompt, needsLookup, isUnmatched, nextId, releaseInfo } from "@/lib/inbox";
+import { FILTERS, applyPrompt, approvedPairs, needsLookup, isUnmatched, nextId, releaseInfo } from "@/lib/inbox";
 import type { InboxTrack } from "@/lib/types";
 
 const t = (over: Partial<InboxTrack>): InboxTrack => ({ id: "x", status: "proposed", ...over });
@@ -63,6 +63,19 @@ describe("duplicates", () => {
     expect(FILTERS.duplicates.test(dupe, 0, [dupe, t({ id: "x", answer: "skip" })])).toBe(false);
     expect(FILTERS.duplicates.test(dupe, 0, [dupe, t({ id: "x", answer: "quarantine" })])).toBe(false);
     expect(FILTERS.duplicates.test(dupe, 0, [dupe, t({ id: "x", answer: "approve" })])).toBe(true);
+  });
+  it("both copies approved: the pair is counted once and stays in the Duplicates tab", () => {
+    const all = [
+      t({ id: "x", answer: "approve" }), t({ id: "d", duplicate_of: "/x.mp3", duplicateId: "x", answer: "edit" }),
+      t({ id: "e", duplicate_of: "/x.mp3", duplicateId: "x" }), t({ id: "y", answer: "approve" }),
+      t({ id: "f", duplicate_of: "/y.mp3", duplicateId: "y", answer: "approve", status: "applied" }),
+    ];
+    expect(approvedPairs(all).map(([a, b]) => [a.id, b.id])).toEqual([["d", "x"]]);
+    expect(all.filter(FILTERS.duplicates.test).map((x) => x.id)).toEqual(["d", "e"]);
+  });
+  it("the Apply prompt asks to keep one copy of a pair approved twice", () => {
+    expect(applyPrompt(4, 0, "/dj", 2)).toBe("Move 4 approved tracks into /dj as AIFF? 2 duplicate pairs both approved — keep one?");
+    expect(applyPrompt(4, 0, "/dj", 1)).toMatch(/1 duplicate pair both approved — keep one\?$/);
   });
 });
 

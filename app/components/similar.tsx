@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -105,25 +106,25 @@ export function SimilarSection({
           {results.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 py-1 text-sm">
               {r.scope !== "vinyl" && (
-                <Button variant="ghost" size="icon-sm" aria-label={`Play ${trackName(r)}`} onClick={() => onPlay(r)}>
+                <Button variant="ghost" size="icon-sm" className="max-sm:size-10" aria-label={`Play ${trackName(r)}`} onClick={() => onPlay(r)}>
                   <Play />
                 </Button>
               )}
               {r.scope === "vinyl" ? (
                 <span className="min-w-0 flex-1 basis-40 truncate">{trackName(r)}</span>
               ) : (
-                <a
+                <Link
                   href={trackHref(r)}
                   className="min-w-0 flex-1 basis-40 truncate underline-offset-4 hover:underline"
                   onClick={onOpen && ((e) => { e.preventDefault(); onOpen(r); })}
                 >
                   {trackName(r)}
-                </a>
+                </Link>
               )}
               <span className="max-w-full truncate text-xs text-muted-foreground tabular-nums">{r.reason}</span>
               {onAdopt && (
                 <span className="ml-auto shrink-0" title={adoptable(r) ? undefined : "This track has no tags to copy"}>
-                  <Button variant="ghost" size="xs" disabled={!adoptable(r)} onClick={() => onAdopt(r)}>Copy tags</Button>
+                  <Button variant="ghost" size="xs" className="max-sm:h-10" disabled={!adoptable(r)} onClick={() => onAdopt(r)}>Copy tags</Button>
                 </span>
               )}
             </li>

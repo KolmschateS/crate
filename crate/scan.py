@@ -89,6 +89,8 @@ def probe(path):
             "stream=codec_name,sample_rate,bit_rate,bits_per_raw_sample,bits_per_sample:format=duration,bit_rate",
             "-of",
             "json",
+            "-protocol_whitelist",
+            "file",
             str(path),
         ],
         capture_output=True,
@@ -113,7 +115,7 @@ def probe(path):
 def decode_errors(path):
     """First error line if decoding failed or logged many errors; a few glitched frames are tolerated."""
     r = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0", "-f", "null", "-"],
+        ["ffmpeg", "-v", "error", "-protocol_whitelist", "file", "-i", str(path), "-map", "0:a:0", "-f", "null", "-"],
         capture_output=True,
         text=True,
         check=False,
@@ -141,6 +143,8 @@ def cutoff_khz(path, duration, sample_rate):
                 str(start),
                 "-t",
                 str(seg),
+                "-protocol_whitelist",
+                "file",
                 "-i",
                 str(path),
                 "-map",
@@ -199,6 +203,8 @@ def spectrogram(path, cache):
                 "-v",
                 "error",
                 "-y",
+                "-protocol_whitelist",
+                "file",
                 "-i",
                 str(path),
                 "-lavfi",
@@ -352,8 +358,9 @@ def scan(sources, library, cache, index=None, min_age=0, cache_file=None, refres
         tmp.write_text(json.dumps(new, ensure_ascii=False))
         os.replace(tmp, cache_file)
     result = [tracks[p] for _, p in files]
-    for (src, _), t in zip(files, result):
+    for (src, p), t in zip(files, result):
         t["source"] = str(src)
+        t["size"] = stats[p].st_size
         key = dup_key(t["tags"])
         if key:
             t["duplicate_of"] = seen.get(key)

@@ -91,6 +91,7 @@ def test_scan_all_sources_with_source_field_skips_partial_hidden_recent(capsys, 
     assert tracks["B - Two.wav"]["source"] == str(cfg["src2"].resolve())
     assert tracks["A - One.flac"]["proposal"]["dest"] == str(cfg["library"].resolve() / "A - One.aiff")
     assert tracks["A - One.flac"]["spectrogram_png"].startswith(str(cfg["cache"].resolve()))
+    assert tracks["A - One.flac"]["size"] == (cfg["src1"] / "A - One.flac").stat().st_size
     assert [(e["event"], e["done"], e["total"]) for e in err] == [("progress", 1, 2), ("progress", 2, 2)]
     assert {e["file"] for e in err} == {"A - One.flac", "B - Two.wav"}
 

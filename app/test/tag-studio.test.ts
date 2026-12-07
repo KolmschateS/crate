@@ -68,7 +68,7 @@ describe("queueView", () => {
   const q = (key: string, reason = "old") => ({ key, id: key, reason });
   it("keeps the frozen order with live reasons, drops resolved items and marks the current one done", () => {
     const frozen = [q("a"), q("b"), q("c")];
-    expect(queueView(frozen, [q("c", "new c"), q("a", "new a")], "b")).toEqual([q("a", "new a"), { ...q("b"), done: true }, q("c", "new c")]);
+    expect(queueView(frozen, [q("c", "new c"), q("a", "new a")], "b")).toEqual([q("a", "new a"), { ...q("b", "done"), done: true }, q("c", "new c")]);
     expect(queueView(frozen, [q("a")], "a")).toEqual([q("a")]);
   });
   it("is the live list when nothing is frozen", () => {
@@ -150,6 +150,9 @@ describe("accept suggestions (Enter)", () => {
   });
   it("adds one energy and one mood, the strongest", () => {
     expect(acceptTags([], [s("e2", "neighbours", 0.6), s("e4", "neighbours", 0.7), s("dark", "neighbours", 0.5), s("bright", "neighbours", 0.6)], fams, DEFAULT_TAG_SETS)).toEqual(["e4", "bright"]);
+  });
+  it("never replaces an energy or mood the track already has", () => {
+    expect(acceptTags(["e2", "dark"], [s("e4", "neighbours", 0.9), s("bright", "neighbours", 0.8), s("deep", "neighbours", 0.6)], fams, DEFAULT_TAG_SETS)).toEqual(["e2", "dark", "deep"]);
   });
 });
 

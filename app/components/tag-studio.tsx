@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
+import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useJobs } from "@/components/jobs";
@@ -11,7 +12,7 @@ import { Section, trackName } from "@/components/track-sheet";
 import { isTyping, send, useJson } from "@/lib/client";
 import { DEFAULT_TAG_SETS, effectiveTags, rivals, setTags, toggleIn, vocabulary, withTag } from "@/lib/rekordbox";
 import {
-  LISTS, addTags, adoptTags, bumpToday, keyAction, neighbourSuggestions, parseVinylId, playheadLeft, smartLists, step, todayCount, withTrackTags,
+  LISTS, acceptTags, addTags, adoptTags, bumpToday, keyAction, neighbourSuggestions, parseVinylId, playheadLeft, queueView, smartLists, step, todayCount, withTrackTags,
   type KeyAction, type ListKey, type QueueItem, type TagCheck, type Today,
 } from "@/lib/tag-studio";
 import type { LibraryPage, LibraryTrack, QueueEntry, RekordboxWriteStatus, SimilarResult, TagSuggestion, Vinyl } from "@/lib/types";
@@ -57,7 +58,7 @@ function useLibrary(finished: number) {
 
 const SHORTCUTS = [
   ["Space", "Play / pause"], ["Q W E", "Jump to ¼ ½ ¾"], ["J K", "−15 s / +15 s"], ["1–7", "Toggle a family"],
-  ["Shift 1–5", "Energy e1–e5"], ["Enter", "Neem suggesties over"], ["← →", "Previous / next track"],
+  ["Shift 1–5", "Energy e1–e5"], ["Enter", "Accept the strong suggestions"], ["← →", "Previous / next track"],
 ] as const;
 
 function Shortcuts() {
@@ -146,11 +147,11 @@ export function TagStudio() {
   const byId = useMemo(() => new Map(tracks.map((t) => [t.id, t])), [tracks]);
   const vinyl = vinylData.data;
   const lists = useMemo(
-    () => smartLists({ tracks, families: sync?.families ?? {}, check: check.data, vinyl }),
-    [tracks, sync, check.data, vinyl],
+    () => smartLists({ tracks, families: sync?.families ?? {}, check: check.data, vinyl, vinylTags }),
+    [tracks, sync, check.data, vinyl, vinylTags],
   );
   const shown = list ?? LISTS.find((l) => lists[l.key].length)?.key ?? "five";
-  const items = frozen ?? lists[shown];
+  const items = queueView(frozen, lists[shown], currentKey);
   const current = items.find((i) => i.key === currentKey) ?? items[0] ?? null;
   const vid = current ? parseVinylId(current.id) : null;
   const record = vid ? vinyl?.items.find((r) => r.id === vid.rid) : undefined;
@@ -173,6 +174,7 @@ export function TagStudio() {
   const touched = (id: string) => {
     bumpToday(id);
     if (!frozen) setFrozen(items);
+    if (current) setCurrentKey(current.key); // keeps the track on screen, marked done, when it leaves the list
   };
   const onPending = (id: string, pending: QueueEntry | undefined) => {
     setPage((p) => p && { ...p, tracks: p.tracks.map((t) => (t.id === id ? { ...t, pending } : t)) });
@@ -205,10 +207,16 @@ export function TagStudio() {
 
   const adopt = (r: SimilarResult) => {
     const theirs = tagsOf(r.id);
-    if (!theirs.length) return toast("Deze track heeft geen tags");
+    if (!theirs.length) return toast("This track has no tags");
     applyTags(adoptTags(on, theirs, vinyl && vid ? vinyl.tags : vocab, sets));
   };
-  const acceptAll = () => applyTags(addTags(on, suggestions.map((s) => s.tag), sets));
+  const families = (vid ? vinyl?.tags : vocab)?.family ?? [];
+  const accepted = acceptTags(on, suggestions, families, sets);
+  const acceptAll = () => applyTags(accepted);
+  const next = () => setCurrentKey(step(items, current?.key ?? null, 1));
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [current?.key]);
   const ignore = async () => {
     if (!current?.check) return;
     const r = await send<{ error?: string }>("/api/sound/tagcheck", { id: current.id, ...current.check });
@@ -236,7 +244,8 @@ export function TagStudio() {
     const energy = a.type === "energy" ? sets.energy?.tags[a.index] : undefined;
     if (energy) applyTags(withTag(on, energy, rivals(sets, energy)));
     if (a.type === "accept") acceptAll();
-    if (a.type === "next" || a.type === "prev") setCurrentKey(step(items, current?.key ?? null, a.type === "next" ? 1 : -1));
+    if (a.type === "next") next();
+    if (a.type === "prev") setCurrentKey(step(items, current?.key ?? null, -1));
   };
   const actRef = useRef(act);
   useEffect(() => {
@@ -264,7 +273,7 @@ export function TagStudio() {
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">Tag</h1>
           <p className="text-sm text-muted-foreground tabular-nums">
-            {page ? `${(inRb - lists.inbox.length).toLocaleString("en")} / ${inRb.toLocaleString("en")} getagd · vandaag ${today}` : "Loading…"}
+            {page ? `${(inRb - lists.inbox.length).toLocaleString("en")} tagged of ${inRb.toLocaleString("en")} in Rekordbox · today ${today}` : "Loading…"}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -292,7 +301,7 @@ export function TagStudio() {
               </button>
             ))}
             <Button variant="ghost" size="sm" className="xl:hidden" aria-expanded={queueOpen} onClick={() => setQueueOpen(!queueOpen)}>
-              {queueOpen ? "Verberg lijst" : `Toon lijst (${items.length.toLocaleString("en")})`}
+              {queueOpen ? "Hide list" : `Show list (${items.length.toLocaleString("en")})`}
             </Button>
           </div>
           <ul className={cn("border-t pt-2 max-xl:max-h-64 max-xl:overflow-y-auto", !queueOpen && "max-xl:hidden")}>
@@ -324,7 +333,14 @@ export function TagStudio() {
                     ? [record?.artist && `${record.artist} – ${record.title}`, record?.label, record?.catno, vinylTrack && `side ${vid.pos}`].filter(Boolean).join(" · ")
                     : [track?.bpm && `${Math.round(track.bpm)} BPM`, track?.key, track?.format].filter(Boolean).join(" · ")}
                 </p>
-                {current.reason && <p className="text-sm text-muted-foreground">{current.reason}</p>}
+                {current.done ? (
+                  <div className="flex items-center gap-3 pt-1">
+                    <p className="flex items-center gap-1.5 text-sm text-ok"><Check className="size-4" /> Done</p>
+                    {items.length > 1 && <Button size="sm" variant="secondary" onClick={next}>Next →</Button>}
+                  </div>
+                ) : (
+                  current.reason && <p className="text-sm text-muted-foreground">{current.reason}</p>
+                )}
               </div>
               {track && <Player key={`player-${track.id}`} track={track} audioRef={audio} />}
               <SimilarSection
@@ -334,8 +350,9 @@ export function TagStudio() {
                 onPlay={play}
                 onPending={() => {}}
                 onAdopt={adopt}
+                adoptable={(r) => tagsOf(r.id).length > 0}
                 suggest={false}
-                modes={vid ? [["tags", "Zelfde tags"]] : undefined}
+                modes={vid ? [["tags", "Same tags"]] : undefined}
               />
             </>
           )}
@@ -353,18 +370,19 @@ export function TagStudio() {
             </Section>
           )}
           {current && (
-            <Section title="Suggesties">
+            <Section title="Suggestions">
               <SuggestionChips suggestions={suggestions} on={on} disabled={busy} onAdd={(t) => applyTags(addTags(on, [t], sets))} />
+              {suggestions.some((s) => !on.includes(s.tag)) && <p className="text-xs text-muted-foreground">Solid: strong, taken by Enter. Faint: add by hand.</p>}
               {vid && record?.styles.length ? <p className="text-xs text-muted-foreground">Discogs: {record.styles.join(" · ")}</p> : null}
               {suggestions.some((s) => !on.includes(s.tag)) ? (
-                <Button variant="secondary" size="sm" disabled={busy} onClick={acceptAll}>Neem suggesties over</Button>
+                <Button variant="secondary" size="sm" disabled={busy || accepted.length === on.length && accepted.every((t) => on.includes(t))} onClick={acceptAll}>Accept suggestions</Button>
               ) : (
                 !vid && <p className="text-sm text-muted-foreground">{suggestRoute?.error ?? (suggestRoute ? "No suggestions." : "Loading…")}</p>
               )}
             </Section>
           )}
           {current?.check && (
-            <Button variant="ghost" size="sm" onClick={ignore}>Negeer</Button>
+            <Button variant="ghost" size="sm" onClick={ignore}>Ignore</Button>
           )}
         </aside>
       </div>

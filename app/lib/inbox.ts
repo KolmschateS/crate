@@ -1,4 +1,4 @@
-import { safeUrl } from "@/lib/client";
+import { plural, safeUrl } from "@/lib/client";
 import type { Discogs, InboxTrack, Question } from "@/lib/types";
 
 type T = Pick<InboxTrack, "answer" | "status" | "inLibrary" | "discogs">;
@@ -15,16 +15,34 @@ export const needsLookup = (t: T) => open(t) && !t.discogs;
 /** Open tracks Discogs did not find or only possibly found: candidates for Claude research. */
 export const isUnmatched = (t: T) => open(t) && (t.discogs?.match === false || t.discogs?.match === "possible");
 
+/** An open duplicate whose twin (in `all`, the inbox) was not dropped, i.e. no copy has been chosen yet. Takes
+ * Array.filter's arguments so FILTERS can hold it. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- Array.filter's index
+export function isDuplicate(t: InboxTrack, _i = 0, all: InboxTrack[] = []) {
+  const twin = t.duplicateId ? all.find((x) => x.id === t.duplicateId) : undefined;
+  return !!t.duplicate_of && needsReview(t) && !(twin?.answer === "skip" || twin?.answer === "quarantine");
+}
+
 export const FILTERS = {
   review: { label: "Review", test: needsReview },
   suspect: { label: "Suspect", test: (t: InboxTrack) => t.verdict === "suspect" },
   broken: { label: "Broken", test: (t: InboxTrack) => t.verdict === "broken" },
-  duplicates: { label: "Duplicates", test: (t: InboxTrack) => !!t.duplicate_of },
+  duplicates: { label: "Duplicates", test: isDuplicate },
   library: { label: "In library", test: inLibrary },
   approved: { label: "Approved", test: isApproved },
   all: { label: "All", test: () => true },
 } as const;
 export type Filter = keyof typeof FILTERS;
+
+/** The id after `id` in `list` (the one before at the end), or null when there is none or `id` is not in it. */
+export function nextId(list: { id: string }[], id: string) {
+  const i = list.findIndex((t) => t.id === id);
+  return i < 0 ? null : (list[i + 1] ?? list[i - 1])?.id ?? null;
+}
+
+/** The question before Apply moves files. */
+export const applyPrompt = (approved: number, quarantine: number, library: string) =>
+  `Move ${plural(approved, "approved track")} into ${library} as AIFF${quarantine ? ` and ${quarantine} to quarantine` : ""}?`;
 
 export const byOrder = <V extends { order?: number }>(o: Record<string, V> | undefined) =>
   Object.entries(o ?? {})

@@ -7,8 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Section, trackName } from "@/components/track-sheet";
 import { send } from "@/lib/client";
 import { effectiveTags, setTags } from "@/lib/rekordbox";
-import { addTags } from "@/lib/tag-studio";
+import { addTags, isStrong } from "@/lib/tag-studio";
 import type { LibraryTrack, QueueEntry, SimilarResult, TagSets, TagSuggestion } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 /** The route's JSON or its error message; null while `url` loads. */
 export function useRoute<T>(url: string | null) {
@@ -26,16 +27,21 @@ export function useRoute<T>(url: string | null) {
 }
 
 type Mode = "sound" | "mix" | "tags";
-const MODES: readonly (readonly [Mode, string])[] = [["sound", "Klinkt als"], ["mix", "Mixt met"]];
+const MODES: readonly (readonly [Mode, string])[] = [["sound", "Sounds like"], ["mix", "Mixes with"]];
 
-/** Dashed tag suggestion chips (one per tag, its whys joined); tags already `on` are left out. */
+/** Dashed tag suggestion chips (one per tag, its whys joined); tags already `on` are left out. Strong ones (see
+ * isStrong) have a solid dashed border, the rest are faint. */
 export function SuggestionChips({ suggestions, on, disabled, onAdd }: { suggestions: TagSuggestion[]; on: string[]; disabled?: boolean; onAdd: (tag: string) => void }) {
   const whys = new Map<string, string[]>();
+  const strong = new Set(suggestions.filter(isStrong).map((s) => s.tag));
   for (const s of suggestions) if (!on.includes(s.tag)) whys.set(s.tag, [...(whys.get(s.tag) ?? []), s.why]);
   return whys.size > 0 ? (
     <div className="flex flex-wrap gap-1.5">
       {[...whys].map(([tag, why]) => (
-        <Button key={tag} size="sm" variant="outline" className="h-auto rounded-full border-dashed py-1" disabled={disabled} title={`Add ${tag}`} onClick={() => onAdd(tag)}>
+        <Button
+          key={tag} size="sm" variant="outline" disabled={disabled} title={`Add ${tag}`} onClick={() => onAdd(tag)}
+          className={cn("h-auto rounded-full border-dashed py-1", strong.has(tag) ? "border-foreground/50" : "text-muted-foreground opacity-70")}
+        >
           {tag}
           <span className="text-xs font-normal text-muted-foreground">{why.join(" · ")}</span>
         </Button>
@@ -44,16 +50,22 @@ export function SuggestionChips({ suggestions, on, disabled, onAdd }: { suggesti
   ) : null;
 }
 
+/** Where a result's sheet opens: its tab with ?track=. */
+export const trackHref = (r: SimilarResult) => `/${r.scope}?track=${encodeURIComponent(r.id)}`;
+
 /** Five tracks that sound like or mix with this one, and dashed tag suggestions that queue the tag when clicked.
- * `onAdopt` adds a "Tags overnemen" button per row; `suggest={false}` leaves the suggestions out. */
+ * A title opens that track's sheet (`onOpen`, else its tab); `onAdopt` adds a "Copy tags" button per row, off where
+ * `adoptable` says the row has no tags; `suggest={false}` leaves the suggestions out. */
 export function SimilarSection({
-  track, sets, onPlay, onPending, onAdopt, modes = MODES, suggest: withSuggest = true,
+  track, sets, onPlay, onPending, onOpen, onAdopt, adoptable = () => true, modes = MODES, suggest: withSuggest = true,
 }: {
   track: LibraryTrack;
   sets: TagSets;
   onPlay: (r: SimilarResult) => void;
   onPending: (pending: QueueEntry | undefined) => void;
+  onOpen?: (r: SimilarResult) => void;
   onAdopt?: (r: SimilarResult) => void;
+  adoptable?: (r: SimilarResult) => boolean;
   modes?: readonly (readonly [Mode, string])[];
   suggest?: boolean;
 }) {
@@ -76,8 +88,8 @@ export function SimilarSection({
 
   const results = similar?.data?.results;
   return (
-    <Section title="Lijkt op">
-      <div role="group" aria-label="Lijkt op" className="flex gap-1">
+    <Section title="Similar">
+      <div role="group" aria-label="Similar" className="flex gap-1">
         {modes.map(([m, label]) => (
           <Button key={m} size="sm" variant={mode === m ? "secondary" : "ghost"} aria-pressed={mode === m} onClick={() => setMode(m)}>
             {label}
@@ -97,10 +109,22 @@ export function SimilarSection({
                   <Play />
                 </Button>
               )}
-              <span className="min-w-0 flex-1 basis-40 truncate">{trackName(r)}</span>
+              {r.scope === "vinyl" ? (
+                <span className="min-w-0 flex-1 basis-40 truncate">{trackName(r)}</span>
+              ) : (
+                <a
+                  href={trackHref(r)}
+                  className="min-w-0 flex-1 basis-40 truncate underline-offset-4 hover:underline"
+                  onClick={onOpen && ((e) => { e.preventDefault(); onOpen(r); })}
+                >
+                  {trackName(r)}
+                </a>
+              )}
               <span className="max-w-full truncate text-xs text-muted-foreground tabular-nums">{r.reason}</span>
               {onAdopt && (
-                <Button variant="ghost" size="xs" className="ml-auto shrink-0" onClick={() => onAdopt(r)}>Tags overnemen</Button>
+                <span className="ml-auto shrink-0" title={adoptable(r) ? undefined : "This track has no tags to copy"}>
+                  <Button variant="ghost" size="xs" disabled={!adoptable(r)} onClick={() => onAdopt(r)}>Copy tags</Button>
+                </span>
               )}
             </li>
           ))}

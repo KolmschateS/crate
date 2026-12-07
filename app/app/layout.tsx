@@ -20,7 +20,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <TooltipProvider>
             <JobsProvider>
               <AppShell>{children}</AppShell>
-              <Toaster position="bottom-right" />
+              <Toaster position="bottom-center" offset={{ bottom: 96 }} mobileOffset={{ bottom: 128 }} />
             </JobsProvider>
           </TooltipProvider>
         </ThemeProvider>

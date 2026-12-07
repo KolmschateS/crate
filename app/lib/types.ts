@@ -36,6 +36,10 @@ export type InboxTrack = {
   note?: string;
   error?: string;
   duplicate_of?: string | null;
+  /** The inbox track this one repeats (set by /api/state). */
+  duplicateId?: string;
+  /** File size in bytes (set by /api/state when the file is readable). */
+  size?: number;
   hasAudio?: boolean;
   hasSpectrogram?: boolean;
 };

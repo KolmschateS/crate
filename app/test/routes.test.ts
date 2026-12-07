@@ -113,6 +113,16 @@ describe("state", () => {
     expect(d.tracks.t1.hasSpectrogram).toBe(true);
     expect(d.tracks.out.hasAudio).toBe(false);
   });
+  it("links a duplicate to the inbox track it repeats and gives each readable file's size", async () => {
+    const s = JSON.parse(readFileSync(fx.p("state.json"), "utf8"));
+    s.tracks.up.duplicate_of = fx.p("inbox/a.mp3");
+    writeFileSync(fx.p("state.json"), JSON.stringify(s));
+    const d = await (await stateRoute.GET()).json();
+    expect(d.tracks.up.duplicateId).toBe("t1");
+    expect(d.tracks.t1.duplicateId).toBeUndefined();
+    expect(d.tracks.t1.size).toBe(1000);
+    expect(d.tracks.out.size).toBeUndefined();
+  });
   it("returns an empty state when the file is missing", async () => {
     unlinkSync(fx.p("state.json"));
     const d = await (await stateRoute.GET()).json();

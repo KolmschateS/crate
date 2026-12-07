@@ -220,6 +220,14 @@ def test_similar_sound_ranks_by_cosine_without_self(tmp_path, capsys, monkeypatc
     assert out["results"][2]["scope"] == "library" and out["results"][0]["title"] == "a"
 
 
+def test_similar_sound_reason_shows_bpm_and_key_when_known(tmp_path, capsys, monkeypatch, embed):
+    path = similar_home(tmp_path, capsys, monkeypatch, embed)
+    _, out = run(capsys, monkeypatch, "similar", "--settings", path, "--id", "q", "--k", "6")
+    reasons = {r["id"]: r["reason"] for r in out["results"]}
+    assert reasons["a"] == "99% similar · 120 BPM · 8A"
+    assert reasons["e"] == "0% similar"
+
+
 def test_similar_mix_keeps_bpm_within_six_percent_and_camelot_neighbours(tmp_path, capsys, monkeypatch, embed):
     path = similar_home(tmp_path, capsys, monkeypatch, embed)
     _, out = run(capsys, monkeypatch, "similar", "--settings", path, "--id", "q", "--mode", "mix")
@@ -241,7 +249,7 @@ def test_similar_tags_uses_tag_vectors_and_vinyl_tracks(tmp_path, capsys, monkey
     _, out = run(capsys, monkeypatch, "similar", "--settings", path, "--id", "q", "--mode", "tags")
     assert [r["id"] for r in out["results"]] == ["vinyl:7:A1", "a"]
     assert out["results"][0]["scope"] == "vinyl" and out["results"][0]["score"] == pytest.approx(1)
-    assert out["results"][1]["reason"] == "zelfde tags: house, deep"
+    assert out["results"][1]["reason"] == "same tags: house, deep"
 
 
 def test_similar_unanalysed_track_errors(tmp_path, capsys, monkeypatch, embed):
@@ -276,8 +284,8 @@ def test_suggest_votes_tags_of_ten_nearest_tagged_neighbours(tmp_path, capsys, m
     _, out = run(capsys, monkeypatch, "suggest", "--settings", path, "--id", "q")
     nb = [s for s in out["suggestions"] if s["source"] == "neighbours"]
     assert nb == [
-        {"tag": "deep", "source": "neighbours", "score": 0.5, "why": "5/10 buren: deep"},
-        {"tag": "acid", "source": "neighbours", "score": 0.4, "why": "4/10 buren: acid"},
+        {"tag": "deep", "source": "neighbours", "score": 0.5, "why": "5/10 neighbours: deep"},
+        {"tag": "acid", "source": "neighbours", "score": 0.4, "why": "4/10 neighbours: acid"},
     ]
 
 

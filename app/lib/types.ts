@@ -73,6 +73,11 @@ export type LibraryTrack = {
   spectrum?: Spectrum;
   hasSpectrogram?: boolean;
   inRekordbox?: boolean | null;
+  rbId?: string;
+  myTags?: string[];
+  rating?: number;
+  color?: string | null;
+  pending?: QueueEntry;
 };
 
 export type LibraryIndex = {
@@ -82,9 +87,18 @@ export type LibraryIndex = {
 
 export type RekordboxTrack = {
   path: string; title: string | null; artist: string | null; bpm: number | null; key: string | null; genre: string | null; rating: number; exists: boolean;
+  myTags?: string[]; color?: string | null; added?: string | null;
 };
-export type RekordboxIndex = { updatedAt: string; source: string; tracks: Record<string, RekordboxTrack> };
-export type RekordboxStatus = { syncedAt: string; notImported: number; missing: number };
+export type Families = Record<string, { color: string; symbol: string }>;
+export type RekordboxIndex = {
+  updatedAt: string; source: string; tracks: Record<string, RekordboxTrack>; tags?: Record<string, string[]>; families?: Families;
+};
+/** One track's queued edits in rekordbox-queue.json, keyed by Rekordbox content ID. */
+export type QueueEntry = { myTags?: { add: string[]; remove: string[] }; rating?: number };
+export type RekordboxStatus = {
+  syncedAt: string; notImported: number; missing: number; tagged: number; inRekordbox: number; tags: Record<string, string[]>; families: Families;
+};
+export type RekordboxWriteStatus = { ok: true; running: boolean; queued: number; backups: { name: string; createdAt: string }[] };
 export type RekordboxMissing = { syncedAt: string | null; missing: { id: string; artist: string | null; title: string | null; path: string }[] };
 
 export type LibraryPage = {
@@ -116,7 +130,7 @@ export type BandcampIndex = {
 };
 export type BandcampList = { syncedAt: string | null; fan: string | null; items: BandcampItem[] };
 
-export type JobType = "scan" | "index" | "apply" | "lookup" | "research" | "rekordbox" | "playlist" | "wantlist" | "vinyl" | "bandcamp" | "bandcampDownload";
+export type JobType = "scan" | "index" | "apply" | "lookup" | "research" | "rekordbox" | "playlist" | "wantlist" | "vinyl" | "bandcamp" | "bandcampDownload" | "rbwrite";
 export type Job = {
   id: string;
   type: JobType;

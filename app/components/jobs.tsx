@@ -17,6 +17,7 @@ export const JOB_LABEL: Record<JobType, string> = {
   vinyl: "Syncing Discogs collection",
   bandcamp: "Syncing Bandcamp",
   bandcampDownload: "Downloading from Bandcamp",
+  rbwrite: "Writing to Rekordbox",
 };
 
 type ApplyResult = { results?: { id: string; action: string; status: string; error?: string }[] };
@@ -37,6 +38,10 @@ function announce(job: Job) {
     const description = [`Downloaded ${plural(downloaded, "purchase")}`, ...failed.slice(0, 3).map((f) => f.error)].join("\n");
     if (failed.length) toast.warning(`${plural(failed.length, "download")} failed`, { description, duration: 12000 });
     else toast.success("Bandcamp download finished", { description });
+  }
+  if (job.type === "rbwrite") {
+    const description = `${plural(r.tags ?? 0, "tag change")} · ${plural(r.ratings ?? 0, "rating")} · ${plural(r.colors ?? 0, "colour")} · ${plural(r.playlists ?? 0, "playlist")}`;
+    toast.success("Written to Rekordbox", { description });
   }
   if (job.type === "research") toast.success("Research finished", { description: "Proposals and questions are updated." });
   if (job.type === "apply") {

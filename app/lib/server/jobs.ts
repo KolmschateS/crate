@@ -7,15 +7,18 @@ import type { Job, JobType } from "@/lib/types";
 
 const CRATE_CMDS: Record<Exclude<JobType, "research">, string> = {
   scan: "scan", index: "index", apply: "apply-approved", lookup: "lookup", rekordbox: "rekordbox-sync", playlist: "rekordbox-playlist",
-  wantlist: "discogs-wants", vinyl: "discogs-collection", bandcamp: "bandcamp-sync", bandcampDownload: "bandcamp-download",
+  wantlist: "discogs-wants", vinyl: "discogs-collection", bandcamp: "bandcamp-sync", bandcampDownload: "bandcamp-download", rbwrite: "rekordbox-write",
 };
-export const JOB_TYPES = ["scan", "index", "apply", "lookup", "research", "rekordbox", "playlist", "wantlist", "vinyl", "bandcamp", "bandcampDownload"] as const;
+export const JOB_TYPES = ["scan", "index", "apply", "lookup", "research", "rekordbox", "playlist", "wantlist", "vinyl", "bandcamp", "bandcampDownload", "rbwrite"] as const;
 
 // shortcut: in-memory registry, lost on restart and never pruned; fine for one local user.
 const g = globalThis as unknown as { crateJobs?: Map<string, Job> };
 const jobs = (g.crateJobs ??= new Map());
 
 export const getJob = (id: string) => jobs.get(id);
+
+/** The running engine job (anything but research), if any. */
+export const engineBusy = (): Job | undefined => [...jobs.values()].find((j) => j.status === "running" && j.type !== "research");
 
 export const promptPath = () => path.join(crateRoot(), "research-prompt.md");
 

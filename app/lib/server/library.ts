@@ -1,4 +1,5 @@
-import type { LibraryIndex, LibraryPage, LibraryTrack, RekordboxIndex } from "@/lib/types";
+import { familyOf } from "@/lib/rekordbox";
+import type { LibraryIndex, LibraryPage, LibraryTrack, QueueEntry, RekordboxIndex, RekordboxTrack } from "@/lib/types";
 
 const SORTS: Record<string, keyof LibraryTrack> = {
   artist: "artist", title: "title", genre: "genre", label: "label", year: "year", bpm: "bpm", key: "key", format: "format", cutoff: "cutoffKhz",
@@ -7,14 +8,24 @@ const NUMERIC = new Set(["year", "bpm", "cutoffKhz"]);
 const empty = (v: unknown) => v === null || v === undefined || v === "";
 
 // shortcut: filters the whole index on every request; fine for a few thousand tracks.
-export function queryLibrary(index: LibraryIndex | null, sp: URLSearchParams, rekordbox: RekordboxIndex | null = null): LibraryPage {
+export function queryLibrary(
+  index: LibraryIndex | null, sp: URLSearchParams, rekordbox: RekordboxIndex | null = null, queue: Record<string, QueueEntry> | null = null,
+): LibraryPage {
   if (!index) return { total: 0, tracks: [], genres: [], formats: [], indexed: false };
   const rbTracks = Object.values(rekordbox?.tracks ?? {});
-  const rb = new Map(rbTracks.map((r) => [r.path.normalize("NFC"), r]));
+  const rb = new Map(Object.entries(rekordbox?.tracks ?? {}).map(([rbId, r]) => [r.path.normalize("NFC"), [rbId, r] as [string, RekordboxTrack]]));
+  const families = rekordbox?.families ?? {};
+  // The 00 Inbox rule of rekordbox-write: no family tag or no rating.
+  const untagged = (t: LibraryTrack) => !!t.rbId && (!familyOf(t.myTags ?? [], families) || !t.rating);
   const all = Object.entries(index.tracks ?? {}).map(([id, t]) => {
     const { path: p, spectrogram_png: png, ...rest } = t;
-    const r = p ? rb.get(p.normalize("NFC")) : undefined;
-    const fill = r ? { bpm: empty(rest.bpm) || Number(rest.bpm) === 0 ? r.bpm : rest.bpm, key: empty(rest.key) ? r.key : rest.key } : {};
+    const [rbId, r] = (p && rb.get(p.normalize("NFC"))) || [];
+    const fill = r
+      ? {
+          bpm: empty(rest.bpm) || Number(rest.bpm) === 0 ? r.bpm : rest.bpm, key: empty(rest.key) ? r.key : rest.key,
+          rbId, myTags: r.myTags ?? [], rating: r.rating, color: r.color ?? null, pending: queue?.[rbId!],
+        }
+      : {};
     return { ...rest, ...fill, id, hasSpectrogram: !!png, inRekordbox: rekordbox ? !!r : null } as LibraryTrack;
   });
   const distinct = (k: "genre" | "format") =>
@@ -28,6 +39,7 @@ export function queryLibrary(index: LibraryIndex | null, sp: URLSearchParams, re
       (!format || t.format === format) &&
       (!verdict || t.verdict === verdict) &&
       (inRb !== "not-imported" || t.inRekordbox === false) &&
+      (inRb !== "untagged" || untagged(t)) &&
       (!q || [t.artist, t.title, t.label, t.file, t.key].some((v) => String(v ?? "").toLowerCase().includes(q))),
   );
   const key = SORTS[sp.get("sort") ?? ""] ?? "artist";
@@ -40,8 +52,12 @@ export function queryLibrary(index: LibraryIndex | null, sp: URLSearchParams, re
   });
   const offset = Math.max(0, Number(sp.get("offset")) || 0);
   const limit = Math.max(0, Math.min(1000, Number(sp.get("limit") ?? 200) || 0));
+  const inRekordbox = all.filter((t) => t.rbId).length;
   const status = rekordbox
-    ? { syncedAt: rekordbox.updatedAt, notImported: all.filter((t) => t.inRekordbox === false).length, missing: rbTracks.filter((r) => !r.exists).length }
+    ? {
+        syncedAt: rekordbox.updatedAt, notImported: all.filter((t) => t.inRekordbox === false).length, missing: rbTracks.filter((r) => !r.exists).length,
+        tagged: inRekordbox - all.filter(untagged).length, inRekordbox, tags: rekordbox.tags ?? {}, families,
+      }
     : null;
   return { total: list.length, tracks: list.slice(offset, offset + limit), genres, formats, indexed: true, updatedAt: index.updatedAt, rekordbox: status };
 }

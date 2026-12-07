@@ -28,6 +28,7 @@ def setup(tmp_path, library_tracks):
         "rekordbox": str(tmp_path / "pioneer"),
         "rekordboxIndex": str(crate / "rekordbox.json"),
         "rekordboxExport": str(tmp_path / "export"),
+        "rekordboxBackups": str(tmp_path / "backups"),
     }
     path = tmp_path / "settings.json"
     path.write_text(json.dumps(cfg))
@@ -104,16 +105,19 @@ def test_sync_writes_index_and_counts(tmp_path, capsys, monkeypatch):
     (tmp_path / "pioneer" / "master.db").write_bytes(b"db")
     song = tmp_path / "song.aiff"
     song.write_bytes(b"")
-    keys = ("ID", "FolderPath", "Title", "ArtistName", "BPM", "KeyName", "GenreName", "Rating")
+    keys = ("ID", "FolderPath", "Title", "ArtistName", "BPM", "KeyName", "GenreName", "Rating", "ColorID", "added")
     rows = [
         dict(zip(keys, r))
         for r in [
-            (1, NFD, "T", "A", 12800, "8A", None, 3),
-            (2, str(song), None, None, 0, None, "", 0),
-            (3, "/m/a.aiff", None, None, 0, None, None, 0),
+            (1, NFD, "T", "A", 12800, "8A", None, 3, "7", "2026-12-04"),
+            (2, str(song), None, None, 0, None, "", 0, "0", None),
+            (3, "/m/a.aiff", None, None, 0, None, None, 0, None, None),
         ]
     ]
-    monkeypatch.setattr(rekordbox, "read", lambda db: rows if db.parent.name == "rekordbox-snapshot" else [])
+    rows[0]["MyTags"] = ["techno", "deep"]
+    rows[1]["MyTags"] = rows[2]["MyTags"] = []
+    tags = {"family": ["techno"], "style": ["deep"]}
+    monkeypatch.setattr(rekordbox, "read", lambda db: (rows, tags) if db.parent.name == "rekordbox-snapshot" else [])
     code, out = run(capsys, "rekordbox-sync", "--settings", settings)
     assert code == 0
     assert {k: out[k] for k in ("ok", "tracks", "missing", "notImported")} == {
@@ -124,6 +128,8 @@ def test_sync_writes_index_and_counts(tmp_path, capsys, monkeypatch):
     }
     data = json.loads((tmp_path / "crate" / "rekordbox.json").read_text())
     assert data["source"] == str(tmp_path / "pioneer")
+    assert data["tags"] == tags
+    assert data["families"]["techno"] == {"color": "Blue", "symbol": "●"}
     assert data["tracks"]["1"] == {
         "path": NFC,
         "title": "T",
@@ -133,9 +139,13 @@ def test_sync_writes_index_and_counts(tmp_path, capsys, monkeypatch):
         "genre": None,
         "rating": 3,
         "exists": False,
+        "myTags": ["techno", "deep"],
+        "color": "Blue",
+        "added": "2026-12-04",
     }
     assert data["tracks"]["2"]["bpm"] is None and data["tracks"]["2"]["exists"] is True
-    assert data["tracks"]["2"]["genre"] is None
+    assert data["tracks"]["2"]["genre"] is None and data["tracks"]["2"]["color"] is None
+    assert data["tracks"]["3"]["color"] is None and data["tracks"]["3"]["added"] is None
 
 
 def test_sync_without_master_db_is_an_error(tmp_path, capsys):

@@ -3,7 +3,7 @@ import json
 import sys
 from pathlib import Path
 
-from crate import bandcamp, discogs, index, records, rekordbox, settings, state
+from crate import bandcamp, discogs, index, records, rekordbox, rekordbox_write, settings, state
 from crate.scan import scan
 from crate.sort import apply
 
@@ -80,6 +80,15 @@ def main(argv=None):
     which = bd.add_mutually_exclusive_group(required=True)
     which.add_argument("--key", help="one purchase, e.g. a123456")
     which.add_argument("--missing", action="store_true", help="every purchase that is not in the library yet")
+    rst = sub.add_parser("rekordbox-status", help="is Rekordbox running, queued edits and backups")
+    rst.add_argument("--settings", default=settings.DEFAULT_PATH)
+    rq = sub.add_parser("rekordbox-queue", help="merge My Tag/rating edits from stdin into the write queue")
+    rq.add_argument("--settings", default=settings.DEFAULT_PATH)
+    rw = sub.add_parser("rekordbox-write", help="back up master.db, then write the queue, colours and playlists")
+    rw.add_argument("--settings", default=settings.DEFAULT_PATH)
+    rr = sub.add_parser("rekordbox-restore", help="back up master.db, then put a backup back")
+    rr.add_argument("--settings", default=settings.DEFAULT_PATH)
+    rr.add_argument("--name", required=True)
     args = parser.parse_args(argv)
 
     if args.command == "scan" and not args.inbox:
@@ -167,6 +176,18 @@ def main(argv=None):
     if args.command in ("rekordbox-sync", "rekordbox-playlist"):
         cfg = settings.load(args.settings)
         out = rekordbox.sync(cfg) if args.command == "rekordbox-sync" else rekordbox.playlist(cfg, args.name)
+        return emit(out, 1 if "error" in out else 0)
+    if args.command.startswith("rekordbox-"):
+        cfg = settings.load(args.settings)
+        if args.command == "rekordbox-queue":
+            try:
+                out = rekordbox_write.queue(cfg, json.load(sys.stdin))
+            except ValueError:
+                out = {"error": "invalid JSON"}
+        elif args.command == "rekordbox-restore":
+            out = rekordbox_write.restore(cfg, args.name)
+        else:
+            out = rekordbox_write.status(cfg) if args.command == "rekordbox-status" else rekordbox_write.write(cfg)
         return emit(out, 1 if "error" in out else 0)
     if args.command == "scan":
         tracks, _ = scan([args.inbox], args.library, args.cache)

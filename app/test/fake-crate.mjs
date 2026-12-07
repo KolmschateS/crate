@@ -60,6 +60,19 @@ if (cmd === "scan") {
 } else if (cmd === "bandcamp-download") {
   await progress(1);
   console.log(JSON.stringify({ downloaded: 1, failed: [] }));
+} else if (cmd === "rekordbox-status") {
+  console.log(JSON.stringify({ ok: true, running: false, queued: 2, backups: [{ name: "master-20261207-020304", createdAt: "2026-12-07T02:03:04" }] }));
+} else if (cmd === "rekordbox-queue") {
+  console.log(JSON.stringify({ ok: true, queued: Object.values(JSON.parse(stdin)).filter((v) => v !== null).length }));
+} else if (cmd === "rekordbox-write") {
+  console.log(JSON.stringify({ ok: true, backup: "master-20261207-020304", tags: 3, ratings: 1, colors: 467, playlists: 92 }));
+} else if (cmd === "rekordbox-restore") {
+  const name = argv[argv.indexOf("--name") + 1];
+  if (name === "master-20990101-000000") {
+    console.log(JSON.stringify({ error: "Close Rekordbox first" }));
+    process.exit(1);
+  }
+  console.log(JSON.stringify({ ok: true, restored: name }));
 } else if (cmd === "token" || cmd === "bandcamp-cookie") {
   // Like the engine: --set and --clear print {ok:true}; only --status prints {set}.
   const file = cmd === "token" ? tokenFile : path.join(path.dirname(settings), "bandcamp-cookie");

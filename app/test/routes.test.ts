@@ -132,6 +132,16 @@ describe("state", () => {
     expect(d.tracks.out.size).toBe(4321);
     expect(d.tracks.t1.size).toBe(1000);
   });
+  it("dates a track without downloadedAt by its readable file's time", async () => {
+    const s = JSON.parse(readFileSync(fx.p("state.json"), "utf8"));
+    s.tracks.up.downloadedAt = "2026-01-02T03:04:05+00:00";
+    writeFileSync(fx.p("state.json"), JSON.stringify(s));
+    utimesSync(fx.p("inbox/a.mp3"), new Date("2026-03-04T05:06:07Z"), new Date("2026-03-04T05:06:07Z"));
+    const d = await (await stateRoute.GET()).json();
+    expect(d.tracks.t1.downloadedAt).toBe("2026-03-04T05:06:07.000Z");
+    expect(d.tracks.up.downloadedAt).toBe("2026-01-02T03:04:05+00:00");
+    expect(d.tracks.out.downloadedAt).toBeUndefined();
+  });
   it("returns an empty state when the file is missing", async () => {
     unlinkSync(fx.p("state.json"));
     const d = await (await stateRoute.GET()).json();

@@ -52,10 +52,13 @@ def move(cfg, paths):
             except OSError as e:
                 if e.errno != errno.EXDEV:
                     raise
-                shutil.copy2(p, target)  # another disk: copy, check, then remove the original
-                if target.stat().st_size != p.stat().st_size:
-                    target.unlink()
-                    raise OSError(f"Copy of {p.name} is incomplete") from e
+                try:  # another disk: copy, check, then remove the original
+                    shutil.copy2(p, target)
+                    if target.stat().st_size != p.stat().st_size:
+                        raise OSError(f"Copy of {p.name} is incomplete") from e
+                except BaseException:
+                    target.unlink(missing_ok=True)
+                    raise
                 p.unlink()
         except OSError as e:
             failed.append({"path": raw, "error": str(e)})

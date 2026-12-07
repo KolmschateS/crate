@@ -6,17 +6,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FamilyDot } from "@/components/tag-editor";
-import { CAMELOT, type Filters, type Sort } from "@/lib/browse";
+import { activeFilters, CAMELOT, RB_LABEL, type Filters, type Sort } from "@/lib/browse";
 import type { Facets, Families } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export const RB_LABEL: Record<string, string> = { in: "In Rekordbox", "not-imported": "Not in Rekordbox", untagged: "Untagged", missing: "Missing files" };
 const SORT_LABEL: Record<string, string> = {
   added: "Added", updated: "Last change", rating: "Rating", bpm: "BPM", key: "Key", energy: "Energy", artist: "Artist", title: "Title",
   genre: "Genre", label: "Label", year: "Year", format: "Format", cutoff: "Cutoff",
 };
 const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
-const bpmText = ([lo, hi]: Filters["bpm"]) => (lo != null && hi != null ? `${lo}–${hi}` : lo != null ? `≥ ${lo}` : `≤ ${hi}`) + " BPM";
 
 /** A collapsible filter group. */
 function Group({ title, children, open = true }: { title: string; children: ReactNode; open?: boolean }) {
@@ -152,23 +150,14 @@ function BpmRange({ value, range, onChange }: { value: Filters["bpm"]; range: Fa
 
 /** The active filters as chips with ×. */
 export function ActiveChips({ filters: f, onChange }: { filters: Filters; onChange: (f: Filters) => void }) {
-  const chips: [string, Partial<Filters>][] = [
-    ...(f.q ? [[`“${f.q}”`, { q: "" }] as [string, Partial<Filters>]] : []),
-    ...Object.entries(f.tags).flatMap(([g, ts]) => ts.map((t) => [t, { tags: { ...f.tags, [g]: ts.filter((x) => x !== t) } }] as [string, Partial<Filters>])),
-    ...(f.bpm[0] != null || f.bpm[1] != null ? [[bpmText(f.bpm), { bpm: [null, null] }] as [string, Partial<Filters>]] : []),
-    ...(f.key ? [[f.compat ? `${f.key} ±1` : f.key, { key: "", compat: false }] as [string, Partial<Filters>]] : []),
-    ...(f.rating ? [[`★ ≥${f.rating}`, { rating: 0 }] as [string, Partial<Filters>]] : []),
-    ...(f.rekordbox ? [[RB_LABEL[f.rekordbox] ?? f.rekordbox, { rekordbox: "" }] as [string, Partial<Filters>]] : []),
-    ...f.format.map((x) => [x, { format: f.format.filter((y) => y !== x) }] as [string, Partial<Filters>]),
-    ...f.verdict.map((x) => [x, { verdict: f.verdict.filter((y) => y !== x) }] as [string, Partial<Filters>]),
-  ];
+  const chips = activeFilters(f);
   if (!chips.length) return null;
   return (
     <div className="flex flex-wrap items-center gap-1">
-      {chips.map(([label, patch]) => (
+      {chips.map(({ label, without }) => (
         <span key={label} className="inline-flex h-6 items-center gap-0.5 rounded-full bg-muted pr-0.5 pl-2.5 text-xs">
           {label}
-          <button aria-label={`Remove ${label}`} className="rounded-full p-0.5 text-muted-foreground hover:bg-background hover:text-foreground" onClick={() => onChange({ ...f, ...patch })}>
+          <button aria-label={`Remove ${label}`} className="rounded-full p-0.5 text-muted-foreground hover:bg-background hover:text-foreground" onClick={() => onChange(without)}>
             <X className="size-3" />
           </button>
         </span>

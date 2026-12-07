@@ -100,6 +100,8 @@ def scan_fields(t):
         "file": Path(t["path"]).name,
         "artist": t["tags"]["artist"],
         "title": t["tags"]["title"],
+        "bpm": t["tags"].get("bpm") or None,
+        "key": t["tags"].get("key") or None,
         "format": fmt(t),
         "cutoffKhz": t["cutoff_khz"],
         "verdict": t["verdict"],

@@ -19,9 +19,9 @@ import { Fingerprint, FingerprintLegend, TrackFingerprint } from "@/components/f
 import { ActiveChips, FacetPanel, SortMenu } from "@/components/facets";
 import { FolderTree, pathTo, ViewList } from "@/components/folder-tree";
 import { plural, send, useJson } from "@/lib/client";
-import { browseParams, parseBrowse, type Filters, type Sort } from "@/lib/browse";
+import { activeFilters, browseParams, parseBrowse, type Filters, type Sort } from "@/lib/browse";
 import { describeGlyph, trackGlyph, type Compass } from "@/lib/fingerprint";
-import { DEFAULT_TAG_SETS, effectiveTags, familyOf } from "@/lib/rekordbox";
+import { COLOR_HEX, DEFAULT_TAG_SETS, effectiveTags, familyOf } from "@/lib/rekordbox";
 import type { Families, LibraryPage, LibraryTrack, QueueEntry, RekordboxMissing, RekordboxWriteStatus, SimilarResult, TagSets, Views } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -31,21 +31,28 @@ const ROW = 44;
 const COLS = [
   { key: "artist", label: "Artist", cls: "" },
   { key: "title", label: "Title", cls: "" },
-  { key: "genre", label: "Genre", cls: "@max-2xl:hidden" },
+  { key: "tags", label: "Tags", cls: "@max-2xl:hidden" },
   { key: "label", label: "Label", cls: "@max-4xl:hidden" },
   { key: "year", label: "Year", cls: "@max-3xl:hidden", num: true },
   { key: "bpm", label: "BPM", cls: "@max-lg:hidden", num: true },
   { key: "key", label: "Key", cls: "@max-lg:hidden" },
   { key: "format", label: "Format", cls: "@max-3xl:hidden" },
   { key: "cutoff", label: "Cutoff", cls: "@max-2xl:hidden", num: true },
+  { key: "added", label: "Added", cls: "@max-lg:hidden" },
 ] as const;
 const GRID =
-  "grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_52px_44px] @2xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,0.8fr)_52px_44px_96px] @3xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,0.8fr)_52px_52px_44px_80px_96px] @4xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,0.9fr)_52px_52px_44px_80px_96px]";
+  "grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_52px_44px] @2xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_52px_44px_96px] @3xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_52px_52px_44px_80px_96px] @4xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_52px_52px_44px_80px_96px]";
+
+// GRID plus the Added column, shown while sorting by added.
+const GRID_ADDED =
+  "grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_52px_44px_88px] @2xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_52px_44px_96px_88px] @3xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_52px_52px_44px_80px_96px_88px] @4xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_52px_52px_44px_80px_96px_88px]";
 
 export const ALL = "__all";
 
 function cell(t: LibraryTrack, key: (typeof COLS)[number]["key"]) {
   if (key === "cutoff") return t.cutoffKhz;
+  if (key === "tags") return null;
+  if (key === "added") return t.added ? new Date(t.added).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : null;
   return t[key];
 }
 
@@ -171,8 +178,27 @@ export function LibraryView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastIndex, rows.length, page]);
 
+  const active = activeFilters(filters);
+  const folderOnly = parseBrowse(new URLSearchParams(filters.playlist ? { playlist: filters.playlist } : {})).filters;
+  const [loosen, setLoosen] = useState<{ label: string; without: Filters; n: number }[]>([]);
+  const [inFolder, setInFolder] = useState<number | null>(null);
+  useEffect(() => {
+    // No result: what removing each active filter would show. A filtered folder: its unfiltered size.
+    let live = true;
+    const total = async (f: Filters) => ((await (await fetch(`/api/library?${browseParams(f, sort)}&limit=0`, { cache: "no-store" })).json()) as LibraryPage).total;
+    setLoosen([]);
+    setInFolder(null);
+    if (page?.total === 0 && active.length)
+      Promise.all(active.map(async (a) => ({ ...a, n: await total(a.without) }))).then((r) => live && setLoosen(r.filter((a) => a.n > 0).sort((a, b) => b.n - a.n)));
+    if (page && filters.playlist && active.length) total(folderOnly).then((n) => live && setInFolder(n));
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page]);
+
   const indexing = jobs.index?.status === "running";
-  const toggleSort = (key: string) => go(filters, { key, dir: sort.key === key && sort.dir === "asc" ? "desc" : "asc" });
+  const cols = COLS.filter((c) => c.key !== "added" || sort.key === "added");
+  const grid = sort.key === "added" ? GRID_ADDED : GRID;
+  const toggleSort =(key: string) => go(filters, { key, dir: sort.key === key && sort.dir === "asc" ? "desc" : "asc" });
   const updated = page?.updatedAt ? new Date(page.updatedAt) : null;
   const sync = page?.rekordbox;
   const playlist = jobs.playlist?.status === "done" ? (jobs.playlist.result as { path?: string | null }).path : null;
@@ -343,7 +369,14 @@ export function LibraryView() {
                 ) : <span className="font-medium">{c.name}</span>}
               </span>
             ))}
-            <span className="ml-1 text-muted-foreground tabular-nums">{page ? plural(page.total, "track") : ""}</span>
+            {inFolder != null && crumbs.length ? (
+              <>
+                <span className="ml-1 text-muted-foreground tabular-nums">· filtered: {page?.total.toLocaleString("en")} of {inFolder.toLocaleString("en")}</span>
+                <button className="ml-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => go(folderOnly)}>Show all in folder</button>
+              </>
+            ) : (
+              <span className="ml-1 text-muted-foreground tabular-nums">{page ? plural(page.total, "track") : ""}</span>
+            )}
           </nav>
           <ActiveChips filters={filters} onChange={setFilters} />
         </div>
@@ -360,8 +393,10 @@ export function LibraryView() {
           </ul>
         ) : (
           <div className="@container flex min-h-0 flex-1 flex-col overflow-hidden">
-            <div role="row" className={cn(GRID, "gap-3 border-b border-border/60 px-1 text-xs text-muted-foreground")}>
-              {COLS.map((c) => (
+            <div role="row" className={cn(grid, "gap-3 border-b border-border/60 px-1 text-xs text-muted-foreground")}>
+              {cols.map((c) => c.key === "tags" ? (
+                <span key={c.key} role="columnheader" className={cn("flex h-9 min-w-0 items-center", c.cls)}>{c.label}</span>
+              ) : (
                 <button
                   key={c.key}
                   role="columnheader"
@@ -375,7 +410,18 @@ export function LibraryView() {
               ))}
             </div>
             <div ref={parent} className="min-h-0 flex-1 overflow-y-auto" role="rowgroup">
-              {rows.length === 0 && page && <p className="py-10 text-center text-sm text-muted-foreground">No tracks match.</p>}
+              {rows.length === 0 && page && (
+                <p className="flex flex-wrap items-baseline justify-center gap-x-1.5 gap-y-1 px-2 py-10 text-center text-sm text-muted-foreground">
+                  No tracks match
+                  {loosen.map((a) => (
+                    <span key={a.label}>
+                      ·{" "}
+                      <button className="text-foreground underline-offset-2 hover:underline" onClick={() => setFilters(a.without)}>remove {a.label}</button>{" "}
+                      <span className="tabular-nums">(would show {a.n.toLocaleString("en")})</span>
+                    </span>
+                  ))}
+                </p>
+              )}
               <div style={{ height: v.getTotalSize(), position: "relative" }}>
                 {items.map((it) => {
                   const t = rows[it.index];
@@ -386,14 +432,16 @@ export function LibraryView() {
                       tabIndex={0}
                       onClick={() => { setSelected(t); setOpen(true); }}
                       onKeyDown={(e) => { if (e.key === "Enter") { setSelected(t); setOpen(true); } }}
-                      className={cn(GRID, "absolute inset-x-0 cursor-pointer items-center gap-3 border-b border-border/40 px-1 text-sm outline-none hover:bg-muted/50 focus-visible:bg-muted", selected?.id === t.id && open && "bg-muted")}
+                      className={cn(grid, "absolute inset-x-0 cursor-pointer items-center gap-3 border-b border-border/40 px-1 text-sm outline-none hover:bg-muted/50 focus-visible:bg-muted", selected?.id === t.id && open && "bg-muted")}
                       style={{ height: ROW, transform: `translateY(${it.start}px)` }}
                     >
-                      {COLS.map((c) => {
+                      {cols.map((c) => {
                         const val = cell(t, c.key);
                         return (
                           <div key={c.key} role="cell" className={cn("min-w-0 truncate", c.cls, "num" in c && "text-right tabular-nums", c.key !== "artist" && c.key !== "title" && "text-muted-foreground", c.key === "title" && "font-medium")}>
-                            {c.key === "cutoff" ? (
+                            {c.key === "tags" ? (
+                              <CrateTags tags={tagsOf(t)} families={families} styles={sync?.tags.style ?? []} />
+                            ) : c.key === "cutoff" ? (
                               <span className="inline-flex items-center gap-1.5">
                                 {t.verdict && t.verdict !== "ok" && <VerdictBadge verdict={t.verdict} />}
                                 {val != null ? `${val}` : "–"}
@@ -423,6 +471,23 @@ export function LibraryView() {
       <LibraryTrackSheet track={selected} open={open} onOpenChange={setOpen} tags={sync?.tags ?? null} tagSets={sync?.tagSets ?? DEFAULT_TAG_SETS} families={families} onPending={onPending} compass={compass ?? null}
         onOpen={(r) => (r.scope === "library" ? openTrack(r.id) : router.push(trackHref(r)))} />
     </div>
+  );
+}
+
+/** A track's Crate tags in the list: its family symbols in their colour, then up to 2 style tags (one that does not fit wraps out of sight). */
+function CrateTags({ tags, families, styles }: { tags: string[]; families: Families; styles: string[] }) {
+  const fams = Object.keys(families).filter((f) => tags.includes(f));
+  const style = tags.filter((t) => styles.includes(t)).slice(0, 2);
+  if (!fams.length && !style.length) return "–";
+  return (
+    <span className="flex h-5 min-w-0 flex-wrap items-center gap-x-1 overflow-hidden">
+      {fams.map((f) => (
+        <span key={f} title={f} aria-label={f} className="shrink-0 text-sm" style={{ color: COLOR_HEX[families[f].color] }}>{families[f].symbol}</span>
+      ))}
+      {style.map((t) => (
+        <span key={t} className="inline-flex h-5 shrink-0 items-center rounded-full bg-muted px-1.5 text-xs">{t}</span>
+      ))}
+    </span>
   );
 }
 

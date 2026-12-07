@@ -6,6 +6,8 @@ import { Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PlayControls, usePlayer } from "@/components/player";
 import { AddToSet } from "@/components/add-to-set";
+import { camelot } from "@/lib/browse";
+import { downloadedDay } from "@/lib/inbox";
 import { cn } from "@/lib/utils";
 import type { Spectrum } from "@/lib/types";
 
@@ -55,6 +57,9 @@ export type SheetTrack = {
   spectrum?: Spectrum;
   hasSpectrogram?: boolean;
   hasAudio?: boolean;
+  bpm?: number | string | null;
+  key?: string | null;
+  downloadedAt?: string;
 };
 
 export function Section({ title, children, className }: { title: string; children: React.ReactNode; className?: string }) {
@@ -80,6 +85,7 @@ export function TrackSheet({
   const name = t ? trackName(t) : "";
   const p = usePlayer();
   const on = !!t && p.isCurrent(t) && p.playing;
+  const bpmKey = t ? [Number(t.bpm) ? `${Math.round(Number(t.bpm))} BPM` : "", t.key ? camelot(t.key) ?? t.key : ""].filter(Boolean).join(" · ") : "";
   return (
     <Sheet open={open && !!t} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="gap-0 overflow-y-auto p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl" initialFocus={false}>
@@ -87,21 +93,23 @@ export function TrackSheet({
           <>
             <SheetHeader className="gap-1.5 border-b px-5 py-4 pr-12">
               <div className="flex items-start gap-2">
+                <SheetTitle className="min-w-0 flex-1 text-base leading-snug">{name}</SheetTitle>
                 {scope === "inbox" && t.hasAudio !== false && (
                   <Button
-                    size="icon-sm" variant="secondary" className="shrink-0 rounded-full" aria-label={on ? "Pause" : "Play"}
+                    size="sm" className="shrink-0"
                     onClick={() => (p.isCurrent(t) ? p.toggle() : p.play({ id: t.id, scope, artist: t.artist, title: t.title, file: t.file }))}
                   >
-                    {on ? <Pause /> : <Play />}
+                    {on ? <Pause /> : <Play />} {on ? "Pause" : "Play"}
                   </Button>
                 )}
-                <SheetTitle className="text-base leading-snug">{name}</SheetTitle>
               </div>
               <SheetDescription className="break-all text-xs">{t.file}</SheetDescription>
               <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground tabular-nums">
                 <VerdictBadge verdict={t.verdict} />
                 {t.format && <span>{t.format}</span>}
                 {t.cutoffKhz != null && <span>· cutoff {t.cutoffKhz} kHz</span>}
+                {scope === "inbox" && bpmKey && <span className="font-medium text-foreground">· {bpmKey}</span>}
+                {scope === "inbox" && t.downloadedAt && <span>· downloaded {downloadedDay(t)}</span>}
                 {scope === "library" && <span className="ml-auto"><AddToSet ids={[t.id]} /></span>}
               </div>
               {t.reason && <p className="text-sm text-muted-foreground">{t.reason}</p>}

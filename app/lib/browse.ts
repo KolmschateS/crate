@@ -79,3 +79,21 @@ export function browseParams(f: Filters, sort: Sort): URLSearchParams {
   }
   return sp;
 }
+
+export const RB_LABEL: Record<string, string> = { in: "In Rekordbox", "not-imported": "Not in Rekordbox", untagged: "Untagged", missing: "Missing files" };
+export const bpmText = ([lo, hi]: Filters["bpm"]) => (lo != null && hi != null ? `${lo}–${hi}` : lo != null ? `≥ ${lo}` : `≤ ${hi}`) + " BPM";
+
+/** The active filters (the folder aside), each with its label and the filters without it. */
+export function activeFilters(f: Filters): { label: string; without: Filters }[] {
+  const chips: [string, Partial<Filters>][] = [
+    ...(f.q ? [[`“${f.q}”`, { q: "" }] as [string, Partial<Filters>]] : []),
+    ...Object.entries(f.tags).flatMap(([g, ts]) => ts.map((t) => [t, { tags: { ...f.tags, [g]: ts.filter((x) => x !== t) } }] as [string, Partial<Filters>])),
+    ...(f.bpm[0] != null || f.bpm[1] != null ? [[bpmText(f.bpm), { bpm: [null, null] }] as [string, Partial<Filters>]] : []),
+    ...(f.key ? [[f.compat ? `${f.key} ±1` : f.key, { key: "", compat: false }] as [string, Partial<Filters>]] : []),
+    ...(f.rating ? [[`★ ≥${f.rating}`, { rating: 0 }] as [string, Partial<Filters>]] : []),
+    ...(f.rekordbox ? [[RB_LABEL[f.rekordbox] ?? f.rekordbox, { rekordbox: "" }] as [string, Partial<Filters>]] : []),
+    ...f.format.map((x) => [x, { format: f.format.filter((y) => y !== x) }] as [string, Partial<Filters>]),
+    ...f.verdict.map((x) => [x, { verdict: f.verdict.filter((y) => y !== x) }] as [string, Partial<Filters>]),
+  ];
+  return chips.map(([label, patch]) => ({ label, without: { ...f, ...patch } }));
+}

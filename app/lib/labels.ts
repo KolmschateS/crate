@@ -1,3 +1,5 @@
+import type { Condition, VinylNote } from "@/lib/types";
+
 /** Avery L7160 on A4, in mm: 21 labels of 63.5 × 38.1, 3 columns × 7 rows. */
 export const L7160 = { cols: 3, rows: 7, width: 63.5, height: 38.1, top: 15.15, left: 7.2, pitchX: 66.04, pitchY: 38.1 };
 const PER_SHEET = L7160.cols * L7160.rows;
@@ -32,6 +34,22 @@ export function rpmText(rpm: Record<string, number> | undefined, sideNames: stri
   if (new Set(set.map((s) => rpm![s])).size <= 1) return set.length ? String(rpm![set[0]]) : "";
   return set.map((s) => `${s}${rpm![s]}`).join(" ");
 }
+
+/** A Discogs grade's code: "Very Good Plus (VG+)" → "VG+", "Near Mint (NM or M-)" → "NM", "Generic" stays. */
+const grade = (g: string | null) => (g ? (/\(([^)\s]+)/.exec(g)?.[1] ?? g) : "");
+
+/** "VG+/VG"; just the media grade without a sleeve grade; "" without either. */
+export function conditionText(c: Condition | undefined) {
+  if (!c || (!c.media && !c.sleeve)) return "";
+  return c.sleeve ? `${grade(c.media)}/${grade(c.sleeve)}` : grade(c.media);
+}
+
+/** The family most of a record's tracks carry. */
+export const mainFamily = (counts: Record<string, number>) =>
+  Object.entries(counts).reduce<[string, number] | undefined>((best, e) => (!best || e[1] > best[1] ? e : best), undefined)?.[0];
+
+/** Every tag on any of the record's tracks, once, in track order. */
+export const recordTags = (note: VinylNote) => [...new Set(Object.values(note.tracks ?? {}).flatMap((t) => t.tags ?? []))];
 
 /** "Deep House" → "DH", "Techno" → "Tech". */
 export function styleAbbr(style: string) {

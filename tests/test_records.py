@@ -104,11 +104,21 @@ def test_wants_http_error_keeps_the_file(capsys, monkeypatch, home, api):
     assert read(home, "wantlist.json")["items"] == {"1": {"title": "Kept"}}
 
 
+FIELDS = {
+    "fields": [
+        {"id": 1, "name": "Media Condition", "type": "dropdown"},
+        {"id": 2, "name": "Sleeve Condition", "type": "dropdown"},
+        {"id": 3, "name": "Notes", "type": "textarea"},
+    ]
+}
+
+
 def test_collection_keeps_folder_names_and_notes(capsys, monkeypatch, home, api):
-    note = {"family": "house", "styles": ["Deep"], "rpm": {"A": 33}, "tracks": {"A1": {"bpm": "124"}}, "note": "x"}
+    note = {"rpm": {"A": 33}, "tracks": {"A1": {"bpm": "124"}}, "note": "x"}
     (home / "vinyl.json").write_text(json.dumps({"items": {"9": {"title": "Sold"}}, "notes": {"9": note}}))
     api["routes"] = {
         "/oauth/identity": {"username": "dj"},
+        "/users/dj/collection/fields": FIELDS,
         "/users/dj/collection/folders": {
             "folders": [{"id": 0, "name": "All"}, {"id": 1, "name": "Uncategorized"}, {"id": 5, "name": "Booth"}]
         },
@@ -123,13 +133,77 @@ def test_collection_keeps_folder_names_and_notes(capsys, monkeypatch, home, api)
 
     rc, out, _ = run(capsys, monkeypatch, home, "discogs-collection")
 
-    assert (rc, out) == (0, {"ok": True, "username": "dj", "items": 2})
+    assert (rc, out) == (0, {"ok": True, "username": "dj", "items": 2, "conditions": 0})
     data = read(home, "vinyl.json")
     assert data["notes"] == {"9": note}
     assert set(data["items"]) == {"1", "2"}
     assert data["items"]["1"]["folder"] == "Booth"
     assert data["items"]["2"]["folder"] == "Uncategorized"
     assert data["items"]["1"]["styles"] == ["Deep House"]
+    assert "condition" not in data["items"]["1"] and "discogsNotes" not in data["items"]["1"]
+
+
+def test_collection_maps_condition_and_notes_fields(capsys, monkeypatch, home, api):
+    notes = [
+        {"field_id": 1, "value": "Very Good Plus (VG+)"},
+        {"field_id": 2, "value": "Generic"},
+        {"field_id": 3, "value": "slight warp"},
+    ]
+    api["routes"] = {
+        "/oauth/identity": {"username": "dj"},
+        "/users/dj/collection/fields": FIELDS,
+        "/users/dj/collection/folders": {"folders": []},
+        "/users/dj/collection/folders/0/releases": page(
+            "releases",
+            1,
+            1,
+            {"id": 1, "notes": notes, "basic_information": basic(1, "First EP")},
+            {"id": 2, "notes": [{"field_id": 1, "value": "Mint (M)"}], "basic_information": basic(2, "Second EP")},
+        ),
+    }
+
+    rc, out, _ = run(capsys, monkeypatch, home, "discogs-collection")
+
+    assert rc == 0, out
+    items = read(home, "vinyl.json")["items"]
+    assert items["1"]["condition"] == {"media": "Very Good Plus (VG+)", "sleeve": "Generic"}
+    assert items["1"]["discogsNotes"] == "slight warp"
+    assert items["2"]["condition"] == {"media": "Mint (M)", "sleeve": None}
+    assert "discogsNotes" not in items["2"]
+    assert out["conditions"] == 2
+
+
+def test_collection_sync_migrates_old_notes_with_a_cached_tracklist(capsys, monkeypatch, home, api):
+    (home / "vinyl.json").write_text(json.dumps({"notes": {"1": {"family": "techno", "note": "x"}}}))
+    (home / "releases.json").write_text(json.dumps({"1": {"tracks": [{"position": "A1"}, {"position": "A2"}]}}))
+    api["routes"] = {
+        "/oauth/identity": {"username": "dj"},
+        "/users/dj/collection/fields": FIELDS,
+        "/users/dj/collection/folders": {"folders": []},
+        "/users/dj/collection/folders/0/releases": page("releases", 1, 1),
+    }
+    assert run(capsys, monkeypatch, home, "discogs-collection")[0] == 0
+    assert read(home, "vinyl.json")["notes"]["1"] == {
+        "note": "x",
+        "tracks": {"A1": {"tags": ["techno"]}, "A2": {"tags": ["techno"]}},
+    }
+
+
+def test_old_record_family_and_styles_move_onto_every_track_once(capsys, monkeypatch, home, api):
+    old = {"family": "house", "styles": ["deep", "acid"], "tracks": {"A1": {"bpm": "124", "tags": ["acid"]}}}
+    notes = {"7": old, "8": {"styles": ["dub"]}, "9": {"styles": []}}
+    (home / "vinyl.json").write_text(json.dumps({"items": {}, "notes": notes}))
+    (home / "releases.json").write_text(json.dumps({"9": {"tracks": [{"position": "A1"}]}}))
+    api["routes"] = {"/releases/7": RELEASE}
+
+    assert run(capsys, monkeypatch, home, "discogs-release", "7")[0] == 0
+
+    notes = read(home, "vinyl.json")["notes"]
+    assert notes["7"] == {
+        "tracks": {"A1": {"bpm": "124", "tags": ["acid", "house", "deep"]}, "B1": {"tags": ["house", "deep", "acid"]}}
+    }
+    assert notes["8"] == {"styles": ["dub"]}  # tracklist unknown yet: kept until it is fetched
+    assert notes["9"] == {}
 
 
 RELEASE = {

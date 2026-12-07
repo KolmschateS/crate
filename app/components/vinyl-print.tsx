@@ -54,7 +54,7 @@ export function VinylPrint() {
         <div key={p} className={cn("relative bg-white shadow-sm ring-1 ring-border print:shadow-none print:ring-0", p < pages - 1 && "break-after-page")} style={{ width: "210mm", height: "297mm" }}>
           {items.map((it, i) => slots[i].page === p && (
             <div key={it.id} style={{ position: "absolute", left: `${slots[i].x}mm`, top: `${slots[i].y}mm` }}>
-              <VinylLabel item={it} families={data!.families} colour={colour} />
+              <VinylLabel item={it} families={data!.families} styles={data!.tags.style ?? []} colour={colour} />
             </div>
           ))}
         </div>

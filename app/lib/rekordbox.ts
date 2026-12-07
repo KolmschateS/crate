@@ -34,10 +34,37 @@ function apply(t: Synced, p: QueueEntry | undefined, change: QueueEntry): Change
   return changes(t, next) ? { send: change, pending: next } : { send: null, pending: undefined };
 }
 
-export function toggleTag(t: Synced, p: QueueEntry | undefined, tag: string): Change {
-  const on = effectiveTags(t.myTags, p).includes(tag);
-  return apply(t, p, { myTags: { add: on ? [] : [tag], remove: on ? [tag] : [] } });
+/** Toggles `tag`; switching it on also removes the `rivals` (the other tags of a one-of group) the track has. */
+export function toggleTag(t: Synced, p: QueueEntry | undefined, tag: string, rivals: string[] = []): Change {
+  const have = effectiveTags(t.myTags, p);
+  const on = have.includes(tag);
+  return apply(t, p, { myTags: { add: on ? [] : [tag], remove: on ? [tag] : rivals.filter((r) => r !== tag && have.includes(r)) } });
 }
+
+/** My Tag groups the next rekordbox-write creates when missing (CRATE_GROUPS in crate/rekordbox_write.py). */
+export const CRATE_GROUPS: Record<string, string[]> = {
+  energy: ["e1", "e2", "e3", "e4", "e5"],
+  mood: ["dark", "neutral", "bright"],
+  mix: ["tool", "track", "long intro", "long outro"],
+};
+const ONE_OF = ["energy", "mood"];
+
+/** The synced My Tags plus Crate's groups' missing tags, like the write adds them (a name used elsewhere is skipped). */
+export function vocabulary(tags: Record<string, string[]>) {
+  const used = new Set(Object.values(tags).flat());
+  const out = { ...tags };
+  for (const [g, names] of Object.entries(CRATE_GROUPS)) out[g] = [...(tags[g] ?? []), ...names.filter((n) => !used.has(n))];
+  return out;
+}
+
+/** The tags that exclude each other in `group`: all of a one-of group, none otherwise. */
+export const rivals = (vocab: Record<string, string[]>, group: string) => (ONE_OF.includes(group) ? vocab[group] ?? [] : []);
+
+/** A plain tag list (a vinyl track's) with `tag` on, its rivals off. */
+export const withTag = (tags: string[], tag: string, rivals: string[]) =>
+  tags.includes(tag) ? tags : [...tags.filter((t) => !rivals.includes(t)), tag];
+export const toggleIn = (tags: string[], tag: string, rivals: string[]) =>
+  tags.includes(tag) ? tags.filter((t) => t !== tag) : withTag(tags, tag, rivals);
 
 export const setRating = (t: Synced, p: QueueEntry | undefined, rating: number): Change => apply(t, p, { rating });
 

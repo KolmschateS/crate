@@ -82,7 +82,7 @@ def track(row):
         "genre": row["GenreName"] or None,
         "rating": row["Rating"] or 0,
         "exists": os.path.exists(path),
-        "myTags": row["MyTags"],
+        "myTags": list(dict.fromkeys(row["MyTags"])),  # Rekordbox can hold the same tag twice on a track
         "color": COLORS.get(str(row["ColorID"])),
         "added": row["added"] or None,
     }

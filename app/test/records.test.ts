@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { soulseekQuery } from "@/lib/soulseek";
 import { haveIn, matchKey } from "@/lib/have";
-import { L7160, labelSlots, rpmText, sides, styleAbbr } from "@/lib/labels";
+import { L7160, conditionText, labelSlots, mainFamily, recordTags, rpmText, sides, styleAbbr } from "@/lib/labels";
 
 describe("soulseekQuery", () => {
   it("joins artist and album title", () => {
@@ -111,5 +111,17 @@ describe("L7160 labels", () => {
   });
   it("abbreviates styles", () => {
     expect(["Deep House", "Techno", "Acid", "Tech-House"].map(styleAbbr)).toEqual(["DH", "Tech", "Acid", "TH"]);
+  });
+  it("prints the Discogs grades short, media/sleeve", () => {
+    expect(conditionText({ media: "Very Good Plus (VG+)", sleeve: "Very Good (VG)" })).toBe("VG+/VG");
+    expect(conditionText({ media: "Near Mint (NM or M-)", sleeve: "Generic" })).toBe("NM/Generic");
+    expect(conditionText({ media: "Mint (M)", sleeve: null })).toBe("M");
+    expect(conditionText({ media: null, sleeve: "No Cover" })).toBe("/No Cover");
+    expect(conditionText(undefined)).toBe("");
+  });
+  it("picks the family most of the record's tracks carry, and lists the tracks' tags once", () => {
+    expect(mainFamily({ house: 1, techno: 3 })).toBe("techno");
+    expect(mainFamily({})).toBeUndefined();
+    expect(recordTags({ tracks: { A1: { tags: ["house", "deep"] }, B1: { tags: ["deep", "acid"] }, B2: {} } })).toEqual(["house", "deep", "acid"]);
   });
 });

@@ -50,23 +50,57 @@ def pages(client, path, key):
     return out
 
 
+def graded(row, fields):
+    """{condition: {media, sleeve}, discogsNotes} from a collection instance's notes ({field_id, value}), as far as
+    they are filled in."""
+    v = {fields.get(n.get("field_id")): n.get("value") or None for n in row.get("notes") or []}
+    out = {}
+    if v.get("Media Condition") or v.get("Sleeve Condition"):
+        out["condition"] = {"media": v.get("Media Condition"), "sleeve": v.get("Sleeve Condition")}
+    if v.get("Notes"):
+        out["discogsNotes"] = v["Notes"]
+    return out
+
+
+def migrate(notes, releases):
+    """One time per note: an old record-wide `family`/`styles` becomes tags on every track of the record, once its
+    tracklist is cached; then the old fields are dropped."""
+    for rid, n in notes.items():
+        if ("family" in n or "styles" in n) and rid in releases:
+            old = [x for x in [n.pop("family", None), *n.pop("styles", [])] if x]
+            for t in releases[rid]["tracks"] if old else []:
+                tags = n.setdefault("tracks", {}).setdefault(t["position"], {}).setdefault("tags", [])
+                tags += [x for x in old if x not in tags]
+
+
 def sync(path, token, collection):
     client = Client(token)
     user = client.get("/oauth/identity")["username"]
     if collection:
+        fields = {f["id"]: f["name"] for f in client.get(f"/users/{user}/collection/fields")["fields"]}
         names = {f["id"]: f["name"] for f in client.get(f"/users/{user}/collection/folders")["folders"]}
         rows = pages(client, f"/users/{user}/collection/folders/0/releases", "releases")
-        items = {str(r["id"]): {**item(r["basic_information"]), "folder": names.get(r.get("folder_id"))} for r in rows}
+        items = {
+            str(r["id"]): {**item(r["basic_information"]), "folder": names.get(r.get("folder_id")), **graded(r, fields)}
+            for r in rows
+        }
+        releases = path.parent / "releases.json"
+        releases = json.loads(releases.read_text()) if releases.exists() else {}
     else:
         items = {str(r["id"]): item(r["basic_information"]) for r in pages(client, f"/users/{user}/wants", "wants")}
 
     def fn(data):
         data.update(updatedAt=datetime.now(UTC).isoformat(timespec="seconds"), items=items)
-        if not collection:
+        if collection:
+            migrate(data.get("notes", {}), releases)
+        else:
             data["username"] = user
 
     update(path, fn)
-    return {"ok": True, "username": user, "items": len(items)}
+    out = {"ok": True, "username": user, "items": len(items)}
+    if collection:
+        out["conditions"] = sum("condition" in i for i in items.values())
+    return out
 
 
 def release(path, token, rid):
@@ -87,6 +121,8 @@ def release(path, token, rid):
     ]
     out = {"id": r["id"], "title": r.get("title"), "artist": artist, "styles": r.get("styles") or [], "tracks": tracks}
     update(path, lambda data: data.update({str(r["id"]): out}))
+    if (vinyl := path.parent / "vinyl.json").exists():
+        update(vinyl, lambda data: migrate(data.get("notes", {}), json.loads(path.read_text())))
     return out
 
 

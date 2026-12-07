@@ -1,7 +1,7 @@
 "use client";
 
 import QRCode from "qrcode";
-import { L7160, rpmText, sides, styleAbbr } from "@/lib/labels";
+import { L7160, conditionText, mainFamily, recordTags, rpmText, sides, styleAbbr } from "@/lib/labels";
 import type { Family, VinylItem } from "@/lib/types";
 
 /** QR code as one crisp SVG path (no canvas), so it prints sharp at any size. */
@@ -18,10 +18,11 @@ function Qr({ url, size }: { url: string; size: string }) {
 
 const Blank = ({ w }: { w: string }) => <span style={{ display: "inline-block", width: w, borderBottom: "0.25mm solid #000", height: "2.2mm" }} />;
 
-/** One 63.5 × 38.1 mm label: family symbol, RPM, catno + artist, tracks per side with pen blanks, styles, QR. */
-export function VinylLabel({ item, families, colour }: { item: VinylItem; families: Family[]; colour: boolean }) {
+/** One 63.5 × 38.1 mm label: main family symbol, RPM, catno + artist, tracks per side with pen blanks, condition and
+ * the tracks' style tags, QR. */
+export function VinylLabel({ item, families, styles, colour }: { item: VinylItem; families: Family[]; styles: string[]; colour: boolean }) {
   const n = item.note;
-  const fam = families.find((f) => f.name === n.family);
+  const fam = families.find((f) => f.name === mainFamily(item.families));
   const groups = sides(item.tracks ?? []);
   const rpm = rpmText(n.rpm, groups.length ? groups.map(([s]) => s) : Object.keys(n.rpm ?? {}));
   return (
@@ -49,7 +50,7 @@ export function VinylLabel({ item, families, colour }: { item: VinylItem; famili
         ))}
       </div>
       <div style={{ position: "absolute", bottom: "1.8mm", left: "2.5mm", right: "15mm", fontSize: "2mm", fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden" }}>
-        {(n.styles ?? []).map(styleAbbr).join(" · ")}
+        {[conditionText(item.condition), ...recordTags(n).filter((t) => styles.includes(t)).map(styleAbbr)].filter(Boolean).join(" · ")}
       </div>
       <div style={{ position: "absolute", bottom: "1.8mm", right: "2.5mm" }}>
         <Qr url={item.uri} size="11mm" />

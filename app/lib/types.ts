@@ -113,11 +113,17 @@ export type RecordItem = {
 };
 export type WantItem = RecordItem & { id: string; liked: boolean; have: Have; tracks: (ReleaseTrack & { have: Have })[] | null };
 export type Wantlist = { updatedAt: string | null; username: string | null; items: WantItem[] };
-export type TrackNote = { bpm?: string; key?: string; star?: boolean };
+export type TrackNote = { bpm?: string; key?: string; star?: boolean; tags?: string[] };
+/** `family`/`styles` are the old record-wide fields; the engine moves them onto every track's tags. */
 export type VinylNote = { family?: string; styles?: string[]; rpm?: Record<string, number>; tracks?: Record<string, TrackNote>; note?: string };
-export type VinylItem = RecordItem & { id: string; note: VinylNote; tracks: ReleaseTrack[] | null };
+export type Condition = { media: string | null; sleeve: string | null };
+export type VinylItem = RecordItem & {
+  id: string; note: VinylNote; tracks: ReleaseTrack[] | null; condition?: Condition; discogsNotes?: string;
+  /** How many of the record's tracks carry each family tag. */
+  families: Record<string, number>;
+};
 export type Family = { name: string; symbol: string; color: string };
-export type Vinyl = { updatedAt: string | null; items: VinylItem[]; families: Family[] };
+export type Vinyl = { updatedAt: string | null; items: VinylItem[]; families: Family[]; tags: Record<string, string[]> };
 
 export type BandcampStatus = "in_library" | "in_inbox" | "downloaded" | "missing";
 export type BandcampItem = {

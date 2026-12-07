@@ -1,9 +1,9 @@
 import path from "node:path";
 import { paths, readJsonCached, readSettings } from "./config";
-import { readIndex, readState } from "./data";
+import { readIndex, readRekordbox, readState } from "./data";
 import { DEFAULT_FAMILIES } from "@/lib/families";
 import { haveIn } from "@/lib/have";
-import { COLOR_HEX } from "@/lib/rekordbox";
+import { COLOR_HEX, vocabulary } from "@/lib/rekordbox";
 import type { RecordItem, Release, Vinyl, VinylNote, Wantlist } from "@/lib/types";
 
 type WantFile = { updatedAt?: string; username?: string; items?: Record<string, RecordItem>; likes?: Record<string, boolean> };
@@ -32,8 +32,13 @@ export async function readWantlist(): Promise<Wantlist> {
 export async function readVinyl(): Promise<Vinyl> {
   const v = await readJsonCached<VinylFile>(await file("vinyl.json"));
   const releases = await readReleases();
-  const items = Object.entries(v?.items ?? {}).map(([id, it]) => ({ ...it, id, note: v?.notes?.[id] ?? {}, tracks: releases[id]?.tracks ?? null }));
   // settings.json `families` is the engine's {name: {color, symbol}} with Rekordbox colour names; labels need hex.
   const families = Object.entries((await readSettings()).families ?? DEFAULT_FAMILIES).map(([name, f]) => ({ name, symbol: f.symbol, color: COLOR_HEX[f.color] }));
-  return { updatedAt: v?.updatedAt ?? null, items: items.sort(byArtist), families };
+  const items = Object.entries(v?.items ?? {}).map(([id, it]) => {
+    const note = v?.notes?.[id] ?? {};
+    const counts: Record<string, number> = {};
+    for (const t of Object.values(note.tracks ?? {})) for (const f of families) if (t.tags?.includes(f.name)) counts[f.name] = (counts[f.name] ?? 0) + 1;
+    return { ...it, id, note, tracks: releases[id]?.tracks ?? null, families: counts };
+  });
+  return { updatedAt: v?.updatedAt ?? null, items: items.sort(byArtist), families, tags: vocabulary((await readRekordbox())?.tags ?? {}) };
 }

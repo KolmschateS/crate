@@ -152,3 +152,9 @@ def test_sync_without_master_db_is_an_error(tmp_path, capsys):
     settings = setup(tmp_path, {})
     code, out = run(capsys, "rekordbox-sync", "--settings", settings)
     assert code == 1 and out == {"error": f"Rekordbox library not found: {tmp_path / 'pioneer' / 'master.db'}"}
+
+
+def test_track_lists_each_my_tag_once():
+    row = {"FolderPath": "/m/x.aiff", "Title": None, "ArtistName": None, "BPM": 0, "KeyName": None, "GenreName": None}
+    row.update(Rating=0, ColorID=None, added=None, MyTags=["house", "deep", "house"])
+    assert rekordbox.track(row)["myTags"] == ["house", "deep"]

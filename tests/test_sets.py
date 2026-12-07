@@ -78,10 +78,26 @@ def test_set_save_creates_and_updates_a_set(cfg, capsys, monkeypatch, tmp_path):
     assert again["createdAt"] == saved["createdAt"]
 
 
+def test_set_save_keeps_constraints_and_the_planner_fields(cfg, capsys, monkeypatch, tmp_path):
+    planned = [{"id": "a", "section": "opener", "locked": True, "why": "124 BPM", "alts": [{"id": "b", "why": "x"}]}]
+    out = run(capsys, monkeypatch, "set-save", "--settings", cfg,
+              stdin=json.dumps(body(constraints={"durationMin": 60}, tracks=planned)))[1]  # fmt: skip
+    saved = json.loads((tmp_path / "crate" / "sets.json").read_text())["sets"][out["id"]]
+    assert saved["constraints"] == {"durationMin": 60} and saved["tracks"] == [{**planned[0], "note": ""}]
+    run(capsys, monkeypatch, "set-save", "--settings", cfg, stdin=json.dumps(body(id=out["id"])))
+    again = json.loads((tmp_path / "crate" / "sets.json").read_text())["sets"][out["id"]]
+    assert again["constraints"] == {"durationMin": 60} and again["tracks"] == [
+        {"id": "a", "section": "opener", "note": ""}
+    ]
+
+
 @pytest.mark.parametrize(
     "bad",
     [
         {"name": ""},
+        {"constraints": []},
+        {"tracks": [{"id": "a", "section": "start", "locked": "yes"}]},
+        {"tracks": [{"id": "a", "section": "start", "alts": [{"id": 1}]}]},
         {"date": "12-12-2026"},
         {"date": "2026-02-30"},
         {"tracks": [{"id": "a", "section": "warmup"}]},

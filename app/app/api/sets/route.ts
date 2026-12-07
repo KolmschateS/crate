@@ -18,7 +18,7 @@ const SET_ID = /^[a-z0-9]{1,32}$/;
 export async function GET(req: Request) {
   const file = path.join(path.dirname((await paths()).state), "sets.json");
   const sets = (await readJsonCached<{ sets?: Record<string, GigSet> }>(file))?.sets ?? {};
-  const want = new Set([...Object.values(sets).flatMap((s) => s.tracks.map((t) => t.id)), ...(new URL(req.url).searchParams.get("ids") ?? "").split(",")]);
+  const want = new Set([...Object.values(sets).flatMap((s) => s.tracks.flatMap((t) => [t.id, ...(t.alts ?? []).map((a) => a.id)])), ...(new URL(req.url).searchParams.get("ids") ?? "").split(",")]);
   const rb = await readRekordbox();
   const families = rb?.families ?? {};
   const index = await readIndex();
@@ -45,11 +45,17 @@ export async function PUT(req: Request) {
   const ok =
     b && (b.id === undefined || (typeof b.id === "string" && SET_ID.test(b.id))) && str(b.name, 100) && str(b.date, 10) && (b.description === undefined || str(b.description, 1000)) &&
     tracks && tracks.length <= 500 &&
-    tracks.every((t) => t && str(t.id, 64) && SECTIONS.includes(t.section as never) && (t.note === undefined || str(t.note, 300)));
-  if (!ok) return json({ error: `body must be {id?, name, date (YYYY-MM-DD), description?, tracks: [{id, section (${SECTIONS.join("|")}), note?}]}` }, 400);
+    tracks.every((t) => t && str(t.id, 64) && SECTIONS.includes(t.section as never) && (t.note === undefined || str(t.note, 300)) &&
+      (t.locked === undefined || typeof t.locked === "boolean") && (t.why === undefined || str(t.why, 300)) &&
+      (t.alts === undefined || (Array.isArray(t.alts) && t.alts.length <= 10 && t.alts.every((a) => a && str(a.id, 64) && str(a.why, 300)))));
+  if (!ok) return json({ error: `body must be {id?, name, date (YYYY-MM-DD), description?, tracks: [{id, section (${SECTIONS.join("|")}), note?, locked?, why?, alts?}]}` }, 400);
   const body = {
     ...(b.id ? { id: b.id } : {}), name: b.name, date: b.date, description: b.description ?? "",
-    tracks: tracks.map((t) => ({ id: t.id, section: t.section, note: t.note ?? "" })),
+    tracks: tracks.map((t) => ({
+      id: t.id, section: t.section, note: t.note ?? "",
+      ...(t.locked ? { locked: true } : {}), ...(t.why !== undefined ? { why: t.why } : {}),
+      ...(t.alts ? { alts: (t.alts as { id: string; why: string }[]).map((a) => ({ id: a.id, why: a.why })) } : {}),
+    })),
   };
   const r = await runCrate("set-save", { stdin: JSON.stringify(body) });
   const out = parseJson(r.stdout);

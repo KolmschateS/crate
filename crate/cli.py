@@ -9,6 +9,7 @@ from crate import (
     compass,
     discogs,
     dupes,
+    gig,
     index,
     records,
     rekordbox,
@@ -129,6 +130,9 @@ def main(argv=None):
     se = sub.add_parser("set-export", help="back up master.db, then write as rekordbox-write does, with this set too")
     for p in (sd, se):
         p.add_argument("--id", required=True)
+    gc = sub.add_parser("gig-context", help="what Claude sees to read a gig description: tag names, BPM range, gigs")
+    gk = sub.add_parser("gig-check", help="check and clamp gig constraints from stdin")
+    gb = sub.add_parser("gig-build", help="plan a gig set from stdin ({constraints, id?, description?}) and save it")
     plain = [
         sub.add_parser(name, help=text)
         for name, text in (
@@ -140,7 +144,7 @@ def main(argv=None):
             ("audio-models", "download the audio models into the crate home (checks size and sha256)"),
         )
     ]
-    for p in (az, sm, sg, mp, ss, sd, se, *plain):
+    for p in (az, sm, sg, mp, ss, sd, se, gc, gk, gb, *plain):
         p.add_argument("--settings", default=settings.DEFAULT_PATH)
     cp = sub.add_parser("compass", help="fix an angle per My Tag for the fingerprints into compass.json (once)")
     cp.add_argument("--settings", default=settings.DEFAULT_PATH)
@@ -167,6 +171,9 @@ def main(argv=None):
         "set-delete": lambda cfg: sets.delete_set(cfg, args.id),
         "set-export": lambda cfg: rekordbox_write.write(cfg, args.id),
         "views-export": rekordbox_write.write,
+        "gig-context": gig.context,
+        "gig-check": lambda cfg: gig.check(cfg, read_json_stdin()),
+        "gig-build": lambda cfg: gig.build(cfg, read_json_stdin()),
     }
     if args.command in set_commands:
         out = set_commands[args.command](settings.load(args.settings))

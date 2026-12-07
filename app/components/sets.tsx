@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, GripVertical, ListMusic, Play, Plus, Trash2, Upload, X } from "lucide-react";
+import { ArrowLeft, GripVertical, ListMusic, Lock, LockOpen, Play, Plus, Trash2, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { today } from "@/components/add-to-set";
+import { Constraints, DescribeGig, buildGig } from "@/components/gig";
 import { useJobs } from "@/components/jobs";
 import { usePlayer } from "@/components/player";
 import { useRoute } from "@/components/similar";
@@ -41,7 +42,7 @@ export function SetsView() {
       {!page.data ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : set ? (
-        <SetEditor key={id} id={id!} initial={set} page={page.data} onBack={() => open(null)} />
+        <SetEditor key={`${id}:${set.updatedAt}`} id={id!} initial={set} page={page.data} onBack={() => open(null)} onRegenerated={page.reload} />
       ) : (
         <SetList page={page.data} onOpen={open} />
       )}
@@ -69,6 +70,7 @@ function SetList({ page, onOpen }: { page: SetsPage; onOpen: (id: string) => voi
         <Input aria-label="Date" type="date" className="h-8 w-40" value={date} onChange={(e) => setDate(e.target.value)} />
         <Button type="submit" size="sm" disabled={!name.trim() || !date}><Plus /> New set</Button>
       </form>
+      <DescribeGig onBuilt={onOpen} />
       {sets.length ? (
         <ul className="divide-y rounded-xl border">
           {sets.map(([id, s]) => (
@@ -132,7 +134,7 @@ function Hint({ a, b }: { a?: SetInfo; b?: SetInfo }) {
   );
 }
 
-function SetEditor({ id, initial, page, onBack }: { id: string; initial: GigSet; page: SetsPage; onBack: () => void }) {
+function SetEditor({ id, initial, page, onBack, onRegenerated }: { id: string; initial: GigSet; page: SetsPage; onBack: () => void; onRegenerated: () => void }) {
   const [set, setSet] = useState(initial);
   const [drag, setDrag] = useState<number | null>(null);
   const [infos, setInfos] = useState(page.tracks);
@@ -189,6 +191,14 @@ function SetEditor({ id, initial, page, onBack }: { id: string; initial: GigSet;
           <Button variant="ghost" size="icon-sm" aria-label="Delete set" onClick={remove}><Trash2 /></Button>
         </div>
       </div>
+
+      {set.constraints && (
+        <details className="rounded-xl border px-4 py-2">
+          <summary className="cursor-pointer text-sm font-medium">Gig constraints</summary>
+          <Constraints initial={set.constraints} action="Regenerate (keeps locked tracks)"
+            onSubmit={async (c) => { if (await buildGig(c, set.description, id)) onRegenerated(); }} />
+        </details>
+      )}
 
       <FlowChart infos={all} />
 
@@ -255,10 +265,24 @@ function SectionBlock({
                   <span className="w-5">{a?.energy ? `e${a.energy}` : ""}</span>
                   <span className="w-9 text-right">{fmt(a?.duration ?? null)}</span>
                 </span>
+                {t.alts?.length ? (
+                  <select aria-label={`Swap ${name}`} title="Swap for an alternative" className="h-6 w-6 rounded-md border bg-background text-xs" value=""
+                    onChange={(e) => onTracks(set.tracks.map((x, j) => (j === i ? swap(x, e.target.value) : x)))}>
+                    <option value="" disabled>⇄</option>
+                    {t.alts.map((o) => <option key={o.id} value={o.id}>{infos[o.id] ? trackName({ artist: infos[o.id].artist ?? undefined, title: infos[o.id].title ?? undefined }) : o.id} — {o.why}</option>)}
+                  </select>
+                ) : null}
+                {t.why !== undefined && (
+                  <Button variant="ghost" size="icon-xs" aria-label={`${t.locked ? "Unlock" : "Lock"} ${name}`} aria-pressed={!!t.locked} title={t.locked ? "Locked: stays on Regenerate" : "Lock: keep on Regenerate"}
+                    onClick={() => onTracks(set.tracks.map((x, j) => (j === i ? { ...x, locked: !x.locked } : x)))}>
+                    {t.locked ? <Lock /> : <LockOpen className="opacity-50" />}
+                  </Button>
+                )}
                 <Button variant="ghost" size="icon-xs" aria-label={`Remove ${name}`} onClick={() => onTracks(set.tracks.filter((_, j) => j !== i))}><X /></Button>
               </div>
               <div className="flex items-center gap-3 py-0.5 pl-9 text-xs text-muted-foreground">
                 {next && <Hint a={a} b={infos[next.id]} />}
+                {t.why && <span className="truncate" title={t.why}>{t.why}</span>}
                 <input aria-label={`Note for ${name}`} placeholder="note" maxLength={300} defaultValue={t.note}
                   className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground/50 focus:text-foreground"
                   onBlur={(e) => e.target.value !== t.note && onTracks(set.tracks.map((x, j) => (j === i ? { ...x, note: e.target.value } : x)))} />
@@ -270,6 +294,12 @@ function SectionBlock({
     </li>
   );
 }
+
+/** The row with alternative `alt` in its place; the old track becomes an alternative. */
+const swap = (t: SetTrack, alt: string): SetTrack => {
+  const pick = t.alts!.find((a) => a.id === alt)!;
+  return { ...t, id: pick.id, why: pick.why, alts: [{ id: t.id, why: t.why ?? "" }, ...t.alts!.filter((a) => a.id !== alt)] };
+};
 
 /** Tracks that mix with the set's last one (BPM ±6 %, Camelot), nearest first to where the energy is heading. */
 function NextTracks({

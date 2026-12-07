@@ -22,6 +22,7 @@ export const JOB_LABEL: Record<JobType, string> = {
   analyze: "Analysing audio",
   dupes: "Finding duplicates",
   map: "Mapping tracks",
+  gigparse: "Reading the gig description",
 };
 
 type ApplyResult = { results?: { id: string; action: string; status: string; error?: string }[] };

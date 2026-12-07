@@ -1,11 +1,13 @@
+import type { GigConstraints } from "@/lib/gig";
 import { camelot } from "@/lib/labels";
 
 /** Mirrors crate/sets.py: a set is played section by section, in this order. */
 export const SECTIONS = ["opener", "start", "middle", "end", "close"] as const;
 export type Section = (typeof SECTIONS)[number];
-export type SetTrack = { id: string; section: Section; note: string };
+/** `locked`, `why` and `alts` come from the gig planner (crate/gig.py): a locked track stays put on Regenerate. */
+export type SetTrack = { id: string; section: Section; note: string; locked?: boolean; why?: string; alts?: { id: string; why: string }[] };
 /** .crate/sets.json `sets.<id>`. */
-export type GigSet = { name: string; date: string; description: string; createdAt: string; updatedAt: string; tracks: SetTrack[] };
+export type GigSet = { name: string; date: string; description: string; constraints?: GigConstraints; createdAt: string; updatedAt: string; tracks: SetTrack[] };
 /** What a set row shows of its library track. */
 export type SetInfo = {
   artist: string | null; title: string | null; bpm: number | null; key: string | null; energy: number | null; family: string | null; duration: number | null;

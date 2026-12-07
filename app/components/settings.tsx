@@ -3,11 +3,15 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Plus, X } from "lucide-react";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { send, useJson } from "@/lib/client";
 import type { Settings } from "@/lib/server/config";
+import type { RekordboxWriteStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 function Field({ id, label, hint, children }: { id?: string; label: string; hint: string; children: React.ReactNode }) {
@@ -69,6 +73,53 @@ function DiscogsSection() {
         )}
       </Field>
     </form>
+  );
+}
+
+function RekordboxSection() {
+  const { data, reload } = useJson<RekordboxWriteStatus>("/api/rekordbox/status");
+  const [target, setTarget] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const restore = async () => {
+    if (!target) return;
+    setBusy(true);
+    const r = await send<{ error?: string }>("/api/rekordbox/restore", { name: target });
+    setBusy(false);
+    setTarget(null);
+    if (r.ok) toast.success("Backup restored", { description: target });
+    else toast.error("Could not restore the backup", { description: r.data.error });
+    reload();
+  };
+  return (
+    <div className="mt-6 rounded-xl border bg-card px-5">
+      <Field label="Rekordbox backups" hint="Crate backs up master.db before every write. The newest 20 are kept.">
+        {data?.running && <p className="text-sm text-muted-foreground">Close Rekordbox first</p>}
+        {data && !data.backups.length && <p className="text-sm text-muted-foreground">No backups yet.</p>}
+        {!data && <p className="text-sm text-muted-foreground">Checking…</p>}
+        <ul className="divide-y">
+          {data?.backups.map((b) => (
+            <li key={b.name} className="flex items-center justify-between gap-2 py-1.5 text-sm tabular-nums">
+              <span>{new Date(b.createdAt).toLocaleString()}</span>
+              <Button variant="ghost" size="sm" disabled={data.running || busy} onClick={() => setTarget(b.name)}>Restore</Button>
+            </li>
+          ))}
+        </ul>
+      </Field>
+      <AlertDialog open={!!target} onOpenChange={(o) => !o && setTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Restore this backup?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Rekordbox goes back to {target && data ? new Date(data.backups.find((b) => b.name === target)?.createdAt ?? "").toLocaleString() : ""}. Crate backs up the current library first.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction disabled={busy} onClick={restore}>Restore</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
   );
 }
 
@@ -134,6 +185,7 @@ export function SettingsView() {
         </form>
       )}
       <DiscogsSection />
+      <RekordboxSection />
     </div>
   );
 }

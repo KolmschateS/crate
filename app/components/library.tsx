@@ -9,8 +9,10 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Section, TrackSheet, VerdictBadge } from "@/components/track-sheet";
 import { useJobs } from "@/components/jobs";
+import { FamilyDot, TagEditor } from "@/components/tag-editor";
 import { plural, useJson } from "@/lib/client";
-import type { LibraryPage, LibraryTrack, RekordboxMissing } from "@/lib/types";
+import { effectiveTags, familyOf } from "@/lib/rekordbox";
+import type { LibraryPage, LibraryTrack, QueueEntry, RekordboxMissing, RekordboxWriteStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const PAGE = 200;
@@ -84,7 +86,7 @@ export function LibraryView() {
     return () => clearTimeout(t);
   }, [q]);
 
-  const params = new URLSearchParams({ q: query, genre, format, verdict, rekordbox: rb === "not-imported" ? rb : "", sort: sort.key, dir: sort.dir, limit: String(PAGE) });
+  const params = new URLSearchParams({ q: query, genre, format, verdict, rekordbox: rb === "not-imported" || rb === "untagged" ? rb : "", sort: sort.key, dir: sort.dir, limit: String(PAGE) });
   const missing = useJson<RekordboxMissing>(rb === "missing" ? "/api/rekordbox" : null, 0, [finished]).data?.missing;
   const base = params.toString();
   const fetchPage = async (offset: number) => {
@@ -98,6 +100,7 @@ export function LibraryView() {
       if (!live) return;
       setPage(d);
       setRows(d.tracks);
+      setSelected((s) => (s && d.tracks.find((t) => t.id === s.id)) || s);
       parent.current?.scrollTo({ top: 0 });
     });
     return () => { live = false; };
@@ -124,6 +127,14 @@ export function LibraryView() {
   const updated = page?.updatedAt ? new Date(page.updatedAt) : null;
   const sync = page?.rekordbox;
   const playlist = jobs.playlist?.status === "done" ? (jobs.playlist.result as { path?: string | null }).path : null;
+  const rbs = useJson<RekordboxWriteStatus>(sync ? "/api/rekordbox/status" : null, 0, [finished]);
+  const families = sync?.families ?? {};
+  const family = (t: LibraryTrack) => familyOf(effectiveTags(t.myTags ?? [], t.pending), families);
+  const onPending = (id: string, pending: QueueEntry | undefined) => {
+    setRows((rs) => rs.map((r) => (r.id === id ? { ...r, pending } : r)));
+    setSelected((s) => (s?.id === id ? { ...s, pending } : s));
+    rbs.reload();
+  };
 
   if (page && !page.indexed) {
     return (
@@ -149,12 +160,17 @@ export function LibraryView() {
           <p className="text-sm text-muted-foreground tabular-nums">
             {page ? `${plural(page.total, "track")}${updated && !isNaN(+updated) ? ` · indexed ${updated.toLocaleString()}` : ""}` : "Loading…"}
           </p>
+          {sync && (
+            <p className="text-sm text-muted-foreground tabular-nums">
+              {sync.tagged.toLocaleString("en")} / {sync.inRekordbox.toLocaleString("en")} tagged
+            </p>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <Button variant="secondary" disabled={indexing} onClick={() => start("index")}>
             <RefreshCw className={cn(indexing && "animate-spin")} /> Reindex
           </Button>
-          <DropdownMenu>
+          <DropdownMenu onOpenChange={(o) => o && rbs.reload()}>
             <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="More actions" />}>
               <MoreHorizontal />
             </DropdownMenuTrigger>
@@ -166,6 +182,12 @@ export function LibraryView() {
               <DropdownMenuItem disabled={!sync?.notImported || jobs.playlist?.status === "running"} onClick={() => start("playlist")}>
                 Make playlist <span className="text-xs text-muted-foreground tabular-nums">{sync?.notImported ?? 0}</span>
               </DropdownMenuItem>
+              {sync && (
+                <DropdownMenuItem disabled={!rbs.data || rbs.data.running || jobs.rbwrite?.status === "running"} onClick={() => start("rbwrite")}>
+                  Write to Rekordbox <span className="text-xs text-muted-foreground tabular-nums">{rbs.data?.queued ?? 0}</span>
+                  {rbs.data?.running && <span className="ml-auto pl-4 text-xs text-muted-foreground">Close Rekordbox first</span>}
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -187,7 +209,10 @@ export function LibraryView() {
           <FilterSelect label="Verdict" value={verdict} onChange={setVerdict} items={VERDICT_ITEMS} />
           {sync && (
             <FilterSelect label="Rekordbox" value={rb} onChange={setRb}
-              items={{ [ALL]: "All tracks", "not-imported": `Not in Rekordbox (${sync.notImported})`, missing: `Missing files (${sync.missing})` }} />
+              items={{
+                [ALL]: "All tracks", untagged: `Untagged (${sync.inRekordbox - sync.tagged})`,
+                "not-imported": `Not in Rekordbox (${sync.notImported})`, missing: `Missing files (${sync.missing})`,
+              }} />
           )}
         </div>
       </div>
@@ -242,10 +267,13 @@ export function LibraryView() {
                               {t.verdict && t.verdict !== "ok" && <VerdictBadge verdict={t.verdict} />}
                               {val != null ? `${val}` : "–"}
                             </span>
-                          ) : c.key === "title" && t.inRekordbox === false ? (
+                          ) : c.key === "title" && (t.inRekordbox === false || family(t)) ? (
                             <span className="flex min-w-0 items-center gap-1.5">
+                              {family(t) && <FamilyDot color={families[family(t)!].color} label={family(t)!} />}
                               <span className="min-w-12 truncate">{val != null && val !== "" ? String(val) : "–"}</span>
-                              <span className="inline-flex h-5 min-w-0 items-center truncate rounded-md border px-1.5 text-xs font-normal text-muted-foreground">Not in Rekordbox</span>
+                              {t.inRekordbox === false && (
+                                <span className="inline-flex h-5 min-w-0 items-center truncate rounded-md border px-1.5 text-xs font-normal text-muted-foreground">Not in Rekordbox</span>
+                              )}
                             </span>
                           ) : val != null && val !== "" ? String(val) : "–"}
                         </div>
@@ -274,6 +302,11 @@ export function LibraryView() {
                 </div>
               ))}
             </dl>
+          </Section>
+        )}
+        {selected?.rbId && sync && (
+          <Section title="Rekordbox">
+            <TagEditor track={selected} tags={sync.tags} families={families} onPending={(p) => onPending(selected.id, p)} />
           </Section>
         )}
       </TrackSheet>

@@ -54,6 +54,9 @@ def test_settings_defaults_created_and_tilde_expanded(monkeypatch, tmp_path):
     assert s["sources"] == [(tmp_path / "Soulseek Downloads/complete").resolve(), (tmp_path / "Downloads").resolve()]
     assert s["library"] == (tmp_path / "Music/DJ").resolve()
     assert s["cache"] == (tmp_path / "Music/Crate/.crate/cache").resolve()
+    assert s["rekordboxBackups"] == (tmp_path / "Music/Crate/Backups").resolve()
+    assert list(s["families"]) == ["house", "techno", "electro", "trance", "break", "ambient", "function"]
+    assert s["families"]["techno"] == {"color": "Blue", "symbol": "●"}
 
 
 def test_first_run_with_missing_sources_and_library_scans_and_indexes_nothing(monkeypatch, capsys, tmp_path):

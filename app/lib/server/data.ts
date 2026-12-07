@@ -1,6 +1,7 @@
+import path from "node:path";
 import { paths, readJsonCached } from "./config";
 import { inside } from "./http";
-import type { CrateState, LibraryIndex, RekordboxIndex } from "@/lib/types";
+import type { CrateState, LibraryIndex, QueueEntry, RekordboxIndex } from "@/lib/types";
 
 export async function readState(): Promise<CrateState> {
   const s = await readJsonCached<CrateState>((await paths()).state);
@@ -13,6 +14,11 @@ export async function readIndex(): Promise<LibraryIndex | null> {
 
 export async function readRekordbox(): Promise<RekordboxIndex | null> {
   return readJsonCached<RekordboxIndex>((await paths()).rekordboxIndex);
+}
+
+/** Edits waiting for rekordbox-write, next to rekordbox.json. */
+export async function readQueue(): Promise<Record<string, QueueEntry> | null> {
+  return readJsonCached<Record<string, QueueEntry>>(path.join(path.dirname((await paths()).rekordboxIndex), "rekordbox-queue.json"));
 }
 
 type Raw = { path?: unknown; spectrogram_png?: unknown };

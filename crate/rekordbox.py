@@ -1,5 +1,5 @@
 """Read-only bridge to Rekordbox: reads a copy of master.db, writes rekordbox.json and Rekordbox XML playlists.
-Never opens, writes or locks anything in the Rekordbox folder or the library."""
+Never opens, writes or locks anything in the Rekordbox folder or the library (writing lives in rekordbox_write)."""
 
 import json
 import logging
@@ -14,6 +14,8 @@ from urllib.parse import quote
 from crate.state import save
 
 DB_FILES = ("master.db", "master.db-wal", "master.db-shm")
+# Rekordbox's fixed track colour IDs (djmdColor.ID; the user may rename them, the IDs stay).
+COLORS = {"1": "Pink", "2": "Red", "3": "Orange", "4": "Yellow", "5": "Green", "6": "Aqua", "7": "Blue", "8": "Purple"}
 
 
 def nfc(path):
@@ -30,16 +32,41 @@ def snapshot(src_dir, dest_dir):
     return dest_dir / "master.db"
 
 
-def read(db_path):
-    """The only place that touches pyrekordbox. Opens the copy at db_path and returns the content rows as dicts."""
+def open_db(db_path):
     from pyrekordbox import MasterDatabase
 
     logging.getLogger("pyrekordbox").setLevel(logging.CRITICAL)  # after import: its logger module sets WARNING
+    return MasterDatabase(path=str(db_path))
 
-    db = MasterDatabase(path=str(db_path))
+
+def vocabulary(db):
+    """My Tags as {group: [names]} in Rekordbox's order."""
+    from pyrekordbox.masterdb.models import DjmdMyTag
+
+    tags = db.get_my_tag().order_by(DjmdMyTag.Seq).all()
+    return {g.Name: [t.Name for t in tags if t.ParentID == g.ID] for g in tags if g.ParentID == "root"}
+
+
+def rows(db):
+    """Content rows as dicts, with the track's My Tag names and the date it was added to Rekordbox."""
+    names = {t.ID: t.Name for t in db.get_my_tag().all()}
+    my_tags = {}
+    for s in db.get_my_tag_songs().all():
+        if s.MyTagID in names:
+            my_tags.setdefault(str(s.ContentID), []).append(names[s.MyTagID])
+    fields = ("ID", "FolderPath", "Title", "ArtistName", "BPM", "KeyName", "GenreName", "Rating", "ColorID")
+    out = []
+    for c in db.get_content().all():
+        added = c.StockDate or (c.created_at and c.created_at.date().isoformat())
+        out.append({**{f: getattr(c, f) for f in fields}, "added": added, "MyTags": my_tags.get(str(c.ID), [])})
+    return out
+
+
+def read(db_path):
+    """Opens the copy at db_path; returns (content rows, My Tag vocabulary)."""
+    db = open_db(db_path)
     try:
-        fields = ("ID", "FolderPath", "Title", "ArtistName", "BPM", "KeyName", "GenreName", "Rating")
-        return [{f: getattr(c, f) for f in fields} for c in db.get_content().all()]
+        return rows(db), vocabulary(db)
     finally:
         db.close()
 
@@ -55,6 +82,9 @@ def track(row):
         "genre": row["GenreName"] or None,
         "rating": row["Rating"] or 0,
         "exists": os.path.exists(path),
+        "myTags": row["MyTags"],
+        "color": COLORS.get(str(row["ColorID"])),
+        "added": row["added"] or None,
     }
 
 
@@ -96,10 +126,11 @@ def sync(cfg):
     if not (src / "master.db").exists():
         return {"error": f"Rekordbox library not found: {src / 'master.db'}"}
     index = cfg["rekordboxIndex"]
-    rows = read(snapshot(src, index.parent / "rekordbox-snapshot"))
-    tracks = {str(r["ID"]): track(r) for r in rows}
+    content, tags = read(snapshot(src, index.parent / "rekordbox-snapshot"))
+    tracks = {str(r["ID"]): track(r) for r in content}
     updated = datetime.now(UTC).isoformat(timespec="seconds")
-    save(index, {"updatedAt": updated, "source": str(src), "tracks": tracks})
+    data = {"updatedAt": updated, "source": str(src), "tracks": tracks, "tags": tags, "families": cfg["families"]}
+    save(index, data)
     return {
         "ok": True,
         "tracks": len(tracks),

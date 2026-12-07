@@ -12,6 +12,9 @@ import * as settings from "@/app/api/settings/route";
 import * as research from "@/app/api/research/route";
 import * as token from "@/app/api/discogs-token/route";
 import * as rekordbox from "@/app/api/rekordbox/route";
+import * as rbQueue from "@/app/api/rekordbox/queue/route";
+import * as rbStatus from "@/app/api/rekordbox/status/route";
+import * as rbRestore from "@/app/api/rekordbox/restore/route";
 import { readJsonCached } from "@/lib/server/config";
 
 let fx: ReturnType<typeof makeFixture>;
@@ -140,12 +143,15 @@ describe("library with rekordbox", () => {
     writeFileSync(fx.p("rekordbox.json"), JSON.stringify({
       updatedAt: "2026-12-06T09:00:00Z", source: "master.db",
       tracks: {
-        r1: rb(fx.p("library/Techno/x.aiff"), { bpm: 131.9, key: "1A" }),
+        r1: rb(fx.p("library/Techno/x.aiff"), { bpm: 131.9, key: "1A", myTags: ["techno", "deep"], rating: 4, color: "Blue" }),
         r2: rb(fx.p("library/Caf\u00e9.aiff")),
-        r4: rb(fx.p("library/l4.aiff"), { bpm: 125, key: "9A" }),
+        r4: rb(fx.p("library/l4.aiff"), { bpm: 125, key: "9A", myTags: ["deep"], rating: 5 }),
         r9: rb("/gone/Old - Track.mp3", { artist: "Old", title: "Track", exists: false }),
       },
+      tags: { family: ["techno"], style: ["deep"] },
+      families: { techno: { color: "Blue", symbol: "●" } },
     }));
+    writeFileSync(fx.p("rekordbox-queue.json"), JSON.stringify({ r4: { rating: 3 } }));
   });
   it("marks every track null and returns rekordbox null when never synced", async () => {
     unlinkSync(fx.p("rekordbox.json"));
@@ -163,7 +169,22 @@ describe("library with rekordbox", () => {
     expect([t.l4.bpm, t.l4.key]).toEqual([125, "9A"]);
   });
   it("returns sync time and counts", async () => {
-    expect((await get("")).rekordbox).toEqual({ syncedAt: "2026-12-06T09:00:00Z", notImported: 1, missing: 1 });
+    expect((await get("")).rekordbox).toMatchObject({ syncedAt: "2026-12-06T09:00:00Z", notImported: 1, missing: 1 });
+  });
+  it("adds the Rekordbox id, My Tags, rating, colour and queued edits to matched tracks", async () => {
+    const t = byId(await get("")) as Record<string, Record<string, unknown>>;
+    expect(t.l1).toMatchObject({ rbId: "r1", myTags: ["techno", "deep"], rating: 4, color: "Blue" });
+    expect(t.l1.pending).toBeUndefined();
+    expect(t.l4).toMatchObject({ rbId: "r4", pending: { rating: 3 } });
+    expect(t.l3.rbId).toBeUndefined();
+  });
+  it("counts tagged tracks and returns the tag vocabulary and families", async () => {
+    expect((await get("")).rekordbox).toMatchObject({
+      tagged: 1, inRekordbox: 3, tags: { family: ["techno"], style: ["deep"] }, families: { techno: { color: "Blue", symbol: "●" } },
+    });
+  });
+  it("filters to Untagged: in Rekordbox without a family tag or without a rating", async () => {
+    expect((await get("rekordbox=untagged")).tracks.map((t: T) => t.id)).toEqual(["l2", "l4"]);
   });
   it("filters to tracks not in Rekordbox", async () => {
     expect((await get("rekordbox=not-imported")).tracks.map((t: T) => t.id)).toEqual(["l3"]);
@@ -178,6 +199,46 @@ describe("library with rekordbox", () => {
   it("returns no sync and no missing tracks before the first sync", async () => {
     unlinkSync(fx.p("rekordbox.json"));
     expect(await (await rekordbox.GET()).json()).toEqual({ syncedAt: null, missing: [] });
+  });
+});
+
+describe("rekordbox write routes", () => {
+  it("pipes queued edits to crate rekordbox-queue", async () => {
+    const body = { "123": { myTags: { add: ["house"], remove: [] }, rating: 4 }, "456": null };
+    const r = await rbQueue.POST(postJson("/api/rekordbox/queue", body));
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ok: true, queued: 1 });
+    expect(calls()).toEqual([{ argv: ["rekordbox-queue", "--settings", fx.p("settings.json")], stdin: JSON.stringify(body) }]);
+  });
+  it("rejects malformed edits without calling the engine", async () => {
+    for (const body of [[], { x: { rating: 1 } }, { "1": { rating: 6 } }, { "1": { rating: 1.5 } }, { "1": { myTags: { add: [1] } } }, { "1": 5 }, {}]) {
+      expect((await rbQueue.POST(postJson("/api/rekordbox/queue", body))).status).toBe(400);
+    }
+    expect(calls()).toEqual([]);
+  });
+  it("guards the queue against foreign origins", async () => {
+    expect((await rbQueue.POST(postJson("/api/rekordbox/queue", { "1": null }, { origin: "http://evil.test" }))).status).toBe(403);
+  });
+  it("returns crate rekordbox-status", async () => {
+    const d = await (await rbStatus.GET()).json();
+    expect(d).toEqual({ ok: true, running: false, queued: 2, backups: [{ name: "master-20261207-020304", createdAt: "2026-12-07T02:03:04" }] });
+    expect(calls()[0].argv[0]).toBe("rekordbox-status");
+  });
+  it("restores a backup by name via crate rekordbox-restore", async () => {
+    const r = await rbRestore.POST(postJson("/api/rekordbox/restore", { name: "master-20261207-020304" }));
+    expect(await r.json()).toEqual({ ok: true, restored: "master-20261207-020304" });
+    expect(calls()[0].argv).toEqual(["rekordbox-restore", "--settings", fx.p("settings.json"), "--name", "master-20261207-020304"]);
+  });
+  it("rejects a backup name that is not master-<date>-<time> without calling the engine", async () => {
+    for (const name of ["../x", "master-1", 5, undefined]) {
+      expect((await rbRestore.POST(postJson("/api/rekordbox/restore", { name }))).status).toBe(400);
+    }
+    expect(calls()).toEqual([]);
+  });
+  it("returns the engine's refusal while Rekordbox runs", async () => {
+    const r = await rbRestore.POST(postJson("/api/rekordbox/restore", { name: "master-20990101-000000" }));
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ error: "Close Rekordbox first" });
   });
 });
 
@@ -414,6 +475,11 @@ describe("jobs", () => {
     const pl = await (await jobs.POST(postJson("/api/jobs", { type: "playlist" }))).json();
     expect((await poll(pl.id)).result).toMatchObject({ path: "/x/crate-import.xml", count: 2 });
     expect(calls().map((c) => c.argv[0])).toEqual(["rekordbox-sync", "rekordbox-playlist"]);
+  });
+  it("runs rekordbox-write as an engine job", async () => {
+    const w = await (await jobs.POST(postJson("/api/jobs", { type: "rbwrite" }))).json();
+    expect((await poll(w.id)).result).toMatchObject({ ok: true, backup: "master-20261207-020304", tags: 3, playlists: 92 });
+    expect(calls().map((c) => c.argv[0])).toEqual(["rekordbox-write"]);
   });
   it("rejects an unknown type and 404s an unknown job", async () => {
     expect((await jobs.POST(postJson("/api/jobs", { type: "rm" }))).status).toBe(400);

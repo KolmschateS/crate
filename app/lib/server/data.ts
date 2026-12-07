@@ -1,6 +1,7 @@
+import path from "node:path";
 import { paths, readJsonCached } from "./config";
 import { inside } from "./http";
-import type { CrateState, LibraryIndex, RekordboxIndex } from "@/lib/types";
+import type { BandcampIndex, CrateState, LibraryIndex, RekordboxIndex } from "@/lib/types";
 
 export async function readState(): Promise<CrateState> {
   const s = await readJsonCached<CrateState>((await paths()).state);
@@ -13,6 +14,11 @@ export async function readIndex(): Promise<LibraryIndex | null> {
 
 export async function readRekordbox(): Promise<RekordboxIndex | null> {
   return readJsonCached<RekordboxIndex>((await paths()).rekordboxIndex);
+}
+
+/** The engine keeps bandcamp.json next to the state file. */
+export async function readBandcamp(): Promise<BandcampIndex | null> {
+  return readJsonCached<BandcampIndex>(path.join(path.dirname((await paths()).state), "bandcamp.json"));
 }
 
 type Raw = { path?: unknown; spectrogram_png?: unknown };

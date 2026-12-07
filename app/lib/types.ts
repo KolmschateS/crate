@@ -105,7 +105,18 @@ export type VinylItem = RecordItem & { id: string; note: VinylNote; tracks: Rele
 export type Family = { name: string; symbol: string; color: string };
 export type Vinyl = { updatedAt: string | null; items: VinylItem[]; families: Family[] };
 
-export type JobType = "scan" | "index" | "apply" | "lookup" | "research" | "rekordbox" | "playlist" | "wantlist" | "vinyl";
+export type BandcampStatus = "in_library" | "in_inbox" | "downloaded" | "missing";
+export type BandcampItem = {
+  key: string; artist: string; title: string; type: "album" | "track"; url: string | null; purchased: string | null; art: string | null; status: BandcampStatus;
+};
+export type BandcampIndex = {
+  updatedAt: string; fan: string;
+  items: Record<string, Omit<BandcampItem, "key" | "status"> & { status: Exclude<BandcampStatus, "in_inbox">; redownload?: string }>;
+  downloads: Record<string, { at: string; folder: string }>;
+};
+export type BandcampList = { syncedAt: string | null; fan: string | null; items: BandcampItem[] };
+
+export type JobType = "scan" | "index" | "apply" | "lookup" | "research" | "rekordbox" | "playlist" | "wantlist" | "vinyl" | "bandcamp" | "bandcampDownload";
 export type Job = {
   id: string;
   type: JobType;

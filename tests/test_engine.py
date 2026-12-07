@@ -51,7 +51,9 @@ def test_settings_defaults_created_and_tilde_expanded(monkeypatch, tmp_path):
     s = settings.load()
     written = json.loads((tmp_path / "Music/Crate/.crate/settings.json").read_text())
     assert written == settings.DEFAULTS
-    assert s["sources"] == [(tmp_path / "Soulseek Downloads/complete").resolve(), (tmp_path / "Downloads").resolve()]
+    assert s["sources"] == [
+        (tmp_path / p).resolve() for p in ("Soulseek Downloads/complete", "Downloads", "Music/Crate/Bandcamp")
+    ]
     assert s["library"] == (tmp_path / "Music/DJ").resolve()
     assert s["cache"] == (tmp_path / "Music/Crate/.crate/cache").resolve()
 

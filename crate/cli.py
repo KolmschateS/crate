@@ -3,7 +3,7 @@ import json
 import sys
 from pathlib import Path
 
-from crate import discogs, index, records, rekordbox, settings, state
+from crate import bandcamp, discogs, index, records, rekordbox, settings, state
 from crate.scan import scan
 from crate.sort import apply
 
@@ -68,6 +68,18 @@ def main(argv=None):
     dr = sub.add_parser("discogs-release", help="fetch a release's tracklist into releases.json and print it")
     dr.add_argument("id", type=int)
     dr.add_argument("--settings", default=settings.DEFAULT_PATH)
+    bk = sub.add_parser("bandcamp-cookie", help="set (from stdin), check or clear the Bandcamp identity cookie")
+    bk.add_argument("--settings", default=settings.DEFAULT_PATH)
+    mode = bk.add_mutually_exclusive_group(required=True)
+    for flag in ("--set", "--status", "--clear"):
+        mode.add_argument(flag, action="store_true")
+    bs = sub.add_parser("bandcamp-sync", help="read the Bandcamp collection into bandcamp.json with library status")
+    bs.add_argument("--settings", default=settings.DEFAULT_PATH)
+    bd = sub.add_parser("bandcamp-download", help="download Bandcamp purchases as AIFF into the Bandcamp folder")
+    bd.add_argument("--settings", default=settings.DEFAULT_PATH)
+    which = bd.add_mutually_exclusive_group(required=True)
+    which.add_argument("--key", help="one purchase, e.g. a123456")
+    which.add_argument("--missing", action="store_true", help="every purchase that is not in the library yet")
     args = parser.parse_args(argv)
 
     if args.command == "scan" and not args.inbox:
@@ -103,8 +115,9 @@ def main(argv=None):
         if err:
             return emit({"error": err}, 1)
         return emit({"ok": True, "count": len(body["ids"])} if body.get("kind") == "bulk" else {"ok": True})
-    if args.command == "token":
-        path = discogs.token_path(args.settings)
+    if args.command in ("token", "bandcamp-cookie"):
+        token = args.command == "token"
+        path = discogs.token_path(args.settings) if token else bandcamp.cookie_path(args.settings)
         if args.status:
             return emit({"set": bool(discogs.read_token(path))})
         if args.clear:
@@ -112,9 +125,17 @@ def main(argv=None):
             return emit({"ok": True})
         value = sys.stdin.read().strip()
         if not value:
-            return emit({"error": "empty token"}, 1)
+            return emit({"error": "empty token" if token else "empty cookie"}, 1)
         discogs.set_token(path, value)
         return emit({"ok": True})
+    if args.command in ("bandcamp-sync", "bandcamp-download"):
+        cfg = settings.load(args.settings)
+        cookie = discogs.read_token(bandcamp.cookie_path(args.settings))
+        if args.command == "bandcamp-sync":
+            out = bandcamp.sync(cfg, cookie)
+        else:
+            out = bandcamp.download(cfg, cookie, args.key) if cookie else {"error": bandcamp.NO_COOKIE}
+        return emit(out, 1 if "error" in out else 0)
     if args.command == "lookup":
         token = discogs.read_token(discogs.token_path(args.settings))
         if not token:

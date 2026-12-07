@@ -209,6 +209,7 @@ def test_old_record_family_and_styles_move_onto_every_track_once(capsys, monkeyp
 RELEASE = {
     "id": 7,
     "title": "The EP",
+    "thumb": "https://i.discogs.com/7.jpg",
     "artists": [{"name": "Main (2)", "join": ""}],
     "styles": ["Techno"],
     "tracklist": [
@@ -236,6 +237,7 @@ def test_release_caches_and_prints_the_tracklist(capsys, monkeypatch, home, api)
         "title": "The EP",
         "artist": "Main",
         "styles": ["Techno"],
+        "thumb": "https://i.discogs.com/7.jpg",
         "tracks": [
             {"position": "A1", "title": "Tune", "artist": "Main", "remix": None},
             {"position": "B1", "title": "Tune (Bob Remix)", "artist": "Guest", "remix": "Bob"},

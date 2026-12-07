@@ -119,7 +119,14 @@ def release(path, token, rid):
         for t in r.get("tracklist") or []
         if t.get("type_", "track") == "track"
     ]
-    out = {"id": r["id"], "title": r.get("title"), "artist": artist, "styles": r.get("styles") or [], "tracks": tracks}
+    out = {
+        "id": r["id"],
+        "title": r.get("title"),
+        "artist": artist,
+        "styles": r.get("styles") or [],
+        "thumb": r.get("thumb") or None,
+        "tracks": tracks,
+    }
     update(path, lambda data: data.update({str(r["id"]): out}))
     if (vinyl := path.parent / "vinyl.json").exists():
         update(vinyl, lambda data: migrate(data.get("notes", {}), json.loads(path.read_text())))

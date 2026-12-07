@@ -13,6 +13,7 @@ TOKEN = "s3cret-token-value"
 RELEASE = {
     "id": 123,
     "title": "The EP",
+    "thumb": "https://i.discogs.com/t.jpg",
     "year": 2001,
     "artists": [{"name": "Some Artist (3)", "join": ""}],
     "labels": [{"name": "Label (2)", "catno": "LB001"}],
@@ -100,6 +101,7 @@ def test_lookup_matches_tracklist_groups_release_and_suggests_genres(capsys, mon
         "styles": ["Tech House", "Deep House", "Minimal", "Techno"],
         "genres": ["Electronic"],
         "matchedTrack": "Deep Tune",
+        "thumb": "https://i.discogs.com/t.jpg",
     }
     assert t1["genreSuggestions"] == ["Tech House", "Deep House", "Minimal"]
     assert t1["sources"] == [{"label": "Discogs", "url": "https://www.discogs.com/release/123"}]

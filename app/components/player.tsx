@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useReducer, useRef, 
 import { useRouter } from "next/navigation";
 import { ChevronDown, ChevronUp, ListMusic, ListPlus, Pause, Play, RotateCcw, RotateCw, SkipForward, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Cover } from "@/components/cover";
 import { TrackFingerprint } from "@/components/fingerprint";
 import { LibraryTrackSheet } from "@/components/library";
 import { AddToSet } from "@/components/add-to-set";
@@ -416,7 +417,7 @@ export function PlayerBar() {
           )}
         </div>
         <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left md:w-64 md:flex-none" title="Open track" onClick={() => p.open(t)}>
-          {info && <TrackFingerprint tags={effectiveTags(info.myTags ?? [], info.pending)} bpm={info.bpm} compass={lib?.compass} size={28} />}
+          <Cover scope={t.scope} id={t.id} size={40} fallback={info && <TrackFingerprint tags={effectiveTags(info.myTags ?? [], info.pending)} bpm={info.bpm} compass={lib?.compass} size={28} />} />
           <span className="min-w-0">
             <span className="block truncate text-sm font-medium">{t.title || t.file || "Untitled"}</span>
             <span className="block truncate text-xs text-muted-foreground tabular-nums">

@@ -24,6 +24,7 @@ import {
   type Filter,
 } from "@/lib/inbox";
 import type { Settings } from "@/lib/server/config";
+import { Cover } from "@/components/cover";
 import { DEFAULT_TAG_SETS, rivals, toggleIn, vocabulary, withTag } from "@/lib/rekordbox";
 import type { CrateState, InboxTrack, LibraryPage, Question, RekordboxStatus, TagSuggestion } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -309,7 +310,8 @@ export function InboxView() {
   const { jobs, start, finished } = useJobs();
   const { data, reload } = useJson<CrateState>("/api/state", 3000, [finished]);
   const rb = useJson<LibraryPage>("/api/library?limit=0", 0, [finished]).data?.rekordbox;
-  const libraryDir = useJson<Settings>("/api/settings").data?.library;
+  const settings = useJson<Settings>("/api/settings").data;
+  const libraryDir = settings?.library;
   const [confirmApply, setConfirmApply] = useState(false);
   const [importing, setImporting] = useState(false);
   const [filter, setFilterState] = useState<Filter>("review");
@@ -343,6 +345,7 @@ export function InboxView() {
   }, [tracks, filter, q]);
   const current = tracks.find((t) => t.id === selected) ?? null;
   const approved = tracks.filter(isApproved).length;
+  const deleteBytes = settings?.deleteOriginals === false ? undefined : tracks.filter(isApproved).reduce((n, t) => n + (t.size ?? 0), 0);
   const toLookUp = tracks.filter(needsLookup).length;
   const unmatched = tracks.filter(isUnmatched).length;
   const suspects = tracks.filter((t) => t.verdict === "suspect" && needsReview(t));
@@ -550,8 +553,13 @@ export function InboxView() {
                       />
                     </TableCell>
                     <TableCell className="py-3">
-                      <div className="truncate font-medium">{trackName(t)}</div>
-                      <div className="truncate text-xs text-muted-foreground">{sub || t.file}</div>
+                      <div className="flex min-w-0 items-center gap-3">
+                        <Cover scope="inbox" id={t.id} size={32} />
+                        <div className="min-w-0">
+                          <div className="truncate font-medium">{trackName(t)}</div>
+                          <div className="truncate text-xs text-muted-foreground">{sub || t.file}</div>
+                        </div>
+                      </div>
                       <div className="mt-1 flex items-center gap-3 sm:hidden">
                         <Quality t={t} />
                         <StatusCell t={t} />
@@ -590,7 +598,7 @@ export function InboxView() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Apply your decisions?</AlertDialogTitle>
-            <AlertDialogDescription>{applyPrompt(approved, toQuarantine, libraryDir ?? "the DJ folder", pairs)}</AlertDialogDescription>
+            <AlertDialogDescription>{applyPrompt(approved, toQuarantine, libraryDir ?? "the DJ folder", pairs, deleteBytes)}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>

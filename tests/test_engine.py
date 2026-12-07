@@ -10,7 +10,7 @@ import pytest
 from conftest import ff
 from mutagen.aiff import AIFF
 
-from crate import settings, state
+from crate import settings, sort, state
 from crate.cli import main
 
 
@@ -172,12 +172,14 @@ def test_apply_approved_flat_dest_quarantine_state_and_index(capsys, monkeypatch
         "d": {"id": "d", "path": str(bad), "status": "applied", "answer": "approve"},
     }}))  # fmt: skip
 
+    size = good.stat().st_size
     rc, out, _ = run(capsys, monkeypatch, cfg, "apply-approved")
 
     dest = cfg["library"].resolve() / "A - T.aiff"
     res = {r["id"]: r for r in out["results"]}
     assert rc == 0 and set(res) == {"g", "b", "o"}
-    assert res["g"] == {"id": "g", "action": "library", "status": "ok", "dest": str(dest)}
+    assert res["g"] == {"id": "g", "action": "library", "status": "ok", "dest": str(dest), "freed": size}
+    assert (out["deleted"], out["freedBytes"]) == (1, size)
     assert res["b"]["action"] == "quarantine" and res["b"]["status"] == "ok"
     assert res["o"]["status"] == "error" and res["o"]["error"] and outside.exists()
     assert dest.exists() and not good.exists()
@@ -488,3 +490,65 @@ def test_merge_resets_done_track_back_in_inbox(tmp_path):
     t = json.loads(path.read_text())["tracks"]["t1"]
     assert t["status"] == "proposed"
     assert not {"answer", "edit", "error"} & t.keys()
+
+
+def test_apply_keeps_source_when_the_aiff_duration_does_not_match(monkeypatch, cfg, noise_wav):
+    src = cfg["src1"] / "x.flac"
+    ff("-i", noise_wav, "-t", "2", src)
+    real = sort.probe
+    monkeypatch.setattr("crate.sort.probe", lambda p: {**real(p), "duration": 9.0} if p.suffix == ".aiff" else real(p))
+    [r] = sort.apply(
+        [{"action": "library", "path": str(src), "artist": "A", "title": "T"}],
+        [cfg["src1"]],
+        cfg["library"],
+        cfg["quarantine"],
+    )
+    assert r["status"] == "error" and "duration" in r["error"]
+    assert src.exists() and not list(cfg["library"].iterdir())
+
+
+def test_apply_keeps_source_with_delete_originals_off(cfg, noise_wav):
+    src = cfg["src1"] / "x.flac"
+    ff("-i", noise_wav, "-t", "1", src)
+    [r] = sort.apply(
+        [{"action": "library", "path": str(src), "artist": "A", "title": "T"}],
+        [cfg["src1"]],
+        cfg["library"],
+        cfg["quarantine"],
+        delete=False,
+    )
+    assert r["status"] == "ok" and "freed" not in r and src.exists()
+
+
+def test_apply_never_deletes_a_source_inside_the_library(tmp_path, noise_wav):
+    lib = tmp_path / "src" / "lib"
+    lib.mkdir(parents=True)
+    src = lib / "x.flac"
+    ff("-i", noise_wav, "-t", "1", src)
+    [r] = sort.apply(
+        [{"action": "library", "path": str(src), "artist": "A", "title": "T"}], [tmp_path / "src"], lib, tmp_path / "q"
+    )
+    assert r["status"] == "ok" and "freed" not in r and src.exists()
+
+
+def test_apply_removes_emptied_folders_but_not_the_source_root(cfg, noise_wav):
+    album = cfg["src1"] / "Artist" / "Album"
+    album.mkdir(parents=True)
+    ff("-i", noise_wav, "-t", "1", album / "x.flac")
+    (cfg["src1"] / "Other").mkdir()
+    (cfg["src1"] / "Other" / "y.mp3").write_bytes(b"y")
+    plan = [{"action": "library", "path": str(album / "x.flac"), "artist": "A", "title": "T"},
+            {"action": "quarantine", "path": str(cfg["src1"] / "Other" / "y.mp3")}]  # fmt: skip
+    assert [r["status"] for r in sort.apply(plan, [cfg["src1"]], cfg["library"], cfg["quarantine"])] == ["ok", "ok"]
+    assert cfg["src1"].is_dir() and not list(cfg["src1"].iterdir())
+
+
+def test_delete_originals_setting_defaults_to_true_and_is_passed_to_apply(capsys, monkeypatch, cfg, noise_wav):
+    assert settings.load(cfg["file"])["deleteOriginals"] is True
+    s = json.loads(cfg["file"].read_text())
+    cfg["file"].write_text(json.dumps({**s, "deleteOriginals": False}))
+    src = cfg["src1"] / "x.flac"
+    ff("-i", noise_wav, "-t", "1", src)
+    write_state(cfg["state"], {"t": {"id": "t", "path": str(src), "artist": "A", "title": "T", "answer": "approve"}})
+    _, out, _ = run(capsys, monkeypatch, cfg, "apply-approved")
+    assert out["results"][0]["status"] == "ok" and (out["deleted"], out["freedBytes"]) == (0, 0) and src.exists()

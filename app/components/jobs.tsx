@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { plural, send } from "@/lib/client";
+import { deletedLine } from "@/lib/inbox";
 import type { Job, JobType } from "@/lib/types";
 
 export const JOB_LABEL: Record<JobType, string> = {
@@ -25,7 +26,7 @@ export const JOB_LABEL: Record<JobType, string> = {
   gigparse: "Reading the gig description",
 };
 
-type ApplyResult = { results?: { id: string; action: string; status: string; error?: string }[] };
+type ApplyResult = { results?: { id: string; action: string; status: string; error?: string }[]; deleted?: number; freedBytes?: number };
 
 function announce(job: Job) {
   if (job.status === "error") return toast.error(`${JOB_LABEL[job.type]} failed`, { description: job.error });
@@ -80,10 +81,10 @@ function announce(job: Job) {
   }
   if (job.type === "research") toast.success("Research finished", { description: "Proposals and questions are updated." });
   if (job.type === "apply") {
-    const res = (job.result as ApplyResult)?.results ?? [];
+    const { results: res = [], deleted = 0, freedBytes = 0 } = (job.result as ApplyResult) ?? {};
     const ok = (a: string) => res.filter((x) => x.status === "ok" && x.action === a).length;
     const errs = res.filter((x) => x.status === "error");
-    const description = `Moved ${ok("library")} to the DJ folder · quarantined ${ok("quarantine")} · ${plural(errs.length, "error")}`;
+    const description = [`Moved ${ok("library")} to the DJ folder · quarantined ${ok("quarantine")} · ${plural(errs.length, "error")}`, deletedLine(deleted, freedBytes)].filter(Boolean).join("\n");
     if (errs.length) toast.warning("Applied with errors", { description: [description, ...errs.slice(0, 3).map((e) => e.error ?? e.id)].join("\n"), duration: 12000 });
     else toast.success("Applied", { description });
   }

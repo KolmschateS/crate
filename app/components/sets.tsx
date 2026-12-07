@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { today } from "@/components/add-to-set";
+import { Cover } from "@/components/cover";
 import { Constraints, DescribeGig, buildGig } from "@/components/gig";
 import { useJobs } from "@/components/jobs";
 import { usePlayer } from "@/components/player";
@@ -337,6 +338,7 @@ function SectionBlock({
                 </button>
                 <Button variant="ghost" size="icon-xs" aria-label={`Play ${name}`} onClick={() => onPlay(t)}><Play /></Button>
                 <Glyph family={a?.family ?? null} families={families} />
+                <Cover scope="library" id={t.id} size={24} />
                 <button type="button" className={cn("min-w-0 flex-1 basis-40 truncate text-left", after === i && "font-medium text-primary")} aria-pressed={after === i}
                   title="Suggest the next track after this one" onClick={() => onAfter(after === i ? null : i)}>
                   {name}

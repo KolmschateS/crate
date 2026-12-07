@@ -8,7 +8,7 @@ export type Proposal = { genre?: string; label?: string; year?: number | string;
 
 /** "possible": release found, track not confirmed in its tracklist; not used for tags. */
 export type Discogs =
-  | { match: true | "possible"; releaseId?: number; url?: string; title?: string; label?: string; catno?: string; year?: number | string; styles?: string[]; genres?: string[]; matchedTrack?: string }
+  | { match: true | "possible"; releaseId?: number; url?: string; title?: string; label?: string; catno?: string; year?: number | string; styles?: string[]; genres?: string[]; matchedTrack?: string; thumb?: string | null }
   | { match: false };
 
 export type InboxTrack = {
@@ -139,7 +139,7 @@ export type Views = { views: Record<string, SavedView> };
 
 export type Have = "library" | "inbox" | null;
 export type ReleaseTrack = { position: string; title: string | null; artist: string; remix: string | null };
-export type Release = { id: number; title: string | null; artist: string; styles: string[]; tracks: ReleaseTrack[] };
+export type Release = { id: number; title: string | null; artist: string; styles: string[]; thumb?: string | null; tracks: ReleaseTrack[] };
 export type RecordItem = {
   artist: string; title: string | null; label: string | null; catno: string | null; year: number | null; formats: string[]; styles: string[]; thumb: string | null; uri: string; folder?: string | null;
 };

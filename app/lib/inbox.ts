@@ -59,9 +59,18 @@ export function nextId(list: { id: string }[], id: string) {
 }
 
 /** The question before Apply moves files; `pairs` duplicates approved together with their twin are flagged. */
-export const applyPrompt = (approved: number, quarantine: number, library: string, pairs = 0) =>
-  `Move ${plural(approved, "approved track")} into ${library} as AIFF${quarantine ? ` and ${quarantine} to quarantine` : ""}?` +
+const gb = (bytes: number) => `${+(bytes / 1e9).toPrecision(2)} GB`;
+
+/** `deleteBytes`: the approved originals' size when Apply deletes them (setting deleteOriginals). */
+export const applyPrompt = (approved: number, quarantine: number, library: string, pairs = 0, deleteBytes?: number) =>
+  `Move ${plural(approved, "approved track")} into ${library} as AIFF${quarantine ? ` and ${quarantine} to quarantine` : ""}` +
+  (deleteBytes !== undefined ? `${quarantine ? "," : ""} and permanently delete ${plural(approved, "original")} (${gb(deleteBytes)})` : "") +
+  "?" +
   (pairs ? ` ${plural(pairs, "duplicate pair")} both approved — keep one?` : "");
+
+/** The Apply toast's line about deleted originals; empty when none were deleted. */
+export const deletedLine = (deleted: number, freedBytes: number) =>
+  deleted ? `Deleted ${plural(deleted, "original")} · ${gb(freedBytes)} freed` : "";
 
 export const byOrder = <V extends { order?: number }>(o: Record<string, V> | undefined) =>
   Object.entries(o ?? {})

@@ -256,9 +256,9 @@ def intake(track, body):
     return None
 
 
-def apply_approved(path, sources, library, quarantine, families=()):
+def apply_approved(path, sources, library, quarantine, families=(), delete=True):
     """Apply approved/edited tracks to the library and quarantined ones to quarantine; write the outcome back.
-    Returns [{id, action, status, dest?, error?}]."""
+    Returns [{id, action, status, dest?, freed?, error?}]; freed is the bytes of a deleted original."""
     tracks = load(path)["tracks"]
     ids, plan = [], []
     for tid, t in tracks.items():
@@ -277,7 +277,7 @@ def apply_approved(path, sources, library, quarantine, families=()):
             continue
         ids.append(tid)
     # shortcut: no apply lock; a second concurrent apply fails per track ("source is not a file").
-    done = apply(plan, sources, library, quarantine)
+    done = apply(plan, sources, library, quarantine, delete)
     results = [{"id": tid, "action": item["action"], **r} for tid, item, r in zip(ids, plan, done)]
 
     def fn(data):

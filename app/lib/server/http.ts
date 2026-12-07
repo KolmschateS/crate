@@ -45,7 +45,7 @@ export async function inside(file: unknown, roots: string[]): Promise<string | n
 
 const MIME: Record<string, string> = {
   ".mp3": "audio/mpeg", ".flac": "audio/flac", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff",
-  ".m4a": "audio/mp4", ".mp4": "audio/mp4", ".ogg": "audio/ogg", ".opus": "audio/ogg", ".png": "image/png",
+  ".m4a": "audio/mp4", ".mp4": "audio/mp4", ".ogg": "audio/ogg", ".opus": "audio/ogg", ".png": "image/png", ".jpg": "image/jpeg",
 };
 
 /** Streams a file, honouring a single `bytes=` Range (206 / 416). */

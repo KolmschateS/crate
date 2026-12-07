@@ -40,6 +40,8 @@ DEFAULTS = {
         "mood": {"category": "sound", "tags": ["dark", "neutral", "bright"], "oneOf": True},
         "mix": {"category": "use", "tags": ["tool", "track", "long intro", "long outro"], "oneOf": False},
     },
+    # Apply permanently deletes each original once its AIFF in the library is verified.
+    "deleteOriginals": True,
     # rekordbox-write sets each family-tagged track's Genre to its families, e.g. "House / Techno".
     "writeGenre": True,
     # The audio model behind "sounds like", mix and tag suggestions (crate analyze).
@@ -79,7 +81,17 @@ DEFAULTS = {
         "Experimental": ["experimental"],
     },
 }
-NOT_PATHS = ("sources", "importFrom", "bandcampFan", "families", "tagSets", "audioModel", "styleMap", "writeGenre")
+NOT_PATHS = (
+    "sources",
+    "importFrom",
+    "bandcampFan",
+    "families",
+    "tagSets",
+    "audioModel",
+    "styleMap",
+    "writeGenre",
+    "deleteOriginals",
+)
 
 
 def expand(p):
@@ -107,6 +119,7 @@ def load(path=DEFAULT_PATH):
     s["audioModel"] = data["audioModel"]
     s["styleMap"] = data["styleMap"]
     s["writeGenre"] = data["writeGenre"]
+    s["deleteOriginals"] = data["deleteOriginals"] is not False
     s["tagSets"] = data["tagSets"]
     s["families"] = fams = data["families"]
     if not isinstance(fams, dict) or any(

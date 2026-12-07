@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import Link from "next/link";
 import { ArrowLeft, Printer } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -10,7 +10,7 @@ import { VinylLabel } from "@/components/vinyl-label";
 import { plural, useJson } from "@/lib/client";
 import { trackGlyph, type Compass } from "@/lib/fingerprint";
 import { labelSlots } from "@/lib/labels";
-import { usePrintQueue } from "@/lib/print-queue";
+import { usePrintQueue, useStored } from "@/lib/print-queue";
 import type { Family, Vinyl } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -52,8 +52,9 @@ function TestSheet({ compass, families, colour }: { compass: Compass; families: 
 export function VinylPrint({ test = false }: { test?: boolean }) {
   const { data, reload } = useJson<Vinyl>("/api/vinyl");
   const [queue, setQueue] = usePrintQueue();
-  const [start, setStart] = useState(1);
-  const [colour, setColour] = useState(false);
+  const [startRaw, setStart] = useStored("crate.printStart", "1");
+  const [colourRaw, setColour] = useStored("crate.printColour", "");
+  const start = Number(startRaw) || 1, colour = colourRaw === "1";
   const items = (data?.items ?? []).filter((i) => queue.includes(i.id));
   const slots = labelSlots(items.length, start);
   const pages = slots.length ? slots[slots.length - 1].page + 1 : 0;
@@ -73,16 +74,20 @@ export function VinylPrint({ test = false }: { test?: boolean }) {
       <style>{"@page { size: A4; margin: 0 }"}</style>
       <div className="flex flex-wrap items-center gap-3 print:hidden">
         <Link href="/vinyl" className={buttonVariants({ variant: "ghost", size: "sm" })}><ArrowLeft /> Vinyl</Link>
-        <span className="text-sm text-muted-foreground tabular-nums">{plural(items.length, "label")} · {plural(pages, "sheet")}</span>
+        {!test && (
+          <>
+            <span className="text-sm text-muted-foreground tabular-nums">{plural(items.length, "label")} · {plural(pages, "sheet")}</span>
+            <label className="flex items-center gap-2 text-sm">
+              Start at label
+              <Input type="number" min={1} max={21} className="h-8 w-16" value={start} onChange={(e) => setStart(String(Math.min(21, Math.max(1, Number(e.target.value) || 1))))} />
+            </label>
+          </>
+        )}
         <label className="flex items-center gap-2 text-sm">
-          Start at label
-          <Input type="number" min={1} max={21} className="h-8 w-16" value={start} onChange={(e) => setStart(Math.min(21, Math.max(1, Number(e.target.value) || 1)))} />
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" className="size-4 accent-foreground" checked={colour} onChange={(e) => setColour(e.target.checked)} /> Colour
+          <input type="checkbox" className="size-4 accent-foreground" checked={colour} onChange={(e) => setColour(e.target.checked ? "1" : "")} /> Colour
         </label>
         <div className="ml-auto flex gap-2">
-          <Button variant="ghost" size="sm" disabled={!queue.length} onClick={() => setQueue([])}>Clear queue</Button>
+          {!test && <Button variant="ghost" size="sm" disabled={!queue.length} onClick={() => setQueue([])}>Clear queue</Button>}
           <Button size="sm" disabled={!test && !items.length} onClick={() => window.print()}><Printer /> Print</Button>
         </div>
       </div>

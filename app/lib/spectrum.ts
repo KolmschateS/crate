@@ -1,4 +1,6 @@
 import { COLOR_HEX } from "@/lib/rekordbox";
+import { trackGlyph } from "@/lib/fingerprint";
+import { camelot } from "@/lib/labels";
 import type { Families } from "@/lib/types";
 
 /** Zoom `k` and pan (`x`, `y`, CSS pixels): screen = canvas position × k + pan. */
@@ -47,4 +49,29 @@ export function colourOf(p: { families: string[]; tags: string[] }, families: Fa
   if (highlight && !p.tags.includes(highlight)) return [GREY, 0.15];
   const c = COLOR_HEX[families[p.families[0]]?.color];
   return c ? [c, 0.9] : [GREY, highlight ? 0.9 : 0.5];
+}
+
+const energyOf = (tags: string[]) => trackGlyph(tags).energy;
+const bpmOf = (bpm: number | string | null | undefined) => Number(bpm) || null;
+/** Blue (0) to red (1). */
+const ramp = (t: number) => `hsl(${Math.round(220 - 220 * Math.min(1, Math.max(0, t)))} 80% 55%)`;
+
+/** [colour, alpha] on a gradient: BPM 100–150 (clamped) or energy e1–e5; faint grey when unknown. */
+export function colourBy(p: { tags: string[]; bpm?: number | string | null }, by: "bpm" | "energy"): [string, number] {
+  const v = by === "bpm" ? bpmOf(p.bpm) : energyOf(p.tags);
+  if (v == null) return [GREY, 0.15];
+  return [ramp(by === "bpm" ? (v - 100) / 50 : (v - 1) / 4), 0.9];
+}
+
+/** "124 BPM · 8A · e4" for the hover. */
+export const pointInfo = (p: { tags: string[]; bpm?: number | string | null; key?: string | null }) => {
+  const e = energyOf(p.tags), bpm = bpmOf(p.bpm);
+  return [bpm && `${+bpm.toFixed(1)} BPM`, camelot(p.key ?? "") || p.key, e && `e${e}`].filter(Boolean).join(" · ");
+};
+
+/** Whether the point's BPM lies within min–max (inputs as typed; an empty end is open). */
+export function inBpm(p: { bpm?: number | string | null }, min: string, max: string) {
+  if (!min && !max) return true;
+  const b = bpmOf(p.bpm);
+  return b != null && (!min || b >= Number(min)) && (!max || b <= Number(max));
 }

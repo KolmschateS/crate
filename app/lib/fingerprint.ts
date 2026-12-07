@@ -104,6 +104,31 @@ export const bpmAngle = (bpm: number) => Math.min(135, Math.max(-135, ((bpm - 12
 /** Energy as grain density; three levels so it survives print. */
 export const grainLevel = (energy: number | null) => (energy == null ? null : energy <= 2 ? "light" : energy === 3 ? "half" : "dense");
 
+// Grain per level: grid spacing and dot size (× the base dot), far enough apart to read at 10 mm.
+const GRAIN = { light: { gap: 0.46, k: 1 }, half: { gap: 0.3, k: 1.15 }, dense: { gap: 0.22, k: 1.4 } };
+
+/** Grain as whole dots on a grid, only where they fit inside the shape (radii), so print keeps them as vector dots. */
+export function grainDots(r: number[], level: "light" | "half" | "dense", base: number) {
+  const dot = base * GRAIN[level].k, gap = Math.max(GRAIN[level].gap, dot * 2.5);
+  const n = Math.floor(1 / gap), at: [number, number][] = [];
+  for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
+    const x = i * gap, y = j * gap;
+    const deg = ((Math.atan2(x, -y) * 180) / Math.PI + 360) % 360;
+    if (Math.hypot(x, y) + dot <= r[Math.round((deg / 360) * r.length) % r.length]) at.push([x, y]);
+  }
+  return { dot, at };
+}
+
+/** Outline width (view-box units) over the minimum line: neutral thin, bright and dark at least twice as thick. */
+export const outlineWidth = (thin: boolean, min: number) => (thin ? Math.max(0.05, min) : Math.max(0.08, 2 * min));
+
+/** Opener (bottom left, pointing in) or closer (bottom right, pointing out) arrow: tail, tip and the two head ends.
+ * On screen it sits inside the round disc; in print, where there is no disc, further out. */
+export function arrowPoints(kind: "opener" | "closer", print: boolean): [number, number][] {
+  const y = print ? 1.36 : 1.22, x = print ? (kind === "opener" ? -0.98 : 1.46) : kind === "opener" ? -0.1 : 0.6;
+  return [[x - 0.5, y], [x, y], [x - 0.16, y - 0.13], [x - 0.16, y + 0.13]];
+}
+
 /** Mood as inversion: dark is a black shape with white grain, neutral a thinner variant of bright. */
 export const moodLayer = (mood: Mood | null) =>
   mood === "dark" ? { fill: "#000", grain: "#fff", thin: false } : { fill: "#fff", grain: "#000", thin: mood === "neutral" };

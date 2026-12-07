@@ -1,5 +1,5 @@
 import { recordGlyph, trackGlyph } from "@/lib/fingerprint";
-import type { Condition, Family, VinylNote } from "@/lib/types";
+import type { Condition, Family, TrackNote, VinylNote } from "@/lib/types";
 
 /** Avery L7160 on A4, in mm: 21 labels of 63.5 × 38.1, 3 columns × 7 rows. */
 export const L7160 = { cols: 3, rows: 7, width: 63.5, height: 38.1, top: 15.15, left: 7.2, pitchX: 66.04, pitchY: 38.1 };
@@ -82,6 +82,38 @@ export function familyBar(counts: Record<string, number>, families: Family[]) {
 
 /** "VG+/VG · note". */
 export const footerText = (c: Condition | undefined, note: VinylNote) => [conditionText(c), note.note?.trim()].filter(Boolean).join(" · ");
+
+/** A vinyl BPM as a clean string ("124.5", "124" for "124.0"), "" when empty, null unless 60–200 with ≤1 decimal. */
+export function parseBpm(s: string | undefined) {
+  const v = (s ?? "").trim();
+  if (!v) return "";
+  if (!/^\d{2,3}(\.\d)?$/.test(v)) return null;
+  const n = Number(v);
+  return n >= 60 && n <= 200 ? String(n) : null;
+}
+
+const PITCH: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+
+/** Camelot code ("8A") for a Camelot or standard key ("8a", "Am", "F#m", "Db"), "" when empty, else null. Mirrors
+ * crate/audio.py camelot(). */
+export function camelot(s: string | undefined) {
+  const v = (s ?? "").trim();
+  if (!v) return "";
+  const c = /^(1[0-2]|[1-9])([AB])$/i.exec(v);
+  if (c) return `${Number(c[1])}${c[2].toUpperCase()}`;
+  const m = /^([A-G])([#♯b♭]?)(m|min)?$/.exec(v);
+  if (!m) return null;
+  const pc = PITCH[m[1]] + (m[2] === "#" || m[2] === "♯" ? 1 : m[2] ? -1 : 0);
+  const minor = !!m[3];
+  // each step on the wheel is a fifth (7 semitones); A minor and C major are 8
+  return `${((((pc - (minor ? 9 : 0)) * 7 + 7) % 12) + 12) % 12 + 1}${minor ? "A" : "B"}`;
+}
+
+/** Every position gets the tags of track `from`; their BPM, key and star stay. */
+export const copyTags = (tracks: Record<string, TrackNote> | undefined, from: string, positions: string[]) => {
+  const tags = tracks?.[from]?.tags ?? [];
+  return { ...tracks, ...Object.fromEntries(positions.map((p) => [p, { ...tracks?.[p], tags: [...tags] }])) };
+};
 
 /** The record's fingerprint: its noted tracks' tags, BPMs and layers together. */
 export const vinylGlyph = (note: VinylNote) => recordGlyph(Object.values(note.tracks ?? {}).map((t) => trackGlyph(t.tags ?? [], t.bpm)));

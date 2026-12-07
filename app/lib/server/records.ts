@@ -23,8 +23,9 @@ export async function readWantlist(): Promise<Wantlist> {
   const have = haveIn(await readIndex(), await readState());
   const items = Object.entries(w?.items ?? {}).map(([id, it]) => {
     const tracks = releases[id]?.tracks.map((t) => ({ ...t, have: have(t.artist, t.title) })) ?? null;
-    const marks = [have(it.artist, it.title), ...(tracks ?? []).map((t) => t.have)];
-    return { ...it, id, liked: !!w?.likes?.[id], have: marks.includes("library") ? "library" : marks.includes("inbox") ? "inbox" : null, tracks } as const;
+    // With a cached tracklist, "library" means every track is there; without one, the release title decides.
+    const marks = tracks?.length ? tracks.map((t) => t.have) : [have(it.artist, it.title)];
+    return { ...it, id, liked: !!w?.likes?.[id], have: marks.every((m) => m === "library") ? "library" : marks.includes("inbox") ? "inbox" : null, tracks } as const;
   });
   return { updatedAt: w?.updatedAt ?? null, username: w?.username ?? null, items: items.sort(byArtist) };
 }

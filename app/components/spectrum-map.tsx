@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AudioWaveform, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { ALL, FilterSelect, LibraryTrackSheet } from "@/components/library";
 import { useJobs } from "@/components/jobs";
@@ -11,13 +12,15 @@ import { FamilyDot, TagChips } from "@/components/tag-editor";
 import { Detail as VinylDetail } from "@/components/vinyl";
 import { plural, send, useJson } from "@/lib/client";
 import { DEFAULT_TAG_SETS, toggleTag, withTag } from "@/lib/rekordbox";
-import { GREY, colourOf, inBox, nearest, toScreen, zoomAt, type View } from "@/lib/spectrum";
+import { GREY, colourBy, colourOf, inBox, inBpm, pointInfo, nearest, toScreen, zoomAt, type View } from "@/lib/spectrum";
 import type { LibraryPage, LibraryTrack, QueueEntry, SpectrumMap, SpectrumPoint, Vinyl } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const HOME: View = { k: 1, x: 0, y: 0 };
-const MODES = [["sound", "Op geluid"], ["tags", "Op tags"]] as const;
-const KINDS = [["digital", "Digitaal"], ["vinyl", "Vinyl"], ["", "Beide"]] as const;
+const MODES = [["sound", "By sound"], ["tags", "By tags"]] as const;
+const KINDS = [["digital", "Digital"], ["vinyl", "Vinyl"], ["", "Both"]] as const;
+// Colour-by values that are not tags.
+const BY_BPM = "__bpm", BY_ENERGY = "__energy";
 type Corner = [number, number];
 
 /** The map itself: dots on a retina canvas; wheel zooms, drag pans, shift+drag box-selects, click opens, hover names. */
@@ -140,7 +143,8 @@ function MapCanvas({
           style={{ left: Math.min(hover.x + 12, size.w - 200), top: hover.y + 12 }}
         >
           <span className="font-medium">{[hover.p.artist, hover.p.title].filter(Boolean).join(" – ") || hover.p.id}</span>
-          {hover.p.tags.length > 0 && <span className="text-muted-foreground"> · {hover.p.tags.join(", ")}</span>}
+          {pointInfo(hover.p) && <span className="block tabular-nums">{pointInfo(hover.p)}</span>}
+          {hover.p.tags.length > 0 && <span className="block text-muted-foreground">{hover.p.tags.join(", ")}</span>}
         </div>
       )}
     </div>
@@ -152,6 +156,8 @@ export function SpectrumView() {
   const [mode, setMode] = useState<SpectrumMap["mode"]>("sound");
   const [kind, setKind] = useState<"" | "digital" | "vinyl">("");
   const [highlight, setHighlight] = useState("");
+  const [bpmMin, setBpmMin] = useState("");
+  const [bpmMax, setBpmMax] = useState("");
   const [view, setView] = useState<View>(HOME);
   const [ids, setIds] = useState<string[]>([]);
   const [adding, setAdding] = useState(false);
@@ -171,9 +177,12 @@ export function SpectrumView() {
     start("map", mode);
   }, [mode, mapping, start]);
 
-  const points = useMemo(() => (data?.points ?? []).filter((p) => !kind || p.kind === kind), [data, kind]);
+  const points = useMemo(() => (data?.points ?? []).filter((p) => (!kind || p.kind === kind) && inBpm(p, bpmMin, bpmMax)), [data, kind, bpmMin, bpmMax]);
   const families = useMemo(() => data?.families ?? {}, [data]);
-  const colour = useMemo(() => (p: SpectrumPoint) => colourOf(p, families, highlight || null), [families, highlight]);
+  const colour = useMemo(
+    () => (p: SpectrumPoint) => (highlight === BY_BPM ? colourBy(p, "bpm") : highlight === BY_ENERGY ? colourBy(p, "energy") : colourOf(p, families, highlight || null)),
+    [families, highlight],
+  );
   const selectedIds = useMemo(() => new Set(ids), [ids]);
   const selected = useMemo(() => points.filter((p) => selectedIds.has(p.id)), [points, selectedIds]);
   const allTags = Object.values(data?.tags ?? {}).flat();
@@ -244,7 +253,12 @@ export function SpectrumView() {
             </Button>
           ))}
         </div>
-        <FilterSelect label="Colour" value={highlight} onChange={setHighlight} items={{ [ALL]: "Colour by family", ...Object.fromEntries(allTags.map((t) => [t, t])) }} />
+        <FilterSelect label="Colour" value={highlight} onChange={setHighlight} items={{ [ALL]: "Colour by family", [BY_BPM]: "Colour by BPM", [BY_ENERGY]: "Colour by energy", ...Object.fromEntries(allTags.map((t) => [t, t])) }} />
+        <div role="group" aria-label="BPM range" className="flex items-center gap-1 text-sm text-muted-foreground">
+          <Input type="number" inputMode="decimal" min={60} max={200} aria-label="Lowest BPM" placeholder="BPM" className="h-8 w-20" value={bpmMin} onChange={(e) => setBpmMin(e.target.value)} />
+          –
+          <Input type="number" inputMode="decimal" min={60} max={200} aria-label="Highest BPM" placeholder="BPM" className="h-8 w-20" value={bpmMax} onChange={(e) => setBpmMax(e.target.value)} />
+        </div>
         <Button variant="ghost" size="sm" className="ml-auto" disabled={view === HOME} onClick={() => setView(HOME)}>
           <RotateCcw /> Reset zoom
         </Button>
@@ -272,21 +286,31 @@ export function SpectrumView() {
       )}
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        {Object.entries(families).map(([f, { color }]) => (
-          <span key={f} className="inline-flex items-center gap-1.5"><FamilyDot color={color} label={f} />{f}</span>
-        ))}
-        <span className="inline-flex items-center gap-1.5">
-          <span className="inline-block size-1.5 rounded-full" style={{ backgroundColor: GREY }} />no family
-        </span>
+        {highlight === BY_BPM || highlight === BY_ENERGY ? (
+          <span className="inline-flex items-center gap-1.5">
+            {highlight === BY_BPM ? "100" : "e1"}
+            <span className="inline-block h-1.5 w-16 rounded-full" style={{ background: "linear-gradient(to right, hsl(220 80% 55%), hsl(110 80% 55%), hsl(0 80% 55%))" }} />
+            {highlight === BY_BPM ? "150 BPM" : "e5"}
+          </span>
+        ) : (
+          <>
+            {Object.entries(families).map(([f, { color }]) => (
+              <span key={f} className="inline-flex items-center gap-1.5"><FamilyDot color={color} label={f} />{f}</span>
+            ))}
+            <span className="inline-flex items-center gap-1.5">
+              <span className="inline-block size-1.5 rounded-full" style={{ backgroundColor: GREY }} />no family
+            </span>
+          </>
+        )}
         <span className="ml-auto max-sm:hidden">Scroll to zoom · drag to pan · shift-drag to select</span>
       </div>
 
       {selected.length > 0 && (
         <div className="fixed inset-x-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-30 mx-auto max-w-xl space-y-2 rounded-xl border bg-background/95 p-3 shadow-lg backdrop-blur md:bottom-6">
           <div className="flex items-center gap-2 text-sm">
-            <span className="tabular-nums">{selected.length} geselecteerd</span>
+            <span className="tabular-nums">{selected.length} selected</span>
             <span className="text-muted-foreground">·</span>
-            <Button size="sm" variant="ghost" aria-expanded={adding} onClick={() => setAdding(!adding)}>Tag toevoegen…</Button>
+            <Button size="sm" variant="ghost" aria-expanded={adding} onClick={() => setAdding(!adding)}>Add tag…</Button>
             <Button size="icon-sm" variant="ghost" className="ml-auto" aria-label="Clear selection" onClick={() => setIds([])}>
               <X />
             </Button>

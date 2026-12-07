@@ -1,6 +1,11 @@
+import fcntl
 import json
+import os
 import shutil
-from datetime import date, datetime
+import subprocess
+import threading
+import time
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -47,29 +52,52 @@ def cfg(tmp_path, monkeypatch):
     }
     path = tmp_path / "settings.json"
     path.write_text(json.dumps(data))
-    monkeypatch.setattr(rw, "running", lambda: False)
+    monkeypatch.setattr(rw, "running", lambda src: [])
     return path
 
 
 # --- running guard -------------------------------------------------------------------------------------------------
 
 
-def test_running_uses_pyrekordbox_process_check(monkeypatch):
+def test_running_names_rekordbox_from_the_process_check(monkeypatch, tmp_path):
     import pyrekordbox.utils
 
     monkeypatch.setattr(pyrekordbox.utils, "get_rekordbox_pid", lambda: 4242)
-    assert rw.running() is True
+    assert rw.running(tmp_path) == ["rekordbox"]
     monkeypatch.setattr(pyrekordbox.utils, "get_rekordbox_pid", lambda: 0)
-    assert rw.running() is False
+    assert rw.running(tmp_path) == []
+
+
+@pytest.mark.parametrize("name", ["master.db", "master.db-wal"])
+def test_running_names_any_process_holding_the_library_open(monkeypatch, tmp_path, name):
+    import pyrekordbox.utils
+
+    monkeypatch.setattr(pyrekordbox.utils, "get_rekordbox_pid", lambda: 0)
+    (tmp_path / "master.db").write_bytes(b"db")
+    (tmp_path / "master.db-wal").write_bytes(b"wal")
+    me = Path(
+        subprocess.run(
+            ["ps", "-o", "comm=", "-p", str(os.getpid())], capture_output=True, text=True, check=True
+        ).stdout.strip()
+    )
+    assert rw.running(tmp_path) == []  # lsof exit 1 = nobody
+    with open(tmp_path / name, "rb"):
+        assert rw.running(tmp_path) == [me.name]
 
 
 @pytest.mark.parametrize("argv", [["rekordbox-write"], ["rekordbox-restore", "--name", "master-20260101-000000"]])
-def test_write_and_restore_refuse_while_rekordbox_runs(cfg, capsys, monkeypatch, tmp_path, argv):
+def test_write_and_restore_refuse_while_the_library_is_open(cfg, capsys, monkeypatch, tmp_path, argv):
     (tmp_path / "pioneer" / "master.db").write_bytes(b"db")
-    monkeypatch.setattr(rw, "running", lambda: True)
+    monkeypatch.setattr(rw, "running", lambda src: ["rekordbox", "rekordboxAgent"])
     code, out = run(capsys, *argv, "--settings", cfg)
-    assert code == 1 and out == {"error": "Close Rekordbox first"}
+    assert code == 1
+    assert out == {"error": "Close Rekordbox first (rekordbox, rekordboxAgent still has the library open)"}
     assert not (tmp_path / "backups").exists()
+
+
+def test_status_running_uses_the_library_check(cfg, capsys, monkeypatch):
+    monkeypatch.setattr(rw, "running", lambda src: ["rekordboxAgent"])
+    assert run(capsys, "rekordbox-status", "--settings", cfg)[1]["running"] is True
 
 
 # --- backups -------------------------------------------------------------------------------------------------------
@@ -152,6 +180,71 @@ def test_restore_rejects_unknown_backup(cfg, capsys, tmp_path, name):
     assert (tmp_path / "pioneer" / "master.db").read_bytes() == b"db"
 
 
+def test_two_backups_in_one_second_get_a_numeric_suffix(tmp_path):
+    src, dest = tmp_path / "pioneer", tmp_path / "backups"
+    src.mkdir()
+    (src / "master.db").write_bytes(b"db")
+    now = datetime(2026, 12, 7, 2, 3, 4)
+    names = [rw.backup(src, dest, tmp_path / "owned.json", now=now) for _ in range(2)]
+    assert names == ["master-20261207-020304", "master-20261207-020304-2"]
+    assert [b["name"] for b in rw.backups(dest)] == ["master-20261207-020304-2", "master-20261207-020304"]
+    assert rw.backups(dest)[0]["createdAt"] == "2026-12-07T02:03:04"
+
+
+def test_a_failed_backup_leaves_no_listed_backup(tmp_path, monkeypatch):
+    src, dest = tmp_path / "pioneer", tmp_path / "backups"
+    src.mkdir()
+    (src / "master.db").write_bytes(b"db")
+    (src / "master.db-wal").write_bytes(b"wal")
+    real = shutil.copyfile
+
+    def copy(a, b):
+        if Path(a).name == "master.db-wal":
+            raise OSError("disk full")
+        return real(a, b)
+
+    monkeypatch.setattr(rw.shutil, "copyfile", copy)
+    with pytest.raises(OSError):
+        rw.backup(src, dest, tmp_path / "owned.json")
+    assert rw.backups(dest) == []
+    assert not [p for p in dest.iterdir() if rw.BACKUP_NAME.fullmatch(p.name)]
+
+
+def test_restore_copies_the_backups_wal_and_swaps_master_db_atomically(cfg, capsys, monkeypatch, tmp_path):
+    src = tmp_path / "pioneer"
+    (src / "master.db").write_bytes(b"new")
+    (src / "master.db-wal").write_bytes(b"newwal")
+    (src / "master.db-shm").write_bytes(b"newshm")
+    old = tmp_path / "backups" / "master-20261201-100000"
+    old.mkdir(parents=True)
+    (old / "master.db").write_bytes(b"old")
+    (old / "master.db-wal").write_bytes(b"oldwal")
+    monkeypatch.setattr(rekordbox, "sync", lambda c: {"ok": True})
+    real = shutil.copyfile
+
+    def partial(a, b):  # a copy straight onto the live master.db would leave it half-written
+        if Path(a).name == "master.db" and Path(a).parent == old:
+            Path(b).write_bytes(b"ol")
+            raise OSError("disk full")
+        return real(a, b)
+
+    monkeypatch.setattr(rw.shutil, "copyfile", partial)
+    with pytest.raises(OSError):
+        rw.restore(rw_cfg(cfg), old.name)
+    assert (src / "master.db").read_bytes() == b"new"
+
+    monkeypatch.setattr(rw.shutil, "copyfile", real)
+    code, out = run(capsys, "rekordbox-restore", "--name", old.name, "--settings", cfg)
+    assert code == 0, out
+    assert (src / "master.db").read_bytes() == b"old" and (src / "master.db-wal").read_bytes() == b"oldwal"
+    assert not (src / "master.db-shm").exists()
+    assert sorted(p.name for p in src.iterdir()) == ["master.db", "master.db-wal"]
+
+
+def rw_cfg(path):
+    return settings.load(path)
+
+
 # --- queue ---------------------------------------------------------------------------------------------------------
 
 
@@ -198,6 +291,21 @@ def test_queue_cli_merges_from_stdin(cfg, capsys, monkeypatch, tmp_path):
     assert code == 1 and "error" in out
 
 
+def test_queue_waits_for_the_queue_lock(cfg, tmp_path):
+    c = settings.load(cfg)
+    path, _ = rw.files(c)
+    done = []
+    with open(f"{path}.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        t = threading.Thread(target=lambda: done.append(rw.queue(c, {"1": {"rating": 3}})))
+        t.start()
+        time.sleep(0.3)
+        assert done == []
+    t.join(5)
+    assert done == [{"ok": True, "queued": 1}]
+    assert json.loads(path.read_text()) == {"1": {"rating": 3}}
+
+
 # --- colours -------------------------------------------------------------------------------------------------------
 
 
@@ -240,7 +348,7 @@ def test_plan_builds_family_style_and_star_lists_sorted_by_rating_then_bpm():
         "4": t(["techno", "deep"], 0),
         "5": t(["deep"], 5),
     }
-    got = lists(rw.plan(tracks, VOCAB, FAMILIES, "/lib", date(2026, 12, 7)))
+    got = lists(rw.plan(tracks, VOCAB, FAMILIES, "/lib"))
     assert got[("01 Genre", "House", "house - acid")] == ["3", "1", "2"]
     assert got[("01 Genre", "House", "house ★5")] == ["3", "1"]
     assert got[("01 Genre", "Techno", "techno - acid")] == ["2"]
@@ -251,7 +359,7 @@ def test_plan_builds_family_style_and_star_lists_sorted_by_rating_then_bpm():
 
 def test_plan_builds_use_lists():
     tracks = {"1": t(["opener"], 2), "2": t(["opener", "house"], 4)}
-    got = lists(rw.plan(tracks, VOCAB, FAMILIES, "/lib", date(2026, 12, 7)))
+    got = lists(rw.plan(tracks, VOCAB, FAMILIES, "/lib"))
     assert got[("01 Genre", "Use", "opener")] == ["2", "1"]
     assert ("01 Genre", "Use", "closer") not in got
 
@@ -264,25 +372,23 @@ def test_plan_inbox_holds_library_tracks_without_family_or_rating():
         "4": t([], 0, path="/elsewhere/x.aiff"),
         "5": t([], 0, path="/library-other/x.aiff"),
     }
-    got = lists(rw.plan(tracks, VOCAB, FAMILIES, "/lib", date(2026, 12, 7)))
+    got = lists(rw.plan(tracks, VOCAB, FAMILIES, "/lib"))
     assert sorted(got[("00 Inbox",)]) == ["1", "2"]
 
 
-def test_plan_dumps_per_day_for_60_days_then_per_month_newest_first():
+def test_plan_dumps_per_day_for_the_whole_history_newest_first():
     tracks = {
         "1": t([], added="2026-12-04"),
-        "2": t([], added="2026-10-09"),  # 59 days ago
-        "3": t([], added="2026-10-08"),  # 60 days ago: monthly
-        "4": t([], added="2026-10-01"),
-        "5": t([], added="2025-08-15"),
-        "6": t([], added=None),
+        "2": t([], added="2026-10-08"),
+        "3": t([], added="2026-10-08"),
+        "4": t([], added="2025-08-15"),
+        "5": t([], added=None),
     }
-    plan = [p for p in rw.plan(tracks, VOCAB, FAMILIES, "/lib", date(2026, 12, 7)) if p["path"] == ["98 Smarts"]]
+    plan = [p for p in rw.plan(tracks, VOCAB, FAMILIES, "/lib") if p["path"] == ["98 Smarts"]]
     assert [(p["name"], sorted(p["ids"])) for p in plan] == [
         ("4-12-2026 dump", ["1"]),
-        ("9-10-2026 dump", ["2"]),
-        ("2026-10 dump", ["3", "4"]),
-        ("2025-08 dump", ["5"]),
+        ("8-10-2026 dump", ["2", "3"]),
+        ("15-8-2025 dump", ["4"]),
     ]
 
 
@@ -302,6 +408,108 @@ def test_deletable_keeps_owned_folders_that_hold_user_playlists():
         {"ID": "P5", "ParentID": "root", "Attribute": 0},
     ]
     assert rw.deletable(pls, {"F1", "P1", "F2", "P3", "P4", "GONE"}) == ["F2", "P1", "P4"]
+
+
+# --- write, with a fake db ------------------------------------------------------------------------------------------
+
+
+class FakeTag:
+    def __init__(self, name, parent):
+        self.Name, self.ParentID = name, parent
+
+
+class FakeDb:
+    def __init__(self, tags=(), on_commit=None):
+        self.tags, self.on_commit, self.committed = list(tags), on_commit, False
+
+    def get_my_tag(self):
+        return type("Q", (), {"all": lambda _: self.tags})()
+
+    def commit(self):
+        if self.on_commit:
+            self.on_commit()
+        self.committed = True
+
+    def close(self):
+        pass
+
+
+@pytest.fixture
+def fake_write(cfg, tmp_path, monkeypatch):
+    (tmp_path / "pioneer" / "master.db").write_bytes(b"db")
+    owned = tmp_path / "crate" / "rekordbox-owned.json"
+    owned.write_text(json.dumps({"ids": ["OLD"], "migrated": False}))
+    monkeypatch.setattr(rw, "apply_queue", lambda db, q: (0, 0))
+    monkeypatch.setattr(rekordbox, "rows", lambda db: [])
+    monkeypatch.setattr(rw, "apply_colors", lambda db, c, f: 0)
+    monkeypatch.setattr(rekordbox, "vocabulary", lambda db: {})
+    monkeypatch.setattr(rw, "plan", lambda *a: [])
+    monkeypatch.setattr(rekordbox, "sync", lambda c: {"ok": True})
+
+    def rebuild(db, wanted, state):
+        state.update(ids=["NEW"], migrated=True)
+        return 1
+
+    monkeypatch.setattr(rw, "rebuild", rebuild)
+
+    def use(db):
+        monkeypatch.setattr(rekordbox, "open_db", lambda p: db)
+        return db
+
+    return owned, use
+
+
+def test_write_saves_ownership_before_commit(cfg, capsys, fake_write):
+    owned, use = fake_write
+    seen = []
+    use(FakeDb(on_commit=lambda: seen.append(json.loads(owned.read_text()))))
+    code, out = run(capsys, "rekordbox-write", "--settings", cfg)
+    assert code == 0, out
+    assert seen == [{"ids": ["NEW"], "migrated": True}]
+
+
+def test_write_restores_ownership_when_commit_fails(cfg, fake_write):
+    owned, use = fake_write
+
+    def boom():
+        raise RuntimeError("commit failed")
+
+    use(FakeDb(on_commit=boom))
+    with pytest.raises(RuntimeError):
+        rw.write(settings.load(cfg))
+    assert json.loads(owned.read_text()) == {"ids": ["OLD"], "migrated": False}
+
+
+def test_write_refuses_my_tag_names_used_in_two_groups(cfg, capsys, fake_write):
+    _, use = fake_write
+    tags = [FakeTag("family", "root"), FakeTag("style", "root"), FakeTag("acid", "f"), FakeTag("acid", "s")]
+    db = use(FakeDb(tags))
+    code, out = run(capsys, "rekordbox-write", "--settings", cfg)
+    assert code == 1 and out == {"error": "My Tag names must be unique across groups; duplicated: acid"}
+    assert not db.committed
+
+
+def test_write_drops_written_changes_from_the_queue_under_the_lock(cfg, tmp_path, fake_write):
+    _, use = fake_write
+    c = settings.load(cfg)
+    path, _ = rw.files(c)
+    path.write_text(json.dumps({"1": {"rating": 3}}))
+    holding = threading.Event()
+    with open(f"{path}.lock", "w") as lock:
+
+        def commit():  # someone else holds the queue lock and queues track 2 while the write runs
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            holding.set()
+
+        use(FakeDb(on_commit=commit))
+        t = threading.Thread(target=rw.write, args=(c,))
+        t.start()
+        holding.wait(5)
+        time.sleep(0.3)
+        path.write_text(json.dumps({"1": {"rating": 3}, "2": {"rating": 1}}))
+        fcntl.flock(lock, fcntl.LOCK_UN)
+    t.join(5)
+    assert json.loads(path.read_text()) == {"2": {"rating": 1}}
 
 
 # --- against a copy of the real library ----------------------------------------------------------------------------

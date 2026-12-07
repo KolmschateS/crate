@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from crate import settings
+from crate import bandcamp, settings
 from crate.cli import main
 
 COOKIE = "7%09s3cretSig%09%7B%22id%22%3A42%7D"
@@ -306,3 +306,44 @@ def test_settings_add_bandcamp_folder_and_source_once(tmp_path):
     assert s["bandcamp"] == settings.expand("~/Music/Crate/Bandcamp") and s["bandcamp"] in s["sources"]
     f.write_text(json.dumps({**saved, "sources": ["~/Mine"]}))  # the user removed it again: keep it removed
     assert settings.load(f)["sources"] == [settings.expand("~/Mine")]
+
+
+def test_download_keeps_zip_entries_with_the_same_name(capsys, monkeypatch, cfg, web):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("cd1/01 Intro.aiff", b"one")
+        z.writestr("cd2/01 Intro.aiff", b"two")
+    download_routes(web, buf.getvalue())
+    cfg["cookie"].write_text(COOKIE)
+
+    run(capsys, monkeypatch, cfg, "bandcamp-download", "--key", "a1")
+
+    folder = cfg["bc"] / "Some Artist - The EP"
+    assert sorted((p.name, p.read_bytes()) for p in folder.iterdir()) == [
+        ("01 Intro (2).aiff", b"two"),
+        ("01 Intro.aiff", b"one"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("to", "kept"),
+    [("https://p4.bcbits.com/x", False), ("https://evilbandcamp.com/x", False), ("https://x.bandcamp.com/y", True)],
+)
+def test_redirects_carry_the_cookie_only_to_bandcamp(to, kept):
+    from urllib.request import Request
+
+    req = Request("https://bandcamp.com/download", headers={"Cookie": "identity=x"})
+    new = bandcamp.BandcampRedirects().redirect_request(req, io.BytesIO(), 302, "Found", {}, to)
+    assert new.has_header("Cookie") is kept
+    assert any(isinstance(h, bandcamp.BandcampRedirects) for h in bandcamp.urlopen.__self__.handlers)
+
+
+@pytest.mark.parametrize("families", [{"house": {"color": "Mauve", "symbol": "▲"}}, [{"name": "house"}]])
+def test_settings_refuse_family_colours_rekordbox_does_not_have(tmp_path, capsys, families):
+    f = tmp_path / "settings.json"
+    f.write_text(json.dumps({"bandcamp": "~/bc", "families": families}))
+    with pytest.raises(SystemExit) as e:
+        settings.load(f)
+    assert e.value.code == 1
+    err = json.loads(capsys.readouterr().out)["error"]
+    assert "families" in err and "Pink, Red, Orange, Yellow, Green, Aqua, Blue, Purple" in err

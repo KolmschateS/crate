@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+from crate.rekordbox import COLORS
 from crate.state import save
 
 DEFAULT_PATH = "~/Music/Crate/.crate/settings.json"
@@ -53,7 +54,13 @@ def load(path=DEFAULT_PATH):
     s = {k: expand(data[k]) for k in DEFAULTS if k not in NOT_PATHS}
     s["sources"] = [expand(p) for p in data["sources"]]
     s["bandcampFan"] = data["bandcampFan"]
-    s["families"] = data["families"]
+    s["families"] = fams = data["families"]
+    if not isinstance(fams, dict) or any(
+        not isinstance(f, dict) or f.get("color") not in COLORS.values() for f in fams.values()
+    ):
+        error = f'settings.json "families" must map each family to a colour and symbol; colours: {", ".join(COLORS.values())}'
+        print(json.dumps({"error": error}, ensure_ascii=False))  # the engine's error format, not a traceback
+        raise SystemExit(1)
     for d in (s["cache"], s["state"].parent, s["libraryIndex"].parent):  # Crate's own folders, never the library
         d.mkdir(parents=True, exist_ok=True)
     return s

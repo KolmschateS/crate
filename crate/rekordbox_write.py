@@ -3,27 +3,47 @@ Only while Rekordbox is closed, and always after a backup. Never touches cues, b
 playlists Crate did not create (except the one-time move of the old `01 Genre` children into `99 Legacy`)."""
 
 import json
+import os
 import re
 import shutil
+import subprocess
+from collections import Counter
 from datetime import date, datetime
+from pathlib import Path
 from uuid import uuid4
 
 from crate import rekordbox
+from crate.records import update
 from crate.state import save
 
 BACKUP_FILES = (*rekordbox.DB_FILES, "masterPlaylists6.xml")
 KEEP = 20
 COLOR_IDS = {name: cid for cid, name in rekordbox.COLORS.items()}
-NOT_CLOSED = {"error": "Close Rekordbox first"}
-BACKUP_NAME = re.compile(r"master-(\d{8}-\d{6})")
+BACKUP_NAME = re.compile(r"master-(\d{8}-\d{6})(?:-\d+)?")
 DAY_DUMP = re.compile(r"(\d{1,2})-(\d{1,2})-(\d{4}) dump")
-DAILY_DAYS = 60
 
 
-def running():
+def running(src):
+    """Names of the processes holding master.db or its WAL open (rekordboxAgent does too), plus a running
+    `rekordbox`."""
     from pyrekordbox import utils
 
-    return bool(utils.get_rekordbox_pid())
+    names = {"rekordbox"} if utils.get_rekordbox_pid() else set()
+    held = [str(src / n) for n in ("master.db", "master.db-wal") if (src / n).exists()]
+    if held:
+        r = subprocess.run(["/usr/sbin/lsof", "-t", *held], capture_output=True, text=True, check=False)
+        if r.returncode > 1:  # 1 = no process has them open
+            raise subprocess.CalledProcessError(r.returncode, r.args, r.stdout, r.stderr)
+        if pids := sorted(set(r.stdout.split())):
+            ps = subprocess.run(
+                ["/bin/ps", "-o", "comm=", "-p", ",".join(pids)], capture_output=True, text=True, check=True
+            )
+            names |= {Path(n.strip()).name for n in ps.stdout.splitlines() if n.strip()}
+    return sorted(names)
+
+
+def not_closed(names):
+    return {"error": f"Close Rekordbox first ({', '.join(names)} still has the library open)"}
 
 
 def files(cfg):
@@ -40,13 +60,18 @@ def load(path):
 
 def backup(src, dest, owned, now=None, protect=None):
     """Copy master.db (+ WAL/SHM, masterPlaylists6.xml, Crate's ownership file) into dest/master-<ts>/; keep the
-    newest KEEP backups (never `protect`). Returns the backup's name."""
-    name = f"master-{now or datetime.now():%Y%m%d-%H%M%S}"
-    folder = dest / name
-    folder.mkdir(parents=True)
+    newest KEEP backups (never `protect`). Copied into a dot folder first, so a half backup is never listed.
+    Returns the backup's name."""
+    stamp = name = f"master-{now or datetime.now():%Y%m%d-%H%M%S}"
+    n = 2
+    while (dest / name).exists():
+        name, n = f"{stamp}-{n}", n + 1
+    tmp = dest / f".{name}.tmp"
+    tmp.mkdir(parents=True)
     for f in [src / n for n in BACKUP_FILES] + [owned]:
         if f.exists():
-            shutil.copyfile(f, folder / f.name)
+            shutil.copyfile(f, tmp / f.name)
+    tmp.rename(dest / name)
     old = sorted(p for p in dest.iterdir() if BACKUP_NAME.fullmatch(p.name) and p.name != protect)
     for p in old[: max(0, len(old) - KEEP)]:
         shutil.rmtree(p)
@@ -56,33 +81,45 @@ def backup(src, dest, owned, now=None, protect=None):
 def backups(dest):
     found = [p.name for p in dest.iterdir() if p.is_dir() and BACKUP_NAME.fullmatch(p.name)] if dest.exists() else []
     return [
-        {"name": n, "createdAt": datetime.strptime(n[7:], "%Y%m%d-%H%M%S").isoformat()}
+        {"name": n, "createdAt": datetime.strptime(BACKUP_NAME.fullmatch(n)[1], "%Y%m%d-%H%M%S").isoformat()}
         for n in sorted(found, reverse=True)
     ]
 
 
 def restore(cfg, name):
-    if running():
-        return NOT_CLOSED
     dest, src = cfg["rekordboxBackups"], cfg["rekordbox"]
+    if names := running(src):
+        return not_closed(names)
     folder = dest / name
     if not BACKUP_NAME.fullmatch(name) or not (folder / "master.db").is_file():
         return {"error": f"Unknown backup: {name}"}
     _, owned = files(cfg)
     backup(src, dest, owned, protect=name)
-    # Files missing from the backup are removed: a newer WAL must never be replayed onto the restored db.
-    for target in [src / n for n in BACKUP_FILES] + [owned]:
+    # master.db is copied next to the live one first and swapped in last, so a failed copy leaves it intact.
+    tmp = src / ".master.db.restore"
+    shutil.copyfile(folder / "master.db", tmp)
+    # The live WAL/SHM go first: a newer WAL must never be replayed onto the restored db. Files missing from the
+    # backup stay removed.
+    for n in ("master.db-wal", "master.db-shm"):
+        (src / n).unlink(missing_ok=True)
+    for target in [src / n for n in BACKUP_FILES if n != "master.db"] + [owned]:
         if (folder / target.name).exists():
             shutil.copyfile(folder / target.name, target)
         else:
             target.unlink(missing_ok=True)
+    os.replace(tmp, src / "master.db")
     rekordbox.sync(cfg)
     return {"ok": True, "restored": name}
 
 
 def status(cfg):
     queue, _ = files(cfg)
-    return {"ok": True, "running": running(), "queued": len(load(queue)), "backups": backups(cfg["rekordboxBackups"])}
+    return {
+        "ok": True,
+        "running": bool(running(cfg["rekordbox"])),
+        "queued": len(load(queue)),
+        "backups": backups(cfg["rekordboxBackups"]),
+    }
 
 
 # --- queue ---------------------------------------------------------------------------------------------------------
@@ -127,12 +164,19 @@ def merge_queue(queue, change):
 
 def queue(cfg, change):
     path, _ = files(cfg)
-    # shortcut: no lock; one local user clicking chips. Lock if the queue gets other writers.
-    out = merge_queue(load(path), change)
-    if isinstance(out, str):
-        return {"error": out}
-    save(path, out)
-    return {"ok": True, "queued": len(out)}
+    result = {}
+
+    def fn(data):
+        out = merge_queue(data, change)
+        if isinstance(out, str):
+            result["error"] = out
+            return
+        data.clear()
+        data.update(out)
+        result.update(ok=True, queued=len(out))
+
+    update(path, fn)
+    return result
 
 
 # --- pure planning -------------------------------------------------------------------------------------------------
@@ -148,7 +192,7 @@ def canonical(name):
     return f"{int(m[1])}-{int(m[2])}-{m[3]} dump" if m else name
 
 
-def plan(tracks, vocab, families, library, today):
+def plan(tracks, vocab, families, library):
     """The playlists Crate owns, as [{path: [folder, ...], name, ids}] in creation order; empty lists are left out."""
     out = []
 
@@ -178,9 +222,7 @@ def plan(tracks, vocab, families, library, today):
     for i, t in tracks.items():
         if t["added"]:
             d = date.fromisoformat(t["added"])
-            daily = (today - d).days < DAILY_DAYS
-            name = f"{d.day}-{d.month}-{d.year} dump" if daily else f"{d:%Y-%m} dump"
-            dumps.setdefault(name, (d if daily else d.replace(day=1), []))[1].append(i)
+            dumps.setdefault(f"{d.day}-{d.month}-{d.year} dump", (d, []))[1].append(i)
     for name, (_, ids) in sorted(dumps.items(), key=lambda kv: kv[1][0], reverse=True):
         add(["98 Smarts"], name, ids)
     return out
@@ -202,6 +244,12 @@ def deletable(playlists, owned):
 
 
 # --- writing (open session on the real master.db) ------------------------------------------------------------------
+
+
+def duplicate_tags(db):
+    """My Tag names used in more than one group: the queue names tags without their group."""
+    counts = Counter(t.Name for t in db.get_my_tag().all() if t.ParentID != "root")
+    return sorted(n for n, c in counts.items() if c > 1)
 
 
 def apply_queue(db, queue):
@@ -305,27 +353,37 @@ def rebuild(db, wanted, state):
 
 
 def write(cfg):
-    if running():
-        return NOT_CLOSED
     src = cfg["rekordbox"]
+    if names := running(src):
+        return not_closed(names)
     if not (src / "master.db").exists():
         return {"error": f"Rekordbox library not found: {src / 'master.db'}"}
     queue_file, owned_file = files(cfg)
-    todo, state = load(queue_file), load(owned_file)
+    todo, state, before = load(queue_file), load(owned_file), load(owned_file)
     name = backup(src, cfg["rekordboxBackups"], owned_file)
     db = rekordbox.open_db(src / "master.db")
     try:
+        if dupes := duplicate_tags(db):
+            return {"error": f"My Tag names must be unique across groups; duplicated: {', '.join(dupes)}"}
         tags, ratings = apply_queue(db, todo)
         content = rekordbox.rows(db)
         colors = apply_colors(db, content, cfg["families"])
         tracks = {str(r["ID"]): rekordbox.track(r) for r in content}
-        wanted = plan(tracks, rekordbox.vocabulary(db), cfg["families"], cfg["library"], date.today())
+        wanted = plan(tracks, rekordbox.vocabulary(db), cfg["families"], cfg["library"])
         playlists = rebuild(db, wanted, state)
-        db.commit()  # pyrekordbox refuses this itself while Rekordbox runs
+        save(owned_file, state)  # before the commit: a crash after it must not forget the playlists Crate made
+        try:
+            db.commit()  # pyrekordbox refuses this itself while Rekordbox runs
+        except BaseException:
+            save(owned_file, before)
+            raise
     finally:
         db.close()
-    save(owned_file, state)
-    left = load(queue_file)  # keep changes queued while this write ran
-    save(queue_file, {cid: v for cid, v in left.items() if todo.get(cid) != v})
+
+    def done(left):  # keep changes queued while this write ran
+        for cid in [c for c, v in left.items() if todo.get(c) == v]:
+            del left[cid]
+
+    update(queue_file, done)
     rekordbox.sync(cfg)
     return {"ok": True, "backup": name, "tags": tags, "ratings": ratings, "colors": colors, "playlists": playlists}

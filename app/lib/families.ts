@@ -1,12 +1,12 @@
-import type { Family } from "@/lib/types";
+import type { Families } from "@/lib/types";
 
-/** Used when settings.json has no `families` list. */
-export const DEFAULT_FAMILIES: Family[] = [
-  { name: "house", symbol: "▲", color: "#EAB308" },
-  { name: "techno", symbol: "●", color: "#2563EB" },
-  { name: "electro", symbol: "■", color: "#9333EA" },
-  { name: "trance", symbol: "◆", color: "#EC4899" },
-  { name: "break", symbol: "✚", color: "#F97316" },
-  { name: "ambient", symbol: "○", color: "#06B6D4" },
-  { name: "function", symbol: "★", color: "#16A34A" },
-];
+/** Used when settings.json has no `families`; the engine's defaults (crate/settings.py), Rekordbox colour names. */
+export const DEFAULT_FAMILIES: Families = {
+  house: { color: "Yellow", symbol: "▲" },
+  techno: { color: "Blue", symbol: "●" },
+  electro: { color: "Purple", symbol: "■" },
+  trance: { color: "Pink", symbol: "◆" },
+  break: { color: "Orange", symbol: "✚" },
+  ambient: { color: "Aqua", symbol: "○" },
+  function: { color: "Green", symbol: "★" },
+};

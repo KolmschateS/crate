@@ -27,7 +27,7 @@ export function VinylPrint() {
   useEffect(() => {
     if (!todo) return;
     (async () => {
-      for (const id of todo.split(",")) await fetch(`/api/discogs/release/${id}`);
+      for (const id of todo.split(",")) await fetch(`/api/discogs/release/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
       reload();
     })();
   }, [todo, reload]);

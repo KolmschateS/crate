@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
-import type { Family } from "@/lib/types";
+import type { Families } from "@/lib/types";
 
 export type Settings = {
   sources: string[];
@@ -11,7 +11,7 @@ export type Settings = {
   libraryIndex: string;
   cache: string;
   rekordboxIndex: string;
-  families?: Family[];
+  families?: Families;
   bandcampFan?: string;
 };
 

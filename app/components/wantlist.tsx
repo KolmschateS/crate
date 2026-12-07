@@ -29,7 +29,7 @@ export function useTracklist(id: string, missing: boolean, done: () => void) {
     let live = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the fetch is the effect's purpose
     setLoading(true);
-    fetch(`/api/discogs/release/${id}`).then(async (r) => {
+    fetch(`/api/discogs/release/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(async (r) => {
       if (!live) return;
       setLoading(false);
       if (r.ok) done();

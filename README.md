@@ -110,7 +110,7 @@ Crate builds normal playlists (not smart lists) from your tags, rebuilt on every
 
 - `01 Genre/<Family>/<family> - <style>` for every family and style that share a track, plus `<family> ★5`; `01 Genre/Use/<use tag>`. Sorted by rating, then BPM.
 - `00 Inbox` at the top: DJ-folder tracks without a family tag or without a rating. The Library's Untagged filter and its "tagged" count use the same rule.
-- `98 Smarts/<D-M-YYYY> dump` for each day of the last 60 days that tracks were added to Rekordbox, and `98 Smarts/<YYYY-MM> dump` per month before that.
+- `98 Smarts/<D-M-YYYY> dump` for each day that tracks were added to Rekordbox, over the whole history.
 
 Ownership: Crate records the ID of every playlist and folder it makes in `rekordbox-owned.json` and only ever deletes or recreates those. It skips a list when you already have one with that name in the same folder (`08-10-2026 dump` counts as `8-10-2026 dump`), never creates empty lists, and keeps a folder of its own when you put a playlist of yours in it. The first write moves your existing children of `01 Genre` into `99 Legacy/01 Genre (old)`; nothing is deleted. Crate never touches cues, beatgrids, analysis files or file paths.
 
@@ -136,7 +136,7 @@ The Vinyl tab registers your records and prints labels for them. It is separate 
 
 - `uv run crate discogs-collection` reads every release in your Discogs collection (all folders, with the folder name) into `vinyl.json`.
 - Per record you set a family, styles (Discogs styles are suggested), RPM per side, BPM, key and a ★ per track, and a short note. Crate never fills these in for you. They are stored in `vinyl.json` under `notes` and survive every re-sync.
-- Families come from the `families` list in `settings.json`, for example `[{"name": "house", "symbol": "▲", "color": "#EAB308"}]`. Without it Crate uses house ▲, techno ●, electro ■, trance ◆, break ✚, ambient ○ and function ★.
+- Families are the same `families` key in `settings.json` that sets the Rekordbox colours, for example `{"house": {"color": "Yellow", "symbol": "▲"}}`; the colour must be a Rekordbox colour name (Pink, Red, Orange, Yellow, Green, Aqua, Blue, Purple). Without it Crate uses house ▲, techno ●, electro ■, trance ◆, break ✚, ambient ○ and function ★.
 - Tick records to queue them, then press **Print labels**. The print view lays them out on A4 sheets of Avery L7160 labels (21 per sheet, 63.5 × 38.1 mm). "Start at label" reuses a partly used sheet. Print from the browser with margins set to none and scale at 100 %, or save as PDF. Turn on **Colour** to print the family symbol in its colour.
 - Each label shows the family symbol, the RPM, catno and artist, the tracks per side with BPM and key (blank lines to fill in by pen where empty), style abbreviations and a QR code to the Discogs release. The same label fits a CD case.
 ## Bandcamp

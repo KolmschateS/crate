@@ -8,6 +8,7 @@ import * as vinyl from "@/app/api/vinyl/route";
 import * as note from "@/app/api/vinyl/note/route";
 import * as jobs from "@/app/api/jobs/route";
 import { DEFAULT_FAMILIES } from "@/lib/families";
+import { COLOR_HEX } from "@/lib/rekordbox";
 
 let fx: ReturnType<typeof makeFixture>;
 beforeEach(() => {
@@ -62,13 +63,24 @@ describe("wantlist like", () => {
 
 describe("discogs release", () => {
   const get = (id: string) => release.GET(req(`/api/discogs/release/${id}`), ctx({ id }));
+  const post = (id: string) => release.POST(postJson(`/api/discogs/release/${id}`, {}), ctx({ id }));
   it("serves a cached tracklist without calling the engine", async () => {
     write("releases.json", { 7: { id: 7, title: "T", artist: "A", styles: [], tracks: [] } });
     expect(await (await get("7")).json()).toMatchObject({ id: 7, title: "T" });
+    expect(await (await post("7")).json()).toMatchObject({ id: 7, title: "T" });
+    expect(calls()).toEqual([]);
+  });
+  it("never fetches on a GET", async () => {
+    expect((await get("8")).status).toBe(404);
+    expect(calls()).toEqual([]);
+  });
+  it("guards the fetching POST", async () => {
+    const foreign = release.POST(postJson("/api/discogs/release/8", {}, { origin: "https://evil.example" }), ctx({ id: "8" }));
+    expect((await foreign).status).toBe(403);
     expect(calls()).toEqual([]);
   });
   it("fetches an uncached release through crate discogs-release", async () => {
-    const r = await get("8");
+    const r = await post("8");
     expect(r.status).toBe(200);
     expect((await r.json()).id).toBe(8);
     expect(calls()[0].argv.slice(0, 1).concat(calls()[0].argv.slice(-1))).toEqual(["discogs-release", "8"]);
@@ -77,7 +89,7 @@ describe("discogs release", () => {
     expect((await get("1;rm")).status).toBe(400);
     process.env.FAKE_CRATE_FAIL = "1";
     try {
-      expect((await get("9")).status).toBe(502);
+      expect((await post("9")).status).toBe(502);
     } finally {
       delete process.env.FAKE_CRATE_FAIL;
     }
@@ -85,20 +97,20 @@ describe("discogs release", () => {
 });
 
 describe("vinyl", () => {
-  it("lists records with notes, cached tracks and the default families", async () => {
+  it("lists records with notes, cached tracks and the default families as hex colours", async () => {
     write("vinyl.json", { updatedAt: "x", items: { 1: item("B", "Two", { folder: "Booth" }), 2: item("A", "One") }, notes: { 1: { family: "house" }, 9: { note: "sold" } } });
     write("releases.json", { 2: { id: 2, title: "One", artist: "A", styles: [], tracks: tracks("A", "Tune") } });
     const d = await (await vinyl.GET()).json();
-    expect(d.families).toEqual(DEFAULT_FAMILIES);
+    expect(d.families[0]).toEqual({ name: "house", symbol: "▲", color: COLOR_HEX.Yellow });
+    expect(d.families.map((f: { name: string }) => f.name)).toEqual(Object.keys(DEFAULT_FAMILIES));
     expect(d.items.map((i: { id: string }) => i.id)).toEqual(["2", "1"]);
     expect(d.items[0]).toMatchObject({ note: {}, tracks: [{ position: "A1", title: "Tune" }] });
     expect(d.items[1]).toMatchObject({ folder: "Booth", note: { family: "house" }, tracks: null });
   });
-  it("reads families from settings when present", async () => {
+  it("reads the engine's families from settings, Rekordbox colour names as hex", async () => {
     const s = JSON.parse(readFileSync(fx.p("settings.json"), "utf8"));
-    const families = [{ name: "dub", symbol: "◇", color: "#00ff00" }];
-    write("settings.json", { ...s, families });
-    expect((await (await vinyl.GET()).json()).families).toEqual(families);
+    write("settings.json", { ...s, families: { dub: { color: "Green", symbol: "◇" } } });
+    expect((await (await vinyl.GET()).json()).families).toEqual([{ name: "dub", symbol: "◇", color: COLOR_HEX.Green }]);
   });
 });
 

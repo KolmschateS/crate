@@ -3,6 +3,7 @@ import { paths, readJsonCached, readSettings } from "./config";
 import { readIndex, readState } from "./data";
 import { DEFAULT_FAMILIES } from "@/lib/families";
 import { haveIn } from "@/lib/have";
+import { COLOR_HEX } from "@/lib/rekordbox";
 import type { RecordItem, Release, Vinyl, VinylNote, Wantlist } from "@/lib/types";
 
 type WantFile = { updatedAt?: string; username?: string; items?: Record<string, RecordItem>; likes?: Record<string, boolean> };
@@ -32,6 +33,7 @@ export async function readVinyl(): Promise<Vinyl> {
   const v = await readJsonCached<VinylFile>(await file("vinyl.json"));
   const releases = await readReleases();
   const items = Object.entries(v?.items ?? {}).map(([id, it]) => ({ ...it, id, note: v?.notes?.[id] ?? {}, tracks: releases[id]?.tracks ?? null }));
-  const families = (await readSettings()).families;
-  return { updatedAt: v?.updatedAt ?? null, items: items.sort(byArtist), families: Array.isArray(families) ? families : DEFAULT_FAMILIES };
+  // settings.json `families` is the engine's {name: {color, symbol}} with Rekordbox colour names; labels need hex.
+  const families = Object.entries((await readSettings()).families ?? DEFAULT_FAMILIES).map(([name, f]) => ({ name, symbol: f.symbol, color: COLOR_HEX[f.color] }));
+  return { updatedAt: v?.updatedAt ?? null, items: items.sort(byArtist), families };
 }

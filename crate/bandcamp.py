@@ -15,10 +15,10 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from time import monotonic, sleep, time
 from urllib.parse import urlsplit, urlunsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from crate.discogs import norm
-from crate.sort import safe
+from crate.sort import safe, unique
 from crate.state import save
 
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -51,14 +51,31 @@ def index_path(cfg):
     return cfg["state"].parent / "bandcamp.json"
 
 
+def is_bandcamp(url):
+    host = urlsplit(url).hostname or ""
+    return host == "bandcamp.com" or host.endswith(".bandcamp.com")
+
+
+class BandcampRedirects(HTTPRedirectHandler):
+    """Follows redirects, but the identity cookie never leaves bandcamp.com."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and not is_bandcamp(newurl):
+            new.remove_header("Cookie")
+        return new
+
+
+urlopen = build_opener(BandcampRedirects).open
+
+
 class Client:
     def __init__(self, cookie=None):
         self.cookie, self.last = cookie, None
 
     def open(self, url, body=None):
         headers = {"User-Agent": UA}
-        host = urlsplit(url).hostname or ""
-        if self.cookie and (host == "bandcamp.com" or host.endswith(".bandcamp.com")):
+        if self.cookie and is_bandcamp(url):
             headers["Cookie"] = f"identity={self.cookie}"
         if body is not None:
             headers["Content-Type"] = "application/json"
@@ -237,7 +254,7 @@ def fetch(client, key, it, root):
         for m in z.infolist():
             name = safe(Path(m.filename).name)  # flat, never outside the folder
             if name and not m.is_dir():
-                with z.open(m) as src, open(folder / name, "wb") as dst:
+                with z.open(m) as src, open(unique(folder / name), "wb") as dst:
                     shutil.copyfileobj(src, dst)
     part.unlink()
     return folder

@@ -30,8 +30,9 @@ def running(src):
 
     names = {"rekordbox"} if utils.get_rekordbox_pid() else set()
     held = [str(src / n) for n in ("master.db", "master.db-wal") if (src / n).exists()]
-    if held:
-        r = subprocess.run(["/usr/sbin/lsof", "-t", *held], capture_output=True, text=True, check=False)
+    lsof = shutil.which("lsof") or ("/usr/sbin/lsof" if os.path.exists("/usr/sbin/lsof") else None)
+    if held and lsof:  # no lsof (e.g. a Linux CI box): Rekordbox can't run there either
+        r = subprocess.run([lsof, "-t", *held], capture_output=True, text=True, check=False)
         if r.returncode > 1:  # 1 = no process has them open
             raise subprocess.CalledProcessError(r.returncode, r.args, r.stdout, r.stderr)
         if pids := sorted(set(r.stdout.split())):

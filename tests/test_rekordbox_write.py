@@ -68,6 +68,7 @@ def test_running_names_rekordbox_from_the_process_check(monkeypatch, tmp_path):
     assert rw.running(tmp_path) == []
 
 
+@pytest.mark.skipif(not (shutil.which("lsof") or os.path.exists("/usr/sbin/lsof")), reason="needs lsof")
 @pytest.mark.parametrize("name", ["master.db", "master.db-wal"])
 def test_running_names_any_process_holding_the_library_open(monkeypatch, tmp_path, name):
     import pyrekordbox.utils
@@ -551,6 +552,8 @@ def songs(db_path):
 def test_write_on_a_copy_applies_queue_colours_and_playlists(copy, cfg, capsys, monkeypatch, tmp_path):
     before_rows, _ = rekordbox.read(copy)
     before = tree(copy)
+    if any(n == "01 Genre (old)" for n, *_ in before.values()):
+        pytest.skip("the snapshot was already written by Crate; this test needs a library before its first write")
     before_songs = songs(copy)
     untagged = next(r for r in before_rows if not r["MyTags"] and r["Rating"] == 0)
     tagged = next(r for r in before_rows if "house" in r["MyTags"] and len(r["MyTags"]) > 1)

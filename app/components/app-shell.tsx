@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
-import { Disc3, Inbox, Library, Loader2, Moon, Settings, Sun } from "lucide-react";
+import { Disc, Disc3, Heart, Inbox, Library, Loader2, Moon, Settings, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { JOB_LABEL, useJobs } from "@/components/jobs";
@@ -25,6 +25,8 @@ function useCounts() {
 const NAV = [
   { href: "/inbox", label: "Inbox", icon: Inbox, count: "inbox" },
   { href: "/library", label: "Library", icon: Library, count: "library" },
+  { href: "/wantlist", label: "Wantlist", icon: Heart, count: null },
+  { href: "/vinyl", label: "Vinyl", icon: Disc, count: null },
   { href: "/settings", label: "Settings", icon: Settings, count: null },
 ] as const;
 
@@ -68,7 +70,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const counts = useCounts();
   return (
     <div className="flex min-h-dvh">
-      <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 flex-col border-r bg-sidebar px-3 py-4 md:flex">
+      <aside className="print:hidden sticky top-0 hidden h-dvh w-56 shrink-0 flex-col border-r bg-sidebar px-3 py-4 md:flex">
         <div className="mb-6 flex items-center gap-2 px-2">
           <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
             <Disc3 className="size-4" />
@@ -102,7 +104,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 bg-background/85 backdrop-blur">
+        <header className="print:hidden sticky top-0 z-30 bg-background/85 backdrop-blur">
           <div className="flex min-h-12 items-center gap-3 px-4 py-2 md:px-6">
             <Disc3 className="size-4 text-primary md:hidden" />
             <JobStatus />
@@ -114,7 +116,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main className="min-w-0 flex-1 max-md:pb-[calc(3.5rem+env(safe-area-inset-bottom))]">{children}</main>
       </div>
       <nav
-        className="fixed inset-x-0 bottom-0 z-40 flex border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+        className="print:hidden fixed inset-x-0 bottom-0 z-40 flex border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
         aria-label="Main"
       >
         {NAV.map(({ href, label, icon: Icon, count }) => {

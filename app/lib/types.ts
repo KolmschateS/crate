@@ -91,7 +91,21 @@ export type LibraryPage = {
   total: number; tracks: LibraryTrack[]; genres: string[]; formats: string[]; indexed: boolean; updatedAt?: string; rekordbox?: RekordboxStatus | null;
 };
 
-export type JobType = "scan" | "index" | "apply" | "lookup" | "research" | "rekordbox" | "playlist";
+export type Have = "library" | "inbox" | null;
+export type ReleaseTrack = { position: string; title: string | null; artist: string; remix: string | null };
+export type Release = { id: number; title: string | null; artist: string; styles: string[]; tracks: ReleaseTrack[] };
+export type RecordItem = {
+  artist: string; title: string | null; label: string | null; catno: string | null; year: number | null; formats: string[]; styles: string[]; thumb: string | null; uri: string; folder?: string | null;
+};
+export type WantItem = RecordItem & { id: string; liked: boolean; have: Have; tracks: (ReleaseTrack & { have: Have })[] | null };
+export type Wantlist = { updatedAt: string | null; username: string | null; items: WantItem[] };
+export type TrackNote = { bpm?: string; key?: string; star?: boolean };
+export type VinylNote = { family?: string; styles?: string[]; rpm?: Record<string, number>; tracks?: Record<string, TrackNote>; note?: string };
+export type VinylItem = RecordItem & { id: string; note: VinylNote; tracks: ReleaseTrack[] | null };
+export type Family = { name: string; symbol: string; color: string };
+export type Vinyl = { updatedAt: string | null; items: VinylItem[]; families: Family[] };
+
+export type JobType = "scan" | "index" | "apply" | "lookup" | "research" | "rekordbox" | "playlist" | "wantlist" | "vinyl";
 export type Job = {
   id: string;
   type: JobType;

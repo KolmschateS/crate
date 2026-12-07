@@ -1,0 +1,136 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { beforeEach, describe, expect, it } from "vitest";
+import { ctx, makeFixture, postJson, req } from "./fixture";
+import * as wantlist from "@/app/api/wantlist/route";
+import * as like from "@/app/api/wantlist/like/route";
+import * as release from "@/app/api/discogs/release/[id]/route";
+import * as vinyl from "@/app/api/vinyl/route";
+import * as note from "@/app/api/vinyl/note/route";
+import * as jobs from "@/app/api/jobs/route";
+import { DEFAULT_FAMILIES } from "@/lib/families";
+
+let fx: ReturnType<typeof makeFixture>;
+beforeEach(() => {
+  fx = makeFixture();
+  process.env.FAKE_CRATE_LOG = fx.p("calls.log");
+});
+
+const calls = (): { argv: string[]; stdin: string }[] =>
+  existsSync(fx.p("calls.log")) ? readFileSync(fx.p("calls.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
+const write = (name: string, data: unknown) => writeFileSync(fx.p(name), JSON.stringify(data));
+
+const item = (artist: string, title: string, extra = {}) => ({
+  artist, title, label: "L", catno: "C1", year: 2001, formats: ["Vinyl"], styles: ["Techno"], thumb: null, uri: "https://www.discogs.com/release/1", ...extra,
+});
+const tracks = (artist: string, ...titles: string[]) => titles.map((title, i) => ({ position: `A${i + 1}`, title, artist, remix: null }));
+
+describe("wantlist", () => {
+  it("is empty before the first sync", async () => {
+    expect(await (await wantlist.GET()).json()).toEqual({ updatedAt: null, username: null, items: [] });
+  });
+  it("lists releases with likes, cached tracklists and have-it marks, sorted by artist", async () => {
+    write("wantlist.json", {
+      updatedAt: "2026-12-06T10:00:00Z", username: "dj",
+      items: { 1: item("Bicep (2)", "Glue EP"), 2: item("A", "B"), 3: item("Zed", "Nothing") },
+      likes: { 3: true },
+    });
+    write("releases.json", { 1: { id: 1, title: "Glue EP", artist: "Bicep", styles: [], tracks: tracks("Bicep", "Glue", "Other") } });
+    const d = await (await wantlist.GET()).json();
+    expect(d.username).toBe("dj");
+    expect(d.items.map((i: { id: string }) => i.id)).toEqual(["2", "1", "3"]);
+    const [a, bicep, zed] = d.items;
+    expect(a).toMatchObject({ liked: false, have: "inbox", tracks: null }); // release title matches an inbox track
+    expect(bicep.have).toBe("library");
+    expect(bicep.tracks.map((t: { have: string | null }) => t.have)).toEqual(["library", null]);
+    expect(zed).toMatchObject({ liked: true, have: null });
+  });
+});
+
+describe("wantlist like", () => {
+  const put = (body: unknown) => like.PUT(postJson("/api/wantlist/like", body, {}, "PUT"));
+  it("pipes {id, liked} to crate wantlist-like", async () => {
+    const r = await put({ id: "3", liked: true, extra: 1 });
+    expect(await r.json()).toEqual({ ok: true });
+    expect(calls()[0].argv[0]).toBe("wantlist-like");
+    expect(JSON.parse(calls()[0].stdin)).toEqual({ id: "3", liked: true });
+  });
+  it("rejects a bad body without calling the engine", async () => {
+    for (const b of [{ id: 3, liked: true }, { id: "3" }, { id: "x".repeat(21), liked: false }]) expect((await put(b)).status).toBe(400);
+    expect(calls()).toEqual([]);
+  });
+});
+
+describe("discogs release", () => {
+  const get = (id: string) => release.GET(req(`/api/discogs/release/${id}`), ctx({ id }));
+  it("serves a cached tracklist without calling the engine", async () => {
+    write("releases.json", { 7: { id: 7, title: "T", artist: "A", styles: [], tracks: [] } });
+    expect(await (await get("7")).json()).toMatchObject({ id: 7, title: "T" });
+    expect(calls()).toEqual([]);
+  });
+  it("fetches an uncached release through crate discogs-release", async () => {
+    const r = await get("8");
+    expect(r.status).toBe(200);
+    expect((await r.json()).id).toBe(8);
+    expect(calls()[0].argv.slice(0, 1).concat(calls()[0].argv.slice(-1))).toEqual(["discogs-release", "8"]);
+  });
+  it("400s a non-numeric id and 502s an engine error", async () => {
+    expect((await get("1;rm")).status).toBe(400);
+    process.env.FAKE_CRATE_FAIL = "1";
+    try {
+      expect((await get("9")).status).toBe(502);
+    } finally {
+      delete process.env.FAKE_CRATE_FAIL;
+    }
+  });
+});
+
+describe("vinyl", () => {
+  it("lists records with notes, cached tracks and the default families", async () => {
+    write("vinyl.json", { updatedAt: "x", items: { 1: item("B", "Two", { folder: "Booth" }), 2: item("A", "One") }, notes: { 1: { family: "house" }, 9: { note: "sold" } } });
+    write("releases.json", { 2: { id: 2, title: "One", artist: "A", styles: [], tracks: tracks("A", "Tune") } });
+    const d = await (await vinyl.GET()).json();
+    expect(d.families).toEqual(DEFAULT_FAMILIES);
+    expect(d.items.map((i: { id: string }) => i.id)).toEqual(["2", "1"]);
+    expect(d.items[0]).toMatchObject({ note: {}, tracks: [{ position: "A1", title: "Tune" }] });
+    expect(d.items[1]).toMatchObject({ folder: "Booth", note: { family: "house" }, tracks: null });
+  });
+  it("reads families from settings when present", async () => {
+    const s = JSON.parse(readFileSync(fx.p("settings.json"), "utf8"));
+    const families = [{ name: "dub", symbol: "◇", color: "#00ff00" }];
+    write("settings.json", { ...s, families });
+    expect((await (await vinyl.GET()).json()).families).toEqual(families);
+  });
+});
+
+describe("vinyl note", () => {
+  const put = (body: unknown) => note.PUT(postJson("/api/vinyl/note", body, {}, "PUT"));
+  const good = { family: "house", styles: ["Deep House"], rpm: { A: 33, B: 45 }, tracks: { A1: { bpm: "124", key: "8A", star: true } }, note: "warm" };
+  it("pipes only the known note fields to crate vinyl-note", async () => {
+    const r = await put({ id: "1", note: { ...good, junk: 1 } });
+    expect(await r.json()).toEqual({ ok: true });
+    expect(calls()[0].argv[0]).toBe("vinyl-note");
+    expect(JSON.parse(calls()[0].stdin)).toEqual({ id: "1", note: good });
+  });
+  it("accepts an empty note", async () => {
+    expect((await put({ id: "1", note: {} })).status).toBe(200);
+  });
+  it("rejects bad fields without calling the engine", async () => {
+    for (const n of [
+      { rpm: { A: 40 } }, { rpm: { side: 33 } }, { styles: "Techno" }, { styles: ["x".repeat(41)] },
+      { tracks: { A1: { bpm: 124 } } }, { tracks: { A1: { star: "yes" } } }, { note: "x".repeat(301) }, { family: 3 },
+    ]) expect((await put({ id: "1", note: n })).status).toBe(400);
+    expect((await put({ id: 1, note: {} })).status).toBe(400);
+    expect(calls()).toEqual([]);
+  });
+});
+
+describe("sync jobs", () => {
+  it("runs crate discogs-wants and discogs-collection as jobs", async () => {
+    for (const type of ["wantlist", "vinyl"]) {
+      const r = await jobs.POST(postJson("/api/jobs", { type }));
+      expect(r.status).toBe(202);
+      await new Promise((ok) => setTimeout(ok, 400));
+    }
+    expect(calls().map((c) => c.argv[0])).toEqual(["discogs-wants", "discogs-collection"]);
+  });
+});

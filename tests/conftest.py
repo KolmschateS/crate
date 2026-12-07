@@ -1,4 +1,7 @@
+import io
+import json
 import subprocess
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
@@ -20,3 +23,28 @@ def dirs(tmp_path):
     for p in d.values():
         p.mkdir()
     return d
+
+
+@pytest.fixture
+def api(monkeypatch):
+    """Fake Discogs: routes[path] is a dict body, or a list of bodies/exceptions served in turn."""
+    fake = {"routes": {}, "requests": [], "clock": [0.0], "sleeps": []}
+
+    def urlopen(req, timeout=None):
+        u = urlparse(req.full_url)
+        fake["requests"].append((fake["clock"][0], u.path, parse_qs(u.query), dict(req.header_items())))
+        r = fake["routes"].get(u.path, {"results": []})
+        if isinstance(r, list):
+            r = r.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return io.BytesIO(json.dumps(r).encode())
+
+    def sleep(s):
+        fake["sleeps"].append(s)
+        fake["clock"][0] += s
+
+    monkeypatch.setattr("crate.discogs.urlopen", urlopen)
+    monkeypatch.setattr("crate.discogs.sleep", sleep)
+    monkeypatch.setattr("crate.discogs.monotonic", lambda: fake["clock"][0])
+    return fake

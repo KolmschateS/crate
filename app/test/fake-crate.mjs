@@ -68,6 +68,12 @@ if (cmd === "scan") {
   console.log(JSON.stringify({ ok: true, backup: "master-20261207-020304", tags: 3, ratings: 1, colors: 467, playlists: 92 }));
 } else if (cmd === "set-save") {
   console.log(JSON.stringify({ ok: true, id: JSON.parse(stdin).id ?? "new1" }));
+} else if (cmd === "gig-context") {
+  console.log(JSON.stringify({ tags: { style: ["deep"] }, bpm: [118, 132], gigs: [{ name: "spatkauf", date: "2026-10-03" }] }));
+} else if (cmd === "gig-check") {
+  console.log(JSON.stringify({ constraints: JSON.parse(stdin) }));
+} else if (cmd === "gig-build") {
+  console.log(JSON.stringify({ ok: true, id: JSON.parse(stdin).id ?? "new1", tracks: 12, audio: false, note: "" }));
 } else if (cmd === "set-delete") {
   console.log(JSON.stringify({ ok: true }));
 } else if (cmd === "set-export" || cmd === "views-export") {

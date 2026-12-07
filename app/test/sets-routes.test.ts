@@ -1,8 +1,11 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { makeFixture, postJson, req } from "./fixture";
 import * as sets from "@/app/api/sets/route";
 import * as jobs from "@/app/api/jobs/route";
+import * as gigRoute from "@/app/api/gig/route";
+import { getJob } from "@/lib/server/jobs";
 
 let fx: ReturnType<typeof makeFixture>;
 beforeEach(() => {
@@ -39,6 +42,13 @@ describe("sets", () => {
     expect(c.argv[0]).toBe("set-save");
     expect(JSON.parse(c.stdin)).toEqual({ id: "s1", name: "X", date: "2026-12-12", description: "", tracks: [{ id: "l1", section: "start", note: "n" }] });
   });
+  it("passes the planner's lock, why and alternatives through, and loads the alternatives' info", async () => {
+    const t = { id: "l1", section: "start", note: "", locked: true, why: "132 BPM", alts: [{ id: "l3", why: "128 BPM" }] };
+    await sets.PUT(postJson("/api/sets", { id: "s1", name: "X", date: "2026-12-12", tracks: [t] }, {}, "PUT"));
+    expect(JSON.parse(calls().at(-1)!.stdin).tracks).toEqual([t]);
+    writeFileSync(fx.p("sets.json"), JSON.stringify({ sets: { s1: { ...gig, tracks: [t] } } }));
+    expect((await (await sets.GET(req("/api/sets"))).json()).tracks.l3).toMatchObject({ title: "Glue" });
+  });
   it("rejects a malformed set", async () => {
     const r = await sets.PUT(postJson("/api/sets", { name: "X", date: "2026-12-12", tracks: [{ id: "l1", section: "warmup" }] }, {}, "PUT"));
     expect(r.status).toBe(400);
@@ -56,5 +66,44 @@ describe("sets", () => {
     expect(calls().at(-1)!.argv).toEqual(["set-export", "--settings", fx.p("settings.json"), "--id", "s1"]);
     const bad = await jobs.POST(postJson("/api/jobs", { type: "setExport", key: "../x" }));
     expect(bad.status).toBe(400);
+  });
+});
+
+describe("gig maker", () => {
+  const wait = async (id: string) => {
+    for (let i = 0; i < 50 && getJob(id)?.status === "running"; i++) await new Promise((ok) => setTimeout(ok, 50));
+    return getJob(id)!;
+  };
+  it("reads a description with Claude (no tools, no MCP) and checks its constraints with the engine", async () => {
+    process.env.CLAUDE_CMD = path.join(__dirname, "fake-claude.mjs");
+    process.env.FAKE_CLAUDE_LOG = fx.p("claude.log");
+    writeFileSync(fx.p("gig-prompt.md"), "Make constraints.");
+    try {
+      const r = await jobs.POST(postJson("/api/jobs", { type: "gigparse", key: "1h opening, deep" }));
+      expect(r.status).toBe(202);
+      const job = await wait((await r.json()).id);
+      expect(job).toMatchObject({ status: "done", result: { constraints: { name: "Opening", durationMin: 60 } } });
+      const c = JSON.parse(readFileSync(fx.p("claude.log"), "utf8"));
+      expect(c.argv.slice(2)).toEqual(["--tools", "", "--strict-mcp-config"]);
+      expect(c.argv[1]).toContain("1h opening, deep");
+      expect(c.argv[1]).toContain('"gigs"');
+      expect(c.cwd).not.toBe(fx.dir);
+      expect(calls().map((x) => x.argv[0])).toEqual(["gig-context", "gig-check"]);
+      expect(JSON.parse(calls()[1].stdin)).toEqual({ name: "Opening", durationMin: 60, bpm: { start: 122, end: 126 } });
+    } finally {
+      delete process.env.CLAUDE_CMD;
+    }
+  });
+  it("needs a description of at most 1000 characters", async () => {
+    for (const key of [undefined, "", "x".repeat(1001)]) expect((await jobs.POST(postJson("/api/jobs", { type: "gigparse", key }))).status).toBe(400);
+  });
+  it("shows the context and builds a set through the engine", async () => {
+    expect((await (await gigRoute.GET()).json()).gigs).toEqual([{ name: "spatkauf", date: "2026-10-03" }]);
+    const body = { constraints: { durationMin: 60, bpm: { start: 122, end: 126 } }, id: "s1", description: "1h opening" };
+    const r = await gigRoute.POST(postJson("/api/gig", { ...body, junk: 1 }));
+    expect(await r.json()).toEqual({ ok: true, id: "s1", tracks: 12, audio: false, note: "" });
+    expect(JSON.parse(calls().at(-1)!.stdin)).toEqual(body);
+    expect((await gigRoute.POST(postJson("/api/gig", { constraints: [] }))).status).toBe(400);
+    expect((await gigRoute.POST(postJson("/api/gig", { constraints: {}, id: "../x" }))).status).toBe(400);
   });
 });

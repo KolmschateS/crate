@@ -288,7 +288,7 @@ On the map you can colour by family (Rekordbox colours; grey without a family, t
 
 ## Sets
 
-The **Sets** tab (under More on a phone) builds the set for a gig and exports it to Rekordbox. Sets hold digital library tracks only and live in `~/Music/Crate/.crate/sets.json`: `{sets: {<id>: {name, date, description, createdAt, updatedAt, tracks: [{id, section, note}]}}}`.
+The **Sets** tab (under More on a phone) builds the set for a gig and exports it to Rekordbox. Sets hold digital library tracks only and live in `~/Music/Crate/.crate/sets.json`: `{sets: {<id>: {name, date, description, constraints?, createdAt, updatedAt, tracks: [{id, section, note, locked?, why?, alts?}]}}}` (`constraints`, `locked`, `why` and `alts` come from the gig maker).
 
 - **Building.** A set has five sections in this order: opener, start, middle, end, close. Drag a row onto another row to put it before that one (it takes that row's section), or onto a section header to put it at the end of that section. With the grip focused, ↑ and ↓ move a track too. Each row shows artist – title, BPM, Camelot key, energy (e1–e5), the family symbol and the duration; the top shows the total length.
 - **Transitions.** Between two rows: the BPM jump in % (orange above 6 %), ✓ when the keys mix (same key, one step on the Camelot wheel, or the relative major/minor) or ✗ when they clash, and the energy step. Each row has an optional note.
@@ -299,6 +299,17 @@ The **Sets** tab (under More on a phone) builds the set for a gig and exports it
 
 **Export to Rekordbox** runs the same safe path as Write to Rekordbox (refuses while Rekordbox runs, backs up first, writes the queue, colours and Crate's playlists) and adds the set as the folder `02 Gigs/<date> <name>` with one list per non-empty section, in section order, tracks in set order. Tracks are matched to Rekordbox by file path; tracks Rekordbox does not have yet are listed ("3 tracks not in Rekordbox yet — import them first"). Crate owns the folder and its lists: from then on every write rebuilds them, so a re-export replaces Crate's copy and a deleted set disappears on the next write. The exported set ids are kept in `rekordbox-owned.json` (`sets`). Crate refuses when `02 Gigs` already holds a folder or list with that name that it did not make; rename the set or yours. Your own `02 Gigs` folder and its gigs stay as they are.
 
+### Gig maker
+
+**Describe a gig** on the Sets tab turns a sentence ("1h15 opening at Spatkauf on 20 December, deep and dubby from 122 to 127, no vocals, like my last Spatkauf gig") into a planned set:
+
+1. **Read with Claude** runs the `claude` CLI once with `gig-prompt.md`, your text and `crate gig-context`, with no tools (`--tools ""`), no MCP servers (`--strict-mcp-config`) and an empty temp folder as working directory. Claude sees only your text, your tag names, your library's BPM range and past gig names and dates (sets plus the dated folders in Rekordbox's `02 Gigs`); never track names or files. `crate gig-check` clamps its answer and drops tags you do not have.
+2. Check the constraints: name, date, minutes, BPM start/end and an optional curve (`position:BPM`, positions 0–1), an energy curve (`position:1–5`), families with a weight, styles to include and avoid, no vocals, minutes per section and a past gig it should sound like. **Plan set** builds and opens it.
+3. The planner fills the minutes slot by slot (a beam search over the library): it follows the BPM and energy curves (tracks without an energy tag are not judged on energy), prefers Camelot-compatible keys and BPM steps under 6 %, prefers your families and styles, skips avoided styles (and `vocal` with no vocals) and the tracks of your last three gigs, and with **sounds like** leans towards that gig's sound when tracks are analysed (otherwise it says "Sound similarity skipped"). Each row shows why it was picked.
+4. Per row: **⇄** swaps in one of five alternatives (with their why), the lock keeps the track in its place, and **Regenerate** under Gig constraints plans the set again around the locked tracks.
+
+Needs a logged-in `claude` CLI for step 1; the planner itself runs locally.
+
 Views in `views.json` (`{views: {<id>: {name, trackIds, exportToRekordbox}}}`) with `exportToRekordbox: true` are written on every write as owned lists `04 Crates/<name>`, tracks in view order; a view you stop exporting loses its list on the next write.
 
 | Command | What it does |
@@ -307,6 +318,9 @@ Views in `views.json` (`{views: {<id>: {name, trackIds, exportToRekordbox}}}`) w
 | `uv run crate set-delete --id ID` | Remove a set |
 | `uv run crate set-export --id ID` | `rekordbox-write` plus this set from now on |
 | `uv run crate views-export` | `rekordbox-write` (exported views and sets included) |
+| `uv run crate gig-context` | What Claude may see: `{tags, bpm: [min, max], gigs: [{name, date}]}` |
+| `uv run crate gig-check` | Clamp constraints from stdin; prints `{constraints}` or `{error}` |
+| `uv run crate gig-build` | Plan a set from stdin, `{"constraints": {…}, "id"?: "…", "description"?: "…"}` (with `id`: regenerate it, keeping locked tracks); prints `{ok, id, tracks, audio, note}` |
 
 ## Development
 
@@ -324,6 +338,7 @@ The engine tests need `ffmpeg`. The app tests use a fake engine (`app/test/fake-
 crate/               Python engine: scan, index, Discogs lookup, apply, state, Rekordbox read/write
 tests/               Engine tests (pytest)
 research-prompt.md   Prompt for "Ask Claude" research
+gig-prompt.md        Prompt that turns a gig description into planner constraints
 app/                 Next.js web app (Bun)
   app/               Pages and API routes
   components/        UI

@@ -3,7 +3,20 @@ import json
 import sys
 from pathlib import Path
 
-from crate import audio, bandcamp, compass, discogs, dupes, index, records, rekordbox, rekordbox_write, settings, state
+from crate import (
+    audio,
+    bandcamp,
+    compass,
+    discogs,
+    dupes,
+    index,
+    records,
+    rekordbox,
+    rekordbox_write,
+    sets,
+    settings,
+    state,
+)
 from crate.scan import scan
 from crate.sort import apply
 
@@ -107,9 +120,17 @@ def main(argv=None):
     sg.add_argument("--id", required=True)
     mp = sub.add_parser("map", help="lay out tracks in 2D by sound (analysed) or by My Tags (with vinyl) for Spectrum")
     mp.add_argument("--mode", choices=("sound", "tags"), default="sound")
+    ss = sub.add_parser(
+        "set-save", help="create or update a gig set from stdin ({id?, name, date, description, tracks})"
+    )
+    sd = sub.add_parser("set-delete", help="remove a gig set")
+    se = sub.add_parser("set-export", help="back up master.db, then write as rekordbox-write does, with this set too")
+    for p in (sd, se):
+        p.add_argument("--id", required=True)
     plain = [
         sub.add_parser(name, help=text)
         for name, text in (
+            ("views-export", "back up master.db, then write as rekordbox-write does (views go to 04 Crates)"),
             ("tagcheck", "family outliers and missing style tags, from sound neighbours"),
             ("tagcheck-ignore", "hide a tag check item from stdin ({id, kind, tag})"),
             ("dupes", "group the same recordings in library and inbox by fingerprint (never deletes)"),
@@ -117,7 +138,7 @@ def main(argv=None):
             ("audio-models", "download the audio models into the crate home (checks size and sha256)"),
         )
     ]
-    for p in (az, sm, sg, mp, *plain):
+    for p in (az, sm, sg, mp, ss, sd, se, *plain):
         p.add_argument("--settings", default=settings.DEFAULT_PATH)
     cp = sub.add_parser("compass", help="fix an angle per My Tag for the fingerprints into compass.json (once)")
     cp.add_argument("--settings", default=settings.DEFAULT_PATH)
@@ -139,6 +160,15 @@ def main(argv=None):
         out = audio_commands[args.command](settings.load(args.settings))
         return emit(out, 1 if "error" in out else 0)
 
+    set_commands = {
+        "set-save": lambda cfg: sets.save_set(cfg, read_json_stdin()),
+        "set-delete": lambda cfg: sets.delete_set(cfg, args.id),
+        "set-export": lambda cfg: rekordbox_write.write(cfg, args.id),
+        "views-export": rekordbox_write.write,
+    }
+    if args.command in set_commands:
+        out = set_commands[args.command](settings.load(args.settings))
+        return emit(out, 1 if "error" in out else 0)
     if args.command == "compass":
         return emit(compass.build(settings.load(args.settings), args.rebuild))
     if args.command == "scan" and not args.inbox:

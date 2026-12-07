@@ -6,6 +6,7 @@ import { ChevronDown, ChevronUp, ListMusic, ListPlus, Pause, Play, RotateCcw, Ro
 import { Button } from "@/components/ui/button";
 import { TrackFingerprint } from "@/components/fingerprint";
 import { LibraryTrackSheet } from "@/components/library";
+import { AddToSet } from "@/components/add-to-set";
 import { useRoute } from "@/components/similar";
 import { trackName } from "@/components/track-sheet";
 import { CONTROLS, isTyping, useJson } from "@/lib/client";
@@ -347,6 +348,8 @@ function Panel({ current }: { current: PlayerTrack }) {
       </div>
       <div className="max-h-[40dvh] overflow-y-auto">
         {tab === "queue" && (queue.length ? (
+          <>
+          <AddToSet ids={queue.filter((t) => t.scope === "library").map((t) => t.id)} label="Save queue as set" size="xs" />
           <ul>
             {queue.map((t, i) => (
               <Row key={`${t.scope}:${t.id}`} t={t} onPlay={() => p.play(t)}>
@@ -356,6 +359,7 @@ function Panel({ current }: { current: PlayerTrack }) {
               </Row>
             ))}
           </ul>
+          </>
         ) : <Empty>Nothing queued. Add tracks from a track&apos;s sheet or from Recommended.</Empty>)}
         {tab === "history" && (history.length ? (
           <ul>

@@ -5,6 +5,7 @@ import { SpectrumChart } from "@/components/spectrum-chart";
 import { Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PlayControls, usePlayer } from "@/components/player";
+import { AddToSet } from "@/components/add-to-set";
 import { cn } from "@/lib/utils";
 import type { Spectrum } from "@/lib/types";
 
@@ -101,6 +102,7 @@ export function TrackSheet({
                 <VerdictBadge verdict={t.verdict} />
                 {t.format && <span>{t.format}</span>}
                 {t.cutoffKhz != null && <span>· cutoff {t.cutoffKhz} kHz</span>}
+                {scope === "library" && <span className="ml-auto"><AddToSet ids={[t.id]} /></span>}
               </div>
               {t.reason && <p className="text-sm text-muted-foreground">{t.reason}</p>}
             </SheetHeader>

@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { ALL, FilterSelect, LibraryTrackSheet } from "@/components/library";
 import { useJobs } from "@/components/jobs";
+import { AddToSet } from "@/components/add-to-set";
 import { FamilyDot, TagChips } from "@/components/tag-editor";
 import { Detail as VinylDetail } from "@/components/vinyl";
 import { plural, send, useJson } from "@/lib/client";
@@ -313,6 +314,7 @@ export function SpectrumView() {
             <span className="tabular-nums">{selected.length} selected</span>
             <span className="text-muted-foreground">·</span>
             <Button size="sm" variant="ghost" aria-expanded={adding} onClick={() => setAdding(!adding)}>Add tag…</Button>
+            <AddToSet ids={selected.filter((p) => p.scope === "library").map((p) => p.id)} />
             <Button size="icon-sm" variant="ghost" className="ml-auto" aria-label="Clear selection" onClick={() => setIds([])}>
               <X />
             </Button>

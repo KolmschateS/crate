@@ -9,10 +9,11 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Section, TrackSheet, VerdictBadge } from "@/components/track-sheet";
 import { useJobs } from "@/components/jobs";
+import { SimilarSection } from "@/components/similar";
 import { FamilyDot, TagEditor } from "@/components/tag-editor";
 import { plural, useJson } from "@/lib/client";
 import { effectiveTags, familyOf } from "@/lib/rekordbox";
-import type { LibraryPage, LibraryTrack, QueueEntry, RekordboxMissing, RekordboxWriteStatus } from "@/lib/types";
+import type { LibraryPage, LibraryTrack, QueueEntry, RekordboxMissing, RekordboxWriteStatus, SimilarResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const PAGE = 200;
@@ -80,6 +81,13 @@ export function LibraryView() {
   const [open, setOpen] = useState(false);
   const loading = useRef(false);
   const parent = useRef<HTMLDivElement>(null);
+  const audio = useRef<HTMLAudioElement>(null);
+  // A similar track plays in the sheet's own player.
+  const play = (r: SimilarResult) => {
+    if (!audio.current) return;
+    audio.current.src = `/api/audio/${r.scope}/${encodeURIComponent(r.id)}`;
+    audio.current.play().catch(() => {});
+  };
 
   useEffect(() => {
     const t = setTimeout(() => setQuery(q.trim()), 200);
@@ -287,7 +295,7 @@ export function LibraryView() {
         </div>
       )}
 
-      <TrackSheet track={selected ? { ...selected, hasAudio: true } : null} scope="library" open={open} onOpenChange={setOpen}>
+      <TrackSheet track={selected ? { ...selected, hasAudio: true } : null} scope="library" open={open} onOpenChange={setOpen} audioRef={audio}>
         {selected && (
           <Section title="Tags">
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg bg-muted/40 p-3 sm:grid-cols-3">
@@ -309,6 +317,7 @@ export function LibraryView() {
             <TagEditor track={selected} tags={sync.tags} families={families} onPending={(p) => onPending(selected.id, p)} />
           </Section>
         )}
+        {selected && <SimilarSection key={selected.id} track={selected} onPlay={play} onPending={(p) => onPending(selected.id, p)} />}
       </TrackSheet>
     </div>
   );

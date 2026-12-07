@@ -151,6 +151,36 @@ The **Bandcamp** tab lists what you bought on Bandcamp, shows whether each purch
 
 The folder is the `bandcamp` key in `settings.json`. Settings from before this feature get the key and the source once; if you remove the source later, Crate leaves it out.
 
+## Audio
+
+Optional sound analysis: tracks that sound like or mix with a track, My Tag suggestions, a tag check and duplicate recordings. It runs on your machine and is not part of a normal install.
+
+```sh
+make audio
+```
+
+This installs the `audio` extra (Essentia with TensorFlow, Python 3.12 wheels for macOS arm64/x86_64 and Linux x86_64), installs Chromaprint's `fpcalc` with Homebrew if you have it (otherwise install it yourself), and downloads the models into `~/Music/Crate/.crate/models/`, checking each file's size and sha256. A later `make setup` (`uv sync`) removes the extra again; run `make audio` once more.
+
+**Model licence.** The Essentia models ([discogs-effnet](https://essentia.upf.edu/models.html#discogs-effnet) and its `genre_discogs400` head) are licensed CC BY-NC-SA 4.0: non-commercial use only. They are downloaded to your machine and never committed to this repo.
+
+| Command | What it does |
+|---------|--------------|
+| `uv run crate analyze [--model effnet] [--limit N]` | Embed library and inbox tracks: Rekordbox ★5 tracks without a family first, then the `00 Inbox` rule, then the rest. Three 30 s excerpts per track on 4 worker processes: about 12 minutes for 2,000 tracks on an Apple-silicon Mac. A file that crashes the decoder fails alone; the run goes on. A track is analysed again only when its path, size or modification time changes; a stopped run resumes. |
+| `uv run crate similar --id ID [--mode sound\|mix\|tags] [--k 10]` | `sound`: cosine on the audio vectors. `mix`: sound neighbours within ±6 % BPM and a Camelot-compatible key (same, ±1, relative major/minor; Rekordbox BPM and key first, file tags otherwise). `tags`: cosine on My Tags, including vinyl tracks whose note has `tags`. |
+| `uv run crate suggest --id ID` | Tags the track lacks: shared by at least 4 of its 10 nearest tagged sound neighbours ("7/10 buren: deep"), or mapped from its Discogs styles with probability ≥ 0.1 ("Discogs: Deep House 0.41"). Never writes tags. |
+| `uv run crate tagcheck` | Family outliers (fewer than 20 % of the 10 nearest tagged neighbours share the family) and missing styles (6 or more of them share a non-family tag the track lacks). |
+| `uv run crate tagcheck-ignore` | Hide an item from stdin, `{"id": "…", "kind": "outlier"\|"missing", "tag": "…"}`; kept in `tagcheck.json`. |
+| `uv run crate dupes` | Group the same recordings across library and inbox by fingerprint. Reports only; never moves or deletes a file. |
+| `uv run crate audio-status` | Extra, models and `fpcalc` installed; tracks analysed out of the total. |
+
+Files, all in `~/Music/Crate/.crate/`: `audio/<model>/vectors.npy` (float32, L2-normalised), `audio/<model>/index.json` (id → row, path, mtime, size), `audio/effnet/styles.json` (top 10 Discogs styles per track), `fingerprints.json` (per path and mtime), `dupes.json`, `tagcheck.json` and `models/`.
+
+Settings: `audioModel` is the model behind sound, mix, suggest and the tag check (`effnet`). `styleMap` maps a Discogs style to your My Tags, such as `"Deep House": ["house", "deep"]`; tags that are not in your Rekordbox vocabulary are skipped.
+
+**Duplicates.** `fpcalc -raw` fingerprints the first 120 s. Two tracks are compared at the offset where most of their identical fingerprint items line up (at least 10), and count as one recording when at most 25 % of the bits differ over at least 100 aligned items (about 12 s). The same audio re-encoded differs in about 2–15 % of its bits, unrelated music in about 50 %.
+
+In the app, the Library track sheet shows **Lijkt op** with **Klinkt als** and **Mixt met**, and dashed tag suggestions: a click queues the tag for **Write to Rekordbox**. **Settings › Audio** shows whether the extra is installed and starts **Analyse**.
+
 ## Development
 
 ```sh

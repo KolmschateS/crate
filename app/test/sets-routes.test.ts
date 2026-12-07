@@ -27,12 +27,18 @@ describe("sets", () => {
     }));
     const d = await (await sets.GET(req("/api/sets?ids=l2"))).json();
     expect(d.sets).toEqual({ s1: gig });
-    expect(d.tracks.l1).toEqual({ artist: "Charlotte de Witte", title: "Selected", bpm: 132, key: "8A", energy: 4, family: "techno", duration: 300, inRekordbox: true });
+    expect(d.tracks.l1).toEqual({ artist: "Charlotte de Witte", title: "Selected", bpm: 132, key: "8A", energy: 4, family: "techno", tags: ["techno", "e4"], duration: 300, inRekordbox: true });
     expect(d.tracks.l2).toMatchObject({ title: "Higher", energy: null, inRekordbox: false });
     expect(d.families.techno.symbol).toBe("●");
   });
   it("is empty before the first set", async () => {
-    expect((await (await sets.GET(req("/api/sets"))).json()).sets).toEqual({});
+    const d = await (await sets.GET(req("/api/sets"))).json();
+    expect(d.sets).toEqual({});
+    expect(d.exported).toEqual([]);
+  });
+  it("says which sets were exported to Rekordbox", async () => {
+    writeFileSync(fx.p("rekordbox-owned.json"), JSON.stringify({ ids: ["1"], sets: ["s1"] }));
+    expect((await (await sets.GET(req("/api/sets"))).json()).exported).toEqual(["s1"]);
   });
   it("saves a set through the engine with only its known fields", async () => {
     const r = await sets.PUT(postJson("/api/sets", { id: "s1", name: "X", date: "2026-12-12", tracks: [{ id: "l1", section: "start", note: "n", extra: 1 }], junk: 1 }, {}, "PUT"));
@@ -49,10 +55,18 @@ describe("sets", () => {
     writeFileSync(fx.p("sets.json"), JSON.stringify({ sets: { s1: { ...gig, tracks: [t] } } }));
     expect((await (await sets.GET(req("/api/sets"))).json()).tracks.l3).toMatchObject({ title: "Glue" });
   });
-  it("rejects a malformed set", async () => {
-    const r = await sets.PUT(postJson("/api/sets", { name: "X", date: "2026-12-12", tracks: [{ id: "l1", section: "warmup" }] }, {}, "PUT"));
+  it("rejects a malformed set with a readable message", async () => {
+    const put = async (b: object) => sets.PUT(postJson("/api/sets", { name: "X", date: "2026-12-12", tracks: [], ...b }, {}, "PUT"));
+    const r = await put({ tracks: [{ id: "l1", section: "warmup" }] });
     expect(r.status).toBe(400);
+    expect((await r.json()).error).toBe("Track 1 has an unknown section: warmup");
+    expect((await (await put({ name: " " })).json()).error).toBe("Give the set a name (at most 100 characters)");
+    expect((await (await put({ date: "12-12-2026" })).json()).error).toBe("Pick a date for the set");
     expect(calls()).toEqual([]);
+  });
+  it("keeps the tracks swapped out of the set", async () => {
+    await sets.PUT(postJson("/api/sets", { id: "s1", name: "X", date: "2026-12-12", tracks: [], excluded: ["l2"] }, {}, "PUT"));
+    expect(JSON.parse(calls().at(-1)!.stdin).excluded).toEqual(["l2"]);
   });
   it("deletes a set", async () => {
     const r = await sets.DELETE(postJson("/api/sets", { id: "s1" }, {}, "DELETE"));
@@ -103,7 +117,9 @@ describe("gig maker", () => {
     const r = await gigRoute.POST(postJson("/api/gig", { ...body, junk: 1 }));
     expect(await r.json()).toEqual({ ok: true, id: "s1", tracks: 12, audio: false, note: "" });
     expect(JSON.parse(calls().at(-1)!.stdin)).toEqual(body);
-    expect((await gigRoute.POST(postJson("/api/gig", { constraints: [] }))).status).toBe(400);
+    const bad = await gigRoute.POST(postJson("/api/gig", { constraints: [] }));
+    expect(bad.status).toBe(400);
+    expect((await bad.json()).error).toBe("The gig constraints are missing");
     expect((await gigRoute.POST(postJson("/api/gig", { constraints: {}, id: "../x" }))).status).toBe(400);
   });
 });

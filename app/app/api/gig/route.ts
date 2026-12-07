@@ -15,11 +15,12 @@ export async function GET() {
 export async function POST(req: Request) {
   const bad = guard(req);
   if (bad) return bad;
-  const b = (await readBody(req)) as Record<string, unknown> | undefined;
-  const c = b?.constraints;
-  const ok = c && typeof c === "object" && !Array.isArray(c) && (b.id === undefined || (typeof b.id === "string" && /^[a-z0-9]{1,32}$/.test(b.id))) &&
-    (b.description === undefined || (typeof b.description === "string" && b.description.length <= 1000));
-  if (!ok) return json({ error: "body must be {constraints, id?, description?}" }, 400);
+  const b = ((await readBody(req)) ?? {}) as Record<string, unknown>;
+  const c = b.constraints;
+  const error = !c || typeof c !== "object" || Array.isArray(c) ? "The gig constraints are missing"
+    : b.id !== undefined && !(typeof b.id === "string" && /^[a-z0-9]{1,32}$/.test(b.id)) ? "Unknown set"
+    : b.description !== undefined && !(typeof b.description === "string" && b.description.length <= 1000) ? "Keep the description under 1000 characters" : null;
+  if (error) return json({ error }, 400);
   const body = { constraints: c, ...(b.id ? { id: b.id } : {}), ...(b.description !== undefined ? { description: b.description } : {}) };
   const r = await runCrate("gig-build", { stdin: JSON.stringify(body) });
   const out = parseJson(r.stdout);

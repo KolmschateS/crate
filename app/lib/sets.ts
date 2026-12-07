@@ -6,14 +6,15 @@ export const SECTIONS = ["opener", "start", "middle", "end", "close"] as const;
 export type Section = (typeof SECTIONS)[number];
 /** `locked`, `why` and `alts` come from the gig planner (crate/gig.py): a locked track stays put on Regenerate. */
 export type SetTrack = { id: string; section: Section; note: string; locked?: boolean; why?: string; alts?: { id: string; why: string }[] };
-/** .crate/sets.json `sets.<id>`. */
-export type GigSet = { name: string; date: string; description: string; constraints?: GigConstraints; createdAt: string; updatedAt: string; tracks: SetTrack[] };
+/** .crate/sets.json `sets.<id>`; `excluded`: tracks swapped out, which Regenerate leaves out. */
+export type GigSet = { name: string; date: string; description: string; constraints?: GigConstraints; createdAt: string; updatedAt: string; tracks: SetTrack[]; excluded?: string[] };
 /** What a set row shows of its library track. */
 export type SetInfo = {
-  artist: string | null; title: string | null; bpm: number | null; key: string | null; energy: number | null; family: string | null; duration: number | null;
+  artist: string | null; title: string | null; bpm: number | null; key: string | null; energy: number | null; family: string | null; tags: string[]; duration: number | null;
   inRekordbox: boolean;
 };
-export type SetsPage = { sets: Record<string, GigSet>; tracks: Record<string, SetInfo>; families: Record<string, { color: string; symbol: string }> };
+/** `exported`: ids of the sets written to Rekordbox (02 Gigs), which every later write replaces. */
+export type SetsPage = { sets: Record<string, GigSet>; tracks: Record<string, SetInfo>; families: Record<string, { color: string; symbol: string }>; exported: string[] };
 
 /** Tracks grouped by section in SECTIONS order, set order within a section. */
 const ordered = (tracks: SetTrack[]) =>
@@ -27,11 +28,27 @@ export function moveTrack(tracks: SetTrack[], from: number, section: Section, be
   return ordered(rest);
 }
 
-/** `ids` after the set's tracks, in the last track's section (opener for an empty set); a track already in it once. */
-export function appendTracks(tracks: SetTrack[], ids: string[]) {
-  const section = tracks.at(-1)?.section ?? "opener";
+/** Adds `ids` (a track already in the set once): right after row `after` in its section, else at the end of `section`
+ * (default the last track's, opener for an empty set). */
+export function appendTracks(tracks: SetTrack[], ids: string[], section?: Section, after?: number) {
+  const sec = after !== undefined ? tracks[after].section : (section ?? tracks.at(-1)?.section ?? "opener");
   const have = new Set(tracks.map((t) => t.id));
-  return [...tracks, ...[...new Set(ids)].filter((id) => !have.has(id)).map((id) => ({ id, section, note: "" }))];
+  const add = [...new Set(ids)].filter((id) => !have.has(id)).map((id) => ({ id, section: sec, note: "" }));
+  const at = after !== undefined ? after + 1 : tracks.length;
+  return ordered([...tracks.slice(0, at), ...add, ...tracks.slice(at)]);
+}
+
+/** Arrow-key move of row `i` one step (`dir` -1 up, 1 down): past its neighbour in the section, else into the next section
+ * (empty ones too) at its near edge. `at`: the row's new index; null at the very top or bottom. */
+export function nudge(tracks: SetTrack[], i: number, dir: -1 | 1) {
+  const t = tracks[i];
+  if (tracks[i + dir]?.section === t.section) {
+    const out = [...tracks];
+    [out[i], out[i + dir]] = [out[i + dir], out[i]];
+    return { tracks: out, at: i + dir };
+  }
+  const to = SECTIONS[SECTIONS.indexOf(t.section) + dir];
+  return to ? { tracks: tracks.map((x, j) => (j === i ? { ...x, section: to } : x)), at: i } : null;
 }
 
 /** Same key, one step on the Camelot wheel or the relative major/minor (crate/audio.py compatible); null when unknown. */
@@ -48,6 +65,44 @@ export const transition = (a: SetInfo, b: SetInfo) => ({
   key: keysMix(a.key, b.key),
   energy: a.energy != null && b.energy != null ? b.energy - a.energy : null,
 });
+
+/** The hint under a row, as labelled parts: "BPM +6.3%", "key ✓ compatible", "energy +1"; `warn` past 6 % or on a clash. */
+export function hintParts(a: SetInfo, b: SetInfo) {
+  const h = transition(a, b);
+  const signed = (n: number) => `${n > 0 ? "+" : ""}${n}`;
+  return [
+    ...(h.bpm != null ? [{ label: `BPM ${signed(h.bpm)}%`, warn: Math.abs(h.bpm) > 6, title: "BPM change to the next track; past 6 % is hard to beatmatch" }] : []),
+    ...(h.key != null ? [{ label: h.key ? "key ✓ compatible" : "key ✗ clash", warn: !h.key, title: "Camelot: same key, one step on the wheel or relative major/minor mixes" }] : []),
+    ...(h.energy ? [{ label: `energy ${signed(h.energy)}`, warn: false, title: "Energy step (e1–e5 tags)" }] : []),
+  ];
+}
+
+/** The set's style for next-track suggestions: the constraints' families, avoided styles and vocals; without families
+ * there, the families that cover most of its tracks. */
+export function setStyle(set: GigSet, infos: Record<string, SetInfo | undefined>) {
+  const c = set.constraints;
+  const avoid = [...(c?.styles.avoid ?? []), ...(c?.avoidVocals ? ["vocal"] : [])];
+  if (c && Object.keys(c.families).length) return { families: Object.keys(c.families), avoid };
+  const counts = new Map<string, number>();
+  for (const t of set.tracks) {
+    const f = infos[t.id]?.family;
+    if (f) counts.set(f, (counts.get(f) ?? 0) + 1);
+  }
+  const total = [...counts.values()].reduce((a, b) => a + b, 0);
+  const families: string[] = [];
+  let covered = 0;
+  for (const [f, n] of [...counts].sort((a, b) => b[1] - a[1])) {
+    if (covered * 2 > total) break;
+    families.push(f);
+    covered += n;
+  }
+  return { families, avoid };
+}
+
+/** A suggestion fits when its family is one of the set's (untagged tracks pass: the sound match decides) and it has no
+ * avoided tag. */
+export const fitsStyle = (t: SetInfo | undefined, s: { families: string[]; avoid: string[] }) =>
+  !!t && (!s.families.length || !t.family || s.families.includes(t.family)) && !s.avoid.some((x) => t.tags.includes(x));
 
 /** The flow chart: BPM (over the set's range) and energy (e1–e5) on 0–1 per track, and whether its key mixes with the
  * previous one. */

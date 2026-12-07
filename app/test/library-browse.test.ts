@@ -129,9 +129,9 @@ describe("saved views", () => {
     expect(sent.view.filters).toMatchObject({ tags: { family: ["techno"] }, bpm: [null, null], rating: 0 });
     expect(typeof sent.view.updatedAt).toBe("string");
   });
-  it("snapshots the Rekordbox content ids in the view's order when it is exported", async () => {
+  it("snapshots the library ids of its Rekordbox tracks in the view's order when it is exported", async () => {
     await views.POST(postJson("/api/views", { ...body, id: "peak", exportToRekordbox: true }));
-    expect(JSON.parse(calls()[0].stdin).view.trackIds).toEqual(["r1", "r2"]);
+    expect(JSON.parse(calls()[0].stdin).view.trackIds).toEqual(["l1", "l2"]);
   });
   it("gives a new view an id", async () => {
     const d = await (await views.POST(postJson("/api/views", body))).json();

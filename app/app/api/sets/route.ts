@@ -14,9 +14,11 @@ export const dynamic = "force-dynamic";
 
 const SET_ID = /^[a-z0-9]{1,32}$/;
 
-/** The sets in sets.json (next to the state file) with the info their rows show, plus that of `?ids=a,b` (suggestions). */
+/** The sets in sets.json (next to the state file) with the info their rows show, plus that of `?ids=a,b` (suggestions),
+ * and the ids of the sets exported to Rekordbox (rekordbox-owned.json next to rekordbox.json). */
 export async function GET(req: Request) {
-  const file = path.join(path.dirname((await paths()).state), "sets.json");
+  const p = await paths();
+  const file = path.join(path.dirname(p.state), "sets.json");
   const sets = (await readJsonCached<{ sets?: Record<string, GigSet> }>(file))?.sets ?? {};
   const want = new Set([...Object.values(sets).flatMap((s) => s.tracks.flatMap((t) => [t.id, ...(t.alts ?? []).map((a) => a.id)])), ...(new URL(req.url).searchParams.get("ids") ?? "").split(",")]);
   const rb = await readRekordbox();
@@ -28,29 +30,45 @@ export async function GET(req: Request) {
     const tags = effectiveTags(t.myTags ?? [], t.pending);
     tracks[t.id] = {
       artist: t.artist ?? null, title: t.title ?? null, bpm: t.bpm ? Number(t.bpm) : null, key: t.key ? camelot(t.key) || t.key : null,
-      energy: trackGlyph(tags).energy, family: familyOf(tags, families), duration: t.duration ?? null, inRekordbox: !!t.rbId,
+      energy: trackGlyph(tags).energy, family: familyOf(tags, families), tags, duration: t.duration ?? null, inRekordbox: !!t.rbId,
     };
   }
-  return json({ sets, tracks, families } satisfies SetsPage);
+  const exported = (await readJsonCached<{ sets?: string[] }>(path.join(path.dirname(p.rekordboxIndex), "rekordbox-owned.json")))?.sets ?? [];
+  return json({ sets, tracks, families, exported } satisfies SetsPage);
 }
 
 const str = (v: unknown, max: number) => typeof v === "string" && v.length <= max;
+
+/** What is wrong with a set from the page, in words the DJ can act on; null when it is fine. */
+function problem(b: Record<string, unknown> | undefined) {
+  if (!b) return "Nothing to save";
+  if (b.id !== undefined && !(typeof b.id === "string" && SET_ID.test(b.id))) return "Unknown set";
+  if (!str(b.name, 100) || !(b.name as string).trim()) return "Give the set a name (at most 100 characters)";
+  if (typeof b.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(b.date)) return "Pick a date for the set";
+  if (b.description !== undefined && !str(b.description, 1000)) return "Keep the description under 1000 characters";
+  if (b.excluded !== undefined && !(Array.isArray(b.excluded) && b.excluded.length <= 500 && b.excluded.every((i) => str(i, 64)))) return "The swapped-out tracks are malformed";
+  if (!Array.isArray(b.tracks) || b.tracks.length > 500) return "A set holds at most 500 tracks";
+  for (const [n, t] of (b.tracks as Record<string, unknown>[]).entries()) {
+    const row = `Track ${n + 1}`;
+    if (!t || !str(t.id, 64)) return `${row} is not a library track`;
+    if (!SECTIONS.includes(t.section as never)) return `${row} has an unknown section: ${String(t.section)}`;
+    if (t.note !== undefined && !str(t.note, 300)) return `${row}: keep the note under 300 characters`;
+    if ((t.locked !== undefined && typeof t.locked !== "boolean") || (t.why !== undefined && !str(t.why, 300)) ||
+      (t.alts !== undefined && !(Array.isArray(t.alts) && t.alts.length <= 10 && t.alts.every((a) => a && str(a.id, 64) && str(a.why, 300))))) return `${row} has malformed planner fields`;
+  }
+  return null;
+}
 
 /** Creates or updates a set (`id` absent: a new one); the engine checks the tracks are library tracks. */
 export async function PUT(req: Request) {
   const bad = guard(req);
   if (bad) return bad;
   const b = (await readBody(req)) as Record<string, unknown> | undefined;
-  const tracks = Array.isArray(b?.tracks) ? (b.tracks as Record<string, unknown>[]) : null;
-  const ok =
-    b && (b.id === undefined || (typeof b.id === "string" && SET_ID.test(b.id))) && str(b.name, 100) && str(b.date, 10) && (b.description === undefined || str(b.description, 1000)) &&
-    tracks && tracks.length <= 500 &&
-    tracks.every((t) => t && str(t.id, 64) && SECTIONS.includes(t.section as never) && (t.note === undefined || str(t.note, 300)) &&
-      (t.locked === undefined || typeof t.locked === "boolean") && (t.why === undefined || str(t.why, 300)) &&
-      (t.alts === undefined || (Array.isArray(t.alts) && t.alts.length <= 10 && t.alts.every((a) => a && str(a.id, 64) && str(a.why, 300)))));
-  if (!ok) return json({ error: `body must be {id?, name, date (YYYY-MM-DD), description?, tracks: [{id, section (${SECTIONS.join("|")}), note?, locked?, why?, alts?}]}` }, 400);
+  const err = problem(b);
+  if (err || !b) return json({ error: err }, 400);
+  const tracks = b.tracks as Record<string, unknown>[];
   const body = {
-    ...(b.id ? { id: b.id } : {}), name: b.name, date: b.date, description: b.description ?? "",
+    ...(b.id ? { id: b.id } : {}), name: b.name, date: b.date, description: b.description ?? "", ...(b.excluded ? { excluded: b.excluded } : {}),
     tracks: tracks.map((t) => ({
       id: t.id, section: t.section, note: t.note ?? "",
       ...(t.locked ? { locked: true } : {}), ...(t.why !== undefined ? { why: t.why } : {}),

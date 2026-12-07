@@ -52,7 +52,15 @@ function announce(job: Job) {
     if (failed.length) toast.warning(`${plural(failed.length, "download")} failed`, { description, duration: 12000 });
     else toast.success("Bandcamp download finished", { description });
   }
-  if (job.type === "rbwrite" || job.type === "setExport") {
+  if (job.type === "setExport") {
+    const { folder = "", notInRekordbox: missing = [] } = job.result as { folder?: string; notInRekordbox?: { artist?: string; title?: string }[] };
+    const description = [
+      `${folder} · ${plural(r.playlists ?? 0, "section list")}`,
+      missing.length ? `${plural(missing.length, "track")} not in Rekordbox yet, left out: ${missing.slice(0, 3).map((t) => [t.artist, t.title].filter(Boolean).join(" – ")).join("; ")}` : "",
+    ].filter(Boolean).join("\n");
+    toast[missing.length ? "warning" : "success"]("Set exported to Rekordbox", { description, duration: missing.length ? 12000 : undefined });
+  }
+  if (job.type === "rbwrite") {
     const missing = (job.result as { notInRekordbox?: unknown[] }).notInRekordbox?.length ?? 0;
     const description = [
       `${plural(r.tags ?? 0, "tag change")} · ${plural(r.ratings ?? 0, "rating")} · ${plural(r.colors ?? 0, "colour")} · ${plural(r.genres ?? 0, "genre")} · ${plural(r.playlists ?? 0, "playlist")}`,

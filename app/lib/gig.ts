@@ -17,13 +17,14 @@ export type GigContext = { tags: Record<string, string[]>; bpm: number[]; gigs: 
 
 const SPLIT = [0.1, 0.2, 0.4, 0.2, 0.1];
 
-/** Minutes per section summing to `minutes` (crate/gig.py split): `given` scaled, else 10/20/40/20/10; rounding goes to the middle. */
+/** Minutes per section summing to `minutes` (crate/gig.py split): `given` scaled, else 10/20/40/20/10; rounding goes to the largest. */
 export function sectionsFor(minutes: number, given?: Record<Section, number>) {
   const raw = SECTIONS.map((s) => Math.max(0, given?.[s] ?? 0));
   const sum = raw.reduce((a, b) => a + b, 0);
   const shares = sum ? raw.map((r) => r / sum) : SPLIT;
   const out = Object.fromEntries(SECTIONS.map((s, i) => [s, Math.round(minutes * shares[i])])) as Record<Section, number>;
-  out.middle += minutes - Object.values(out).reduce((a, b) => a + b, 0);
+  const largest = SECTIONS.reduce((a, s) => (out[s] > out[a] ? s : a));
+  out[largest] += minutes - Object.values(out).reduce((a, b) => a + b, 0);
   return out;
 }
 

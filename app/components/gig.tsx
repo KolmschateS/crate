@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { RefreshCw, Sparkles } from "lucide-react";
+import { Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -30,7 +30,8 @@ export function DescribeGig({ onBuilt }: { onBuilt: (id: string) => void }) {
   const [closed, setClosed] = useState<string | null>(null);
   const { jobs, start } = useJobs();
   const job = jobs.gigparse;
-  const parsed = job?.status === "done" && job.id !== closed ? (job.result as { constraints?: GigConstraints }).constraints : undefined;
+  const result = job?.status === "done" && job.id !== closed ? (job.result as { constraints?: GigConstraints; given?: string[] }) : undefined;
+  const parsed = result?.constraints;
   return (
     <section className="space-y-2 rounded-xl border p-4">
       <h2 className="text-sm font-medium">Describe a gig</h2>
@@ -42,8 +43,13 @@ export function DescribeGig({ onBuilt }: { onBuilt: (id: string) => void }) {
           <p className="text-xs text-muted-foreground">Claude gets this text, your tag names, your BPM range and past gig names and dates; no track names or files.</p>
         </div>
       </form>
+      {job?.status === "running" && (
+        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" /> Claude is reading your description; this takes 10–30 seconds.
+        </p>
+      )}
       {parsed && (
-        <Constraints key={job!.id} initial={parsed} action="Plan set" icon={<Sparkles />}
+        <Constraints key={job!.id} initial={parsed} given={result.given ?? []} action="Plan set" icon={<Sparkles />}
           onSubmit={async (c) => { const id = await buildGig(c, text.trim()); if (id) { setClosed(job!.id); onBuilt(id); } }} />
       )}
     </section>
@@ -54,8 +60,11 @@ const list = (s: string) => s.split(",").map((t) => t.trim()).filter(Boolean);
 /** "house:1, techno:0.5" -> {house: 1, techno: 0.5}; a bare tag weighs 1. */
 const weights = (s: string) => Object.fromEntries(list(s).map((p) => [p.split(":")[0].trim(), Number(p.split(":")[1] ?? 1)]));
 
-/** Edits planner constraints; the engine clamps and drops unknown tags again on build. */
-export function Constraints({ initial, action, icon, onSubmit }: { initial: GigConstraints; action: string; icon?: React.ReactNode; onSubmit: (c: GigConstraints) => Promise<void> }) {
+/** Edits planner constraints; the engine checks them and drops unknown tags again on build. `given`: the fields Claude read
+ * from the description, marked as such. */
+export function Constraints({ initial, given, action, icon, onSubmit }: {
+  initial: GigConstraints; given?: string[]; action: string; icon?: React.ReactNode; onSubmit: (c: GigConstraints) => Promise<void>;
+}) {
   const [c, setC] = useState(initial);
   const [bpmCurve, setBpmCurve] = useState(formatCurve(initial.bpm.curve));
   const [energyCurve, setEnergyCurve] = useState(formatCurve(initial.energy.curve));
@@ -74,26 +83,30 @@ export function Constraints({ initial, action, icon, onSubmit }: { initial: GigC
     });
     setBusy(false);
   };
-  const field = "flex flex-col gap-1 text-xs text-muted-foreground";
+  const field = "flex min-w-0 flex-col gap-1 text-xs text-muted-foreground";
+  const ph = "h-8 placeholder:italic placeholder:text-muted-foreground/60";
+  const label = (text: string, key: string) => (
+    <span>{text}{given?.includes(key) && <span className="ml-1 text-primary">· from your description</span>}</span>
+  );
   return (
     <form className="grid gap-3 pt-2 sm:grid-cols-2 lg:grid-cols-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-      <label className={field}>Name<Input className="h-8" maxLength={100} value={c.name} onChange={(e) => setC({ ...c, name: e.target.value })} /></label>
-      <label className={field}>Date<Input className="h-8" type="date" value={c.date ?? ""} onChange={(e) => setC({ ...c, date: e.target.value || undefined })} /></label>
-      <label className={field}>Minutes<Input className="h-8" type="number" min={10} max={480} value={c.durationMin}
+      <label className={field}>{label("Name", "name")}<Input className="h-8" maxLength={100} value={c.name} onChange={(e) => setC({ ...c, name: e.target.value })} /></label>
+      <label className={field}>{label("Date", "date")}<Input className="h-8" type="date" value={c.date ?? ""} onChange={(e) => setC({ ...c, date: e.target.value || undefined })} /></label>
+      <label className={field}>{label("Minutes", "durationMin")}<Input className="h-8" type="number" min={10} max={360} value={c.durationMin}
         onChange={(e) => setC({ ...c, durationMin: num(e.target.value), sections: sectionsFor(num(e.target.value), c.sections) })} /></label>
-      <label className={field}>Sounds like (past gig)<Input className="h-8" maxLength={100} value={c.reference ?? ""} onChange={(e) => setC({ ...c, reference: e.target.value || undefined })} /></label>
-      <label className={field}>BPM start<Input className="h-8" type="number" value={c.bpm.start} onChange={(e) => setC({ ...c, bpm: { ...c.bpm, start: num(e.target.value) } })} /></label>
-      <label className={field}>BPM end<Input className="h-8" type="number" value={c.bpm.end} onChange={(e) => setC({ ...c, bpm: { ...c.bpm, end: num(e.target.value) } })} /></label>
-      <label className={field}>BPM curve (position:BPM)<Input className="h-8" aria-invalid={!bc} placeholder="0:122, 0.5:124, 1:128" value={bpmCurve} onChange={(e) => setBpmCurve(e.target.value)} /></label>
-      <label className={field}>Energy curve (position:1–5)<Input className="h-8" aria-invalid={!ec} placeholder="0:2, 0.7:4, 1:3" value={energyCurve} onChange={(e) => setEnergyCurve(e.target.value)} /></label>
-      <label className={field}>Families (tag:weight)<Input className="h-8" value={families} onChange={(e) => setFamilies(e.target.value)} /></label>
-      <label className={field}>Styles to include<Input className="h-8" value={include} onChange={(e) => setInclude(e.target.value)} /></label>
-      <label className={field}>Styles to avoid<Input className="h-8" value={avoid} onChange={(e) => setAvoid(e.target.value)} /></label>
+      <label className={field}>{label("Sounds like (past gig)", "reference")}<Input className={ph} placeholder="e.g. Spatkauf" maxLength={100} value={c.reference ?? ""} onChange={(e) => setC({ ...c, reference: e.target.value || undefined })} /></label>
+      <label className={field}>{label("BPM start", "bpm")}<Input className="h-8" type="number" value={c.bpm.start} onChange={(e) => setC({ ...c, bpm: { ...c.bpm, start: num(e.target.value) } })} /></label>
+      <label className={field}>{label("BPM end", "bpm")}<Input className="h-8" type="number" value={c.bpm.end} onChange={(e) => setC({ ...c, bpm: { ...c.bpm, end: num(e.target.value) } })} /></label>
+      <label className={field}>{label("BPM curve (position:BPM)", "bpm")}<Input className={ph} aria-invalid={!bc} placeholder="e.g. 0:122, 0.5:124, 1:128" value={bpmCurve} onChange={(e) => setBpmCurve(e.target.value)} /></label>
+      <label className={field}>{label("Energy curve (position:1–5)", "energy")}<Input className={ph} aria-invalid={!ec} placeholder="e.g. 0:2, 0.7:4, 1:3" value={energyCurve} onChange={(e) => setEnergyCurve(e.target.value)} /></label>
+      <label className={field}>{label("Families (tag:weight)", "families")}<Input className={ph} placeholder="e.g. techno:1, house:0.5" value={families} onChange={(e) => setFamilies(e.target.value)} /></label>
+      <label className={field}>{label("Styles to include", "styles")}<Input className={ph} placeholder="e.g. deep, dub" value={include} onChange={(e) => setInclude(e.target.value)} /></label>
+      <label className={field}>{label("Styles to avoid", "styles")}<Input className={ph} placeholder="e.g. peak" value={avoid} onChange={(e) => setAvoid(e.target.value)} /></label>
       <label className="flex items-center gap-2 self-end pb-2 text-xs text-muted-foreground">
-        <input type="checkbox" checked={c.avoidVocals} onChange={(e) => setC({ ...c, avoidVocals: e.target.checked })} /> No vocals
+        <input type="checkbox" checked={c.avoidVocals} onChange={(e) => setC({ ...c, avoidVocals: e.target.checked })} /> {label("No vocals", "avoidVocals")}
       </label>
       <fieldset className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-4">
-        <legend className="pb-1 text-xs text-muted-foreground">Minutes per section</legend>
+        <legend className="pb-1 text-xs text-muted-foreground">{label("Minutes per section", "sections")}</legend>
         {SECTIONS.map((s) => (
           <label key={s} className="flex flex-col gap-1 text-xs text-muted-foreground">{s}
             <Input className="h-8 w-20" type="number" min={0} value={c.sections[s]} onChange={(e) => setC({ ...c, sections: { ...c.sections, [s]: num(e.target.value) } })} />

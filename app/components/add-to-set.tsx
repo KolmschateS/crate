@@ -7,22 +7,23 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { plural, send, useJson } from "@/lib/client";
-import { appendTracks, type SetsPage } from "@/lib/sets";
+import { SECTIONS, appendTracks, type Section, type SetsPage } from "@/lib/sets";
 
 export const today = () => new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD, local
 
-/** A popover to add library tracks `ids` to a set, or to a new one. */
+/** A popover to add library tracks `ids` to a set, or to a new one: at the end of the set or of a chosen section. */
 export function AddToSet({ ids, label = "Add to set", size = "sm", disabled }: { ids: string[]; label?: string; size?: "sm" | "xs"; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [section, setSection] = useState<Section | "">("");
   const page = useJson<SetsPage>(open ? "/api/sets" : null);
   const sets = Object.entries(page.data?.sets ?? {}).sort(([, a], [, b]) => b.date.localeCompare(a.date));
 
   const add = async (id?: string) => {
     const s = id ? page.data!.sets[id] : { name: name.trim(), date: today(), description: "", tracks: [] };
     setBusy(true);
-    const r = await send<{ error?: string }>("/api/sets", { ...(id ? { id } : {}), name: s.name, date: s.date, description: s.description, tracks: appendTracks(s.tracks, ids) }, "PUT");
+    const r = await send<{ error?: string }>("/api/sets", { ...(id ? { id } : {}), name: s.name, date: s.date, description: s.description, tracks: appendTracks(s.tracks, ids, section || undefined) }, "PUT");
     setBusy(false);
     if (!r.ok) return toast.error("Could not add to the set", { description: r.data.error });
     toast.success(`Added to ${s.name}`, { description: plural(ids.length, "track") });
@@ -36,6 +37,14 @@ export function AddToSet({ ids, label = "Add to set", size = "sm", disabled }: {
         <ListPlus /> {label}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-64">
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          Section
+          <select aria-label="Section" className="h-7 min-w-0 flex-1 rounded-md border bg-background px-1 text-sm text-foreground" value={section}
+            onChange={(e) => setSection(e.target.value as Section | "")}>
+            <option value="">End of the set</option>
+            {SECTIONS.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </label>
         {!page.data ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
         ) : (

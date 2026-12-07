@@ -1,5 +1,5 @@
 """Gig sets in .crate/sets.json: {sets: {<id>: {name, date, description, constraints?, createdAt, updatedAt, tracks:
-[{id, section, note, locked?, why?, alts?}]}}}; constraints, locked, why and alts come from the gig planner (crate/gig.py). Tracks are digital library tracks (library.json ids). Written under a flock, like the other stores."""
+[{id, section, note, locked?, why?, alts?}], excluded?}}}; constraints, locked, why and alts come from the gig planner (crate/gig.py). Tracks are digital library tracks (library.json ids). Written under a flock, like the other stores."""
 
 import re
 import secrets
@@ -38,6 +38,9 @@ def check(body, library):
         return "description must be at most 1000 characters"
     if not isinstance(body.get("constraints", {}), dict):
         return "constraints must be an object"
+    ex = body.get("excluded", [])
+    if not (isinstance(ex, list) and len(ex) <= 500 and all(isinstance(i, str) for i in ex)):
+        return "excluded must be a list of at most 500 track ids"
     tracks = body.get("tracks")
     if not isinstance(tracks, list) or len(tracks) > 500:
         return "tracks must be a list of at most 500 tracks"
@@ -79,6 +82,7 @@ def save_set(cfg, body):
             "date": body["date"],
             "description": body.get("description", ""),
             **({"constraints": c} if (c := body.get("constraints", old.get("constraints"))) else {}),
+            **({"excluded": e} if (e := body.get("excluded", old.get("excluded"))) else {}),
             "createdAt": old.get("createdAt", now),
             "updatedAt": now,
             "tracks": tracks,

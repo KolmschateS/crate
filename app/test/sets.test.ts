@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { appendTracks, flowData, keysMix, moveTrack, rankNext, totalTime, transition, type SetInfo, type SetTrack } from "@/lib/sets";
+import { appendTracks, fitsStyle, flowData, hintParts, keysMix, moveTrack, nudge, rankNext, setStyle, totalTime, transition, type GigSet, type SetInfo, type SetTrack } from "@/lib/sets";
 
 const tr = (id: string, section: SetTrack["section"]): SetTrack => ({ id, section, note: "" });
 const info = (bpm: number | null, key: string | null, energy: number | null, duration = 300): SetInfo =>
-  ({ artist: "A", title: "T", bpm, key, energy, family: null, duration, inRekordbox: true });
+  ({ artist: "A", title: "T", bpm, key, energy, family: null, tags: [], duration, inRekordbox: true });
 const ids = (ts: SetTrack[]) => ts.map((t) => `${t.id}:${t.section}`);
 
 describe("reorder and sections", () => {
@@ -72,5 +72,53 @@ describe("next track and add to set", () => {
   it("appends new tracks in the last track's section, once each", () => {
     expect(ids(appendTracks([], ["a", "b", "a"]))).toEqual(["a:opener", "b:opener"]);
     expect(ids(appendTracks([tr("a", "opener"), tr("b", "middle")], ["b", "c"]))).toEqual(["a:opener", "b:middle", "c:middle"]);
+  });
+  it("adds to the end of a chosen section, or right after a row in its section", () => {
+    const set = [tr("a", "opener"), tr("b", "middle"), tr("c", "middle"), tr("d", "close")];
+    expect(ids(appendTracks(set, ["x"], "middle"))).toEqual(["a:opener", "b:middle", "c:middle", "x:middle", "d:close"]);
+    expect(ids(appendTracks(set, ["x"], "start"))).toEqual(["a:opener", "x:start", "b:middle", "c:middle", "d:close"]);
+    expect(ids(appendTracks(set, ["x"], undefined, 1))).toEqual(["a:opener", "b:middle", "x:middle", "c:middle", "d:close"]);
+  });
+});
+
+describe("arrow-key reorder", () => {
+  const set = [tr("a", "opener"), tr("b", "middle"), tr("c", "middle")];
+  it("swaps with the neighbour in the same section", () => {
+    expect(nudge(set, 2, -1)).toEqual({ tracks: [tr("a", "opener"), tr("c", "middle"), tr("b", "middle")], at: 1 });
+  });
+  it("crosses into the next section (empty ones too) at its edge", () => {
+    expect(ids(nudge(set, 1, -1)!.tracks)).toEqual(["a:opener", "b:start", "c:middle"]);
+    expect(ids(nudge(set, 0, 1)!.tracks)).toEqual(["a:start", "b:middle", "c:middle"]);
+    expect(ids(nudge(set, 2, 1)!.tracks)).toEqual(["a:opener", "b:middle", "c:end"]);
+    expect(nudge(set, 0, -1)).toBeNull();
+    expect(nudge([tr("z", "close")], 0, 1)).toBeNull();
+  });
+});
+
+describe("transition labels", () => {
+  it("names the BPM change, the key fit and the energy step", () => {
+    expect(hintParts(info(120, "8A", 2), info(127.56, "9A", 3)).map((p) => p.label)).toEqual(["BPM +6.3%", "key ✓ compatible", "energy +1"]);
+    expect(hintParts(info(120, "8A", 2), info(120, "3B", 2)).map((p) => [p.label, p.warn])).toEqual([["BPM 0%", false], ["key ✗ clash", true]]);
+    expect(hintParts(info(null, null, null), info(120, null, null))).toEqual([]);
+  });
+});
+
+describe("the set's style for suggestions", () => {
+  const gig = (tracks: SetTrack[], constraints?: Partial<NonNullable<GigSet["constraints"]>>) =>
+    ({ name: "x", date: "2026-12-12", description: "", createdAt: "", updatedAt: "", tracks, ...(constraints ? { constraints } : {}) }) as GigSet;
+  const fam = (family: string | null, tags: string[] = []) => ({ ...info(125, "8A", 3), family, tags });
+  it("takes the families, avoided styles and vocals from the constraints", () => {
+    const s = setStyle(gig([], { families: { techno: 1 }, styles: { include: [], avoid: ["peak"] }, avoidVocals: true }), {});
+    expect(s).toEqual({ families: ["techno"], avoid: ["peak", "vocal"] });
+    expect(fitsStyle(fam("techno"), s)).toBe(true);
+    expect(fitsStyle(fam("house"), s)).toBe(false);
+    expect(fitsStyle(fam("techno", ["vocal"]), s)).toBe(false);
+    expect(fitsStyle(fam(null), s)).toBe(true); // untagged: the sound match decides
+  });
+  it("else takes the families most of the set's tracks have", () => {
+    const infos = { a: fam("techno"), b: fam("techno"), c: fam("house"), d: fam(null) };
+    expect(setStyle(gig(["a", "b", "c", "d"].map((i) => tr(i, "middle"))), infos)).toEqual({ families: ["techno"], avoid: [] });
+    expect(setStyle(gig([]), {})).toEqual({ families: [], avoid: [] });
+    expect(fitsStyle(fam("house"), { families: [], avoid: [] })).toBe(true);
   });
 });

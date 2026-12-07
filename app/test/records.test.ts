@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { soulseekQuery } from "@/lib/soulseek";
 import { haveIn, matchKey } from "@/lib/have";
-import { L7160, labelSlots, rpmText, sides, styleAbbr } from "@/lib/labels";
+import { countText, filterWants, haveText } from "@/lib/wantlist";
+import type { Have, WantItem } from "@/lib/types";
+import { L7160, camelot, copyTags, parseBpm, conditionText, familyBar, footerText, labelSlots, mainFamily, recordTags, rpmText, sides, trackMarks, vinylGlyph, withoutLegacy } from "@/lib/labels";
 
 describe("soulseekQuery", () => {
   it("joins artist and album title", () => {
@@ -109,7 +111,117 @@ describe("L7160 labels", () => {
     expect(rpmText({}, ["A"])).toBe("");
     expect(rpmText(undefined, ["A"])).toBe("");
   });
-  it("abbreviates styles", () => {
-    expect(["Deep House", "Techno", "Acid", "Tech-House"].map(styleAbbr)).toEqual(["DH", "Tech", "Acid", "TH"]);
+  it("marks a track with its family symbols in family order, and V when it is vocal", () => {
+    const fams = [{ name: "house", symbol: "▲", color: "#eab308" }, { name: "techno", symbol: "●", color: "#3b82f6" }];
+    expect(trackMarks(["techno", "deep", "house", "vocal"], fams)).toEqual({ symbols: ["▲", "●"], vocal: true });
+    expect(trackMarks([], fams)).toEqual({ symbols: [], vocal: false });
+  });
+  it("splits the top edge into family colour segments by track count, largest first", () => {
+    const fams = [{ name: "house", symbol: "▲", color: "#e" }, { name: "techno", symbol: "●", color: "#b" }];
+    expect(familyBar({ house: 1, techno: 3 }, fams)).toEqual([
+      { name: "techno", color: "#b", x: 0, width: 47.63 },
+      { name: "house", color: "#e", x: 47.63, width: 15.88 },
+    ]);
+    expect(familyBar({}, fams)).toEqual([]);
+  });
+  it("puts the condition and the note on the bottom line", () => {
+    expect(footerText({ media: "Very Good Plus (VG+)", sleeve: "Very Good (VG)" }, { note: "small skip B2" })).toBe("VG+/VG · small skip B2");
+    expect(footerText(undefined, {})).toBe("");
+  });
+  it("aggregates the noted tracks into the record's glyph", () => {
+    const g = vinylGlyph({ tracks: { A1: { tags: ["techno", "e4"], bpm: "128" }, B1: { tags: ["techno", "dark"], bpm: "" } } });
+    expect(g).toMatchObject({ tags: { techno: 2 }, tracks: 2, bpm: 128, energy: 4, mood: "dark" });
+  });
+  it("prints the Discogs grades short, media/sleeve", () => {
+    expect(conditionText({ media: "Very Good Plus (VG+)", sleeve: "Very Good (VG)" })).toBe("VG+/VG");
+    expect(conditionText({ media: "Near Mint (NM or M-)", sleeve: "Generic" })).toBe("NM/Generic");
+    expect(conditionText({ media: "Mint (M)", sleeve: null })).toBe("M");
+    expect(conditionText({ media: null, sleeve: "No Cover" })).toBe("/No Cover");
+    expect(conditionText(undefined)).toBe("");
+  });
+  it("picks the family most of the record's tracks carry, and lists the tracks' tags once", () => {
+    expect(mainFamily({ house: 1, techno: 3 })).toBe("techno");
+    expect(mainFamily({})).toBeUndefined();
+    expect(recordTags({ tracks: { A1: { tags: ["house", "deep"] }, B1: { tags: ["deep", "acid"] }, B2: {} } })).toEqual(["house", "deep", "acid"]);
+  });
+});
+
+describe("withoutLegacy (vinyl note before a save)", () => {
+  const note = { family: "house", styles: ["deep"], rpm: { A: 33 }, tracks: { A1: { tags: ["house", "deep"] } } };
+  it("drops the old record-wide family and styles once the record has tracks", () => {
+    expect(withoutLegacy(note, [{ position: "A1" }])).toEqual({ rpm: { A: 33 }, tracks: { A1: { tags: ["house", "deep"] } } });
+  });
+  it("keeps them while the tracklist is unknown or empty (the engine has not moved them yet)", () => {
+    expect(withoutLegacy(note, null)).toEqual(note);
+    expect(withoutLegacy(note, [])).toEqual(note);
+  });
+});
+
+describe("vinyl BPM and key", () => {
+  it("accepts a BPM of 60–200 with one decimal, as a clean string", () => {
+    expect(parseBpm("124")).toBe("124");
+    expect(parseBpm(" 124.5 ")).toBe("124.5");
+    expect(parseBpm("60")).toBe("60");
+    expect(parseBpm("200")).toBe("200");
+    expect(parseBpm("124.0")).toBe("124");
+    expect(parseBpm("")).toBe("");
+  });
+  it("rejects other BPMs", () => {
+    for (const b of ["59.9", "200.1", "12x", "124.55", "abc", "1e2", "-90", "."]) expect(parseBpm(b)).toBeNull();
+  });
+  it("normalises Camelot and standard notation to Camelot", () => {
+    expect(camelot("8a")).toBe("8A");
+    expect(camelot("12B")).toBe("12B");
+    expect(camelot("Am")).toBe("8A");
+    expect(camelot("F#m")).toBe("11A");
+    expect(camelot("Db")).toBe("3B");
+    expect(camelot("C")).toBe("8B");
+    expect(camelot("Ebm")).toBe("2A");
+    expect(camelot("A minor")).toBe("8A");
+    expect(camelot("Amin")).toBe("8A");
+    expect(camelot("C major")).toBe("8B");
+    expect(camelot("Dbmaj")).toBe("3B");
+    expect(camelot("")).toBe("");
+  });
+  it("rejects other keys", () => {
+    for (const k of ["13A", "0B", "H", "8C", "Amm", "xx"]) expect(camelot(k)).toBeNull();
+  });
+});
+
+describe("copy tags to all tracks", () => {
+  it("gives every position the source track's tags and keeps their other fields", () => {
+    const tracks = { A1: { tags: ["house", "e3"], bpm: "124" }, A2: { tags: ["techno"], star: true } };
+    expect(copyTags(tracks, "A1", ["A1", "A2", "B1"])).toEqual({
+      A1: { tags: ["house", "e3"], bpm: "124" },
+      A2: { tags: ["house", "e3"], star: true },
+      B1: { tags: ["house", "e3"] },
+    });
+  });
+});
+
+describe("wantlist filters", () => {
+  const w = (id: string, extra: Partial<WantItem> = {}): WantItem => ({
+    id, artist: "A", title: id, label: "L", catno: null, year: 2001, formats: [], styles: [], thumb: null, uri: "", liked: false, have: null, tracks: null, ...extra,
+  });
+  const none = { q: "", label: "", year: "", liked: false, missing: false };
+  it("keeps releases with any missing track under Not yet in my library", () => {
+    const items = [w("all", { have: "library" }), w("part", { have: null }), w("open", { have: "library" })];
+    expect(filterWants(items, { ...none, missing: true }, new Set()).map((i) => i.id)).toEqual(["part"]);
+  });
+  it("never drops a release the user opened", () => {
+    const items = [w("all", { have: "library" }), w("open", { have: "library" })];
+    expect(filterWants(items, { ...none, missing: true }, new Set(["open"])).map((i) => i.id)).toEqual(["open"]);
+  });
+  it("shows owned/total for a partly owned release and in library only when all are", () => {
+    const t = (have: Have) => ({ position: "A1", title: "t", artist: "A", remix: null, have });
+    expect(haveText(w("x", { tracks: [t("library"), t(null), t("library"), t("library")] }))).toBe("3/4 in library");
+    expect(haveText(w("x", { have: "library", tracks: [t("library")] }))).toBe("in library");
+    expect(haveText(w("x", { have: "inbox", tracks: [t("inbox")] }))).toBe("in inbox");
+    expect(haveText(w("x"))).toBeNull();
+  });
+  it("counts the filtered releases against the total", () => {
+    expect(countText(42, 688)).toBe("42 of 688 releases");
+    expect(countText(688, 688)).toBe("688 releases");
+    expect(countText(1, 1)).toBe("1 release");
   });
 });

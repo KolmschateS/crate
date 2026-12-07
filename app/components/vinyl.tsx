@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ExternalLink, Printer, RefreshCw, Search, Star, X } from "lucide-react";
+import { ExternalLink, Printer, RefreshCw, Search, Star, Tags } from "lucide-react";
 import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,18 +13,31 @@ import { ago } from "@/components/library";
 import { useTracklist } from "@/components/wantlist";
 import { useJobs } from "@/components/jobs";
 import { plural, safeUrl, send, useJson } from "@/lib/client";
-import { sides } from "@/lib/labels";
+import { TagChips } from "@/components/tag-editor";
+import { Fingerprint, FingerprintLegend } from "@/components/fingerprint";
+import { describeGlyph, type Compass } from "@/lib/fingerprint";
+import { camelot, copyTags, parseBpm, recordTags, sides, vinylGlyph, withoutLegacy } from "@/lib/labels";
 import { usePrintQueue } from "@/lib/print-queue";
-import type { Family, TrackNote, Vinyl, VinylItem, VinylNote } from "@/lib/types";
+import { DEFAULT_TAG_SETS, toggleIn } from "@/lib/rekordbox";
+import type { TagSets, TrackNote, Vinyl, VinylItem, VinylNote } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const RPMS = [33, 45];
 
-function Detail({ item, families, reload }: { item: VinylItem; families: Family[]; reload: () => void }) {
+export function Detail({ item, tags, sets, compass = null, reload }: { item: VinylItem; tags: Record<string, string[]>; sets: TagSets; compass?: Compass | null; reload: () => void }) {
   const [note, setNote] = useState<VinylNote>(item.note);
-  const [style, setStyle] = useState("");
+  const [openTrack, setOpenTrack] = useState<string | null>(null);
+  const [source, setSource] = useState<string | null>(null);
+  // What is typed in a BPM or key field; saved (normalised) on blur only when valid.
+  const [draft, setDraft] = useState<Record<string, string>>({});
   const loading = useTracklist(item.id, !item.tracks, reload);
   const dirty = useRef(false);
+  // Once the tracklist arrives the engine has moved the old family/styles onto the tracks: take its track tags.
+  const [hadTracks, setHadTracks] = useState(!!item.tracks);
+  if (!hadTracks && item.tracks) {
+    setHadTracks(true);
+    setNote((n) => ({ ...withoutLegacy(n, item.tracks), tracks: item.note.tracks }));
+  }
 
   useEffect(() => {
     if (!dirty.current) return;
@@ -39,17 +52,38 @@ function Detail({ item, families, reload }: { item: VinylItem; families: Family[
 
   const change = (patch: Partial<VinylNote>) => {
     dirty.current = true;
-    setNote((n) => ({ ...n, ...patch }));
+    setNote((n) => ({ ...withoutLegacy(n, item.tracks), ...patch }));
   };
   const setTrack = (pos: string, patch: Partial<TrackNote>) => change({ tracks: { ...note.tracks, [pos]: { ...note.tracks?.[pos], ...patch } } });
-  const styles = note.styles ?? [];
-  const addStyle = (s: string) => {
-    const v = s.trim().slice(0, 40);
-    if (v && !styles.includes(v)) change({ styles: [...styles, v] });
-    setStyle("");
+  const trackTags = (pos: string) => note.tracks?.[pos]?.tags ?? [];
+  const positions = [...new Set((item.tracks ?? []).map((t) => t.position))];
+  const editing = item.tracks?.find((t, i) => `${t.position}-${i}` === openTrack)?.position;
+  const from = source ?? editing ?? positions[0];
+  const copyAll = () => {
+    const before = note.tracks;
+    change({ tracks: copyTags(note.tracks, from, positions) });
+    toast.success(`Tags of ${from} copied to all tracks`, { action: { label: "Undo", onClick: () => change({ tracks: before }) } });
+  };
+  // BPM and key: what is typed shows until blur; only a valid value is saved, normalised (key as Camelot).
+  const valid = (k: "bpm" | "key", v: string) => (k === "bpm" ? parseBpm(v) : camelot(v));
+  const shown = (pos: string, k: "bpm" | "key") => {
+    const stored = note.tracks?.[pos]?.[k] ?? "";
+    return draft[`${pos}:${k}`] ?? (k === "key" ? camelot(stored) || stored : stored);
+  };
+  const type = (pos: string, k: "bpm" | "key", v: string) => {
+    const clean = valid(k, v);
+    setDraft({ ...draft, [`${pos}:${k}`]: v });
+    if (clean != null && clean !== (note.tracks?.[pos]?.[k] ?? "")) setTrack(pos, { [k]: clean });
+  };
+  const settle = (pos: string, k: "bpm" | "key") => {
+    if (valid(k, shown(pos, k)) == null) return;
+    const rest = { ...draft };
+    delete rest[`${pos}:${k}`];
+    setDraft(rest);
   };
   const groups = sides(item.tracks ?? []);
   const sideNames = groups.length && groups[0][0] ? groups.map(([s]) => s) : groups.length ? [] : ["A", "B"];
+  const glyph = vinylGlyph(note);
 
   return (
     <>
@@ -63,31 +97,25 @@ function Detail({ item, families, reload }: { item: VinylItem; families: Family[
         )}
       </SheetHeader>
       <div className="space-y-6 px-5 py-5">
-        <Section title="Family">
-          <div className="flex flex-wrap gap-1">
-            {families.map((f) => (
-              <Button key={f.name} size="sm" variant={note.family === f.name ? "secondary" : "ghost"} aria-pressed={note.family === f.name}
-                onClick={() => change({ family: note.family === f.name ? undefined : f.name })}>
-                <span aria-hidden>{f.symbol}</span> {f.name}
-              </Button>
-            ))}
-          </div>
-        </Section>
-        <Section title="Styles">
-          <div className="flex flex-wrap items-center gap-1">
-            {styles.map((s) => (
-              <span key={s} className="inline-flex h-6 items-center gap-1 rounded-md bg-muted px-2 text-xs">
-                {s}
-                <button aria-label={`Remove ${s}`} onClick={() => change({ styles: styles.filter((x) => x !== s) })}><X className="size-3" /></button>
-              </span>
-            ))}
-            {item.styles.filter((s) => !styles.includes(s)).map((s) => (
-              <button key={s} onClick={() => addStyle(s)} className="h-6 rounded-md px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground">+ {s}</button>
-            ))}
-          </div>
-          <Input aria-label="Add a style" placeholder="Add a style" className="h-8" value={style} maxLength={40}
-            onChange={(e) => setStyle(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") addStyle(style); }} />
-        </Section>
+        {compass && recordTags(note).length > 0 && (
+          <Section title="Fingerprint">
+            <div className="flex items-center gap-4">
+              <Fingerprint glyph={glyph} compass={compass} size={120} />
+              <p className="min-w-0 flex-1 text-sm text-muted-foreground">{describeGlyph(glyph, compass)}</p>
+              <FingerprintLegend />
+            </div>
+          </Section>
+        )}
+        {(item.condition || item.discogsNotes) && (
+          <Section title="Condition">
+            {item.condition && (
+              <p className="text-sm">
+                {[item.condition.media && `Media ${item.condition.media}`, item.condition.sleeve && `Sleeve ${item.condition.sleeve}`].filter(Boolean).join(" · ")}
+              </p>
+            )}
+            {item.discogsNotes && <p className="text-sm whitespace-pre-line text-muted-foreground">{item.discogsNotes}</p>}
+          </Section>
+        )}
         {sideNames.length > 0 && (
           <Section title="RPM">
             <div className="flex flex-wrap gap-4">
@@ -114,21 +142,54 @@ function Detail({ item, families, reload }: { item: VinylItem; families: Family[
         <Section title="Tracks">
           {loading && <p className="text-sm text-muted-foreground">Loading tracklist…</p>}
           {item.tracks?.length === 0 && <p className="text-sm text-muted-foreground">No tracklist on Discogs.</p>}
+          {item.styles.length > 0 && <p className="text-xs text-muted-foreground">Discogs: {item.styles.join(" · ")}</p>}
+          {positions.length > 1 && (
+            <div className="flex items-center gap-2 text-sm">
+              <span className="text-muted-foreground">Copy tags of</span>
+              <select aria-label="Copy the tags of track" className="h-7 rounded-md border bg-background px-1.5 text-xs" value={from} onChange={(e) => setSource(e.target.value)}>
+                {positions.map((p) => <option key={p} value={p}>{p}</option>)}
+              </select>
+              <Button variant="ghost" size="sm" disabled={!trackTags(from).length} onClick={copyAll}>
+                <Tags /> Apply to all tracks
+              </Button>
+            </div>
+          )}
           <ul className="space-y-1">
             {item.tracks?.map((t, i) => {
               const tn = note.tracks?.[t.position] ?? {};
+              const key = `${t.position}-${i}`;
+              const mine = tn.tags ?? [];
+              const bpm = shown(t.position, "bpm"), keyName = shown(t.position, "key");
+              const bpmError = valid("bpm", bpm) == null, keyError = valid("key", keyName) == null;
               return (
-                <li key={`${t.position}-${i}`} className="flex items-center gap-2 text-sm">
-                  <span className="w-8 shrink-0 text-xs text-muted-foreground tabular-nums">{t.position}</span>
-                  <span className="min-w-0 flex-1 truncate">{t.title}</span>
-                  <Input aria-label={`BPM of ${t.position}`} placeholder="BPM" className="h-7 w-16 text-xs tabular-nums" maxLength={7} inputMode="decimal"
-                    value={tn.bpm ?? ""} onChange={(e) => setTrack(t.position, { bpm: e.target.value })} />
-                  <Input aria-label={`Key of ${t.position}`} placeholder="Key" className="h-7 w-14 text-xs" maxLength={4}
-                    value={tn.key ?? ""} onChange={(e) => setTrack(t.position, { key: e.target.value })} />
-                  <Button variant="ghost" size="icon-sm" aria-label={`Best track ${t.position}`} aria-pressed={!!tn.star}
-                    onClick={() => setTrack(t.position, { star: !tn.star })}>
-                    <Star className={cn(tn.star ? "fill-current" : "text-muted-foreground")} />
-                  </Button>
+                <li key={key} className="space-y-1">
+                  <div className="flex items-center gap-2 text-sm">
+                    <span className="w-8 shrink-0 text-xs text-muted-foreground tabular-nums">{t.position}</span>
+                    <span className="min-w-0 flex-1 truncate">{t.title}</span>
+                    <Input aria-label={`BPM of ${t.position}`} placeholder="BPM" className="h-7 w-16 text-xs tabular-nums" maxLength={7} inputMode="decimal"
+                      value={bpm} aria-invalid={bpmError || undefined} onChange={(e) => type(t.position, "bpm", e.target.value)} onBlur={() => settle(t.position, "bpm")} />
+                    <Input aria-label={`Key of ${t.position}`} placeholder="Key" className="h-7 w-14 text-xs" maxLength={4}
+                      value={keyName} aria-invalid={keyError || undefined} onChange={(e) => type(t.position, "key", e.target.value)} onBlur={() => settle(t.position, "key")} />
+                    <Button variant="ghost" size="icon-sm" className="max-sm:size-10" aria-label={`Best track ${t.position}`} aria-pressed={!!tn.star}
+                      onClick={() => setTrack(t.position, { star: !tn.star })}>
+                      <Star className={cn(tn.star ? "fill-current" : "text-muted-foreground")} />
+                    </Button>
+                    <Button variant="ghost" size="icon-sm" className="max-sm:size-10" aria-label={`Tags of ${t.position}`} aria-expanded={openTrack === key}
+                      onClick={() => setOpenTrack(openTrack === key ? null : key)}>
+                      <Tags className={cn(!mine.length && "text-muted-foreground")} />
+                    </Button>
+                  </div>
+                  {(bpmError || keyError) && (
+                    <p role="alert" className="pl-10 text-xs text-destructive">
+                      {[bpmError && "BPM must be 60–200, one decimal at most", keyError && "Key must be Camelot (1A–12B) or like Am, F#m, Db"].filter(Boolean).join(" · ")}. Not saved.
+                    </p>
+                  )}
+                  {mine.length > 0 && <p className="pl-10 text-xs text-muted-foreground">{mine.join(" · ")}</p>}
+                  {openTrack === key && (
+                    <div className="pb-2 pl-10">
+                      <TagChips compact vocab={tags} sets={sets} on={mine} families={{}} onToggle={(n, rv) => setTrack(t.position, { tags: toggleIn(mine, n, rv) })} />
+                    </div>
+                  )}
                 </li>
               );
             })}
@@ -150,7 +211,7 @@ export function VinylView() {
   const [openId, setOpenId] = useState<string | null>(null);
   const syncing = jobs.vinyl?.status === "running";
   const items = useMemo(() => data?.items ?? [], [data]);
-  const families = data?.families ?? [];
+  const compass = data?.compass ?? null;
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return needle ? items.filter((i) => [i.artist, i.title, i.label, i.catno].some((v) => (v ?? "").toLowerCase().includes(needle))) : items;
@@ -195,14 +256,17 @@ export function VinylView() {
       <ul>
         {data && shown.length === 0 && <li className="py-10 text-center text-sm text-muted-foreground">No records match.</li>}
         {shown.map((i) => {
-          const fam = families.find((f) => f.name === i.note.family);
           const inQueue = queue.includes(i.id);
           return (
             <li key={i.id} className="flex items-center gap-2 border-b border-border/40 py-1.5 [content-visibility:auto]">
-              <input type="checkbox" className="size-4 shrink-0 accent-foreground" aria-label={`Print a label for ${i.artist} – ${i.title}`} checked={inQueue}
-                onChange={() => setQueue(inQueue ? queue.filter((x) => x !== i.id) : [...queue, i.id])} />
+              <label className="flex shrink-0 items-center justify-center max-sm:size-10">
+                <input type="checkbox" className="size-4 accent-foreground" aria-label={`Print a label for ${i.artist} – ${i.title}`} checked={inQueue}
+                  onChange={() => setQueue(inQueue ? queue.filter((x) => x !== i.id) : [...queue, i.id])} />
+              </label>
               <button onClick={() => setOpenId(i.id)} className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-muted/50">
-                <span className="w-4 shrink-0 text-center text-muted-foreground" title={fam?.name}>{fam?.symbol}</span>
+                <span className="flex size-7 shrink-0 items-center justify-center">
+                  {compass && recordTags(i.note).length > 0 && <Fingerprint glyph={vinylGlyph(i.note)} compass={compass} size={28} />}
+                </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm">{i.artist} – {i.title}</span>
                   <span className="block truncate text-xs text-muted-foreground">{[i.label, i.catno, i.year, i.folder].filter(Boolean).join(" · ")}</span>
@@ -214,7 +278,7 @@ export function VinylView() {
       </ul>
       <Sheet open={!!selected} onOpenChange={(o) => !o && setOpenId(null)}>
         <SheetContent side="right" className="gap-0 overflow-y-auto p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl" initialFocus={false}>
-          {selected && <Detail key={selected.id} item={selected} families={families} reload={reload} />}
+          {selected && <Detail key={selected.id} item={selected} tags={data?.tags ?? {}} sets={data?.tagSets ?? DEFAULT_TAG_SETS} compass={compass} reload={reload} />}
         </SheetContent>
       </Sheet>
     </div>

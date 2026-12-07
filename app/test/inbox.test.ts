@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FILTERS, needsLookup, isUnmatched, releaseInfo } from "@/lib/inbox";
+import { FILTERS, applyPrompt, approvedPairs, needsLookup, isUnmatched, nextId, releaseInfo } from "@/lib/inbox";
 import type { InboxTrack } from "@/lib/types";
 
 const t = (over: Partial<InboxTrack>): InboxTrack => ({ id: "x", status: "proposed", ...over });
@@ -49,5 +49,49 @@ describe("releaseInfo", () => {
   });
   it("reports nothing when neither Discogs nor research has release info", () => {
     expect(releaseInfo(t({ proposal: { genre: "Techno" } }))).toEqual({ kind: "none" });
+  });
+});
+
+describe("duplicates", () => {
+  it("the Duplicates tab holds only open duplicates, like the Skip-all button", () => {
+    expect(FILTERS.duplicates.test(t({ duplicate_of: "/x.mp3" }))).toBe(true);
+    expect(FILTERS.duplicates.test(t({ duplicate_of: "/x.mp3", answer: "skip" }))).toBe(false);
+    expect(FILTERS.duplicates.test(t({ duplicate_of: "/lib/x.aiff", inLibrary: true, status: "in_library" }))).toBe(false);
+  });
+  it("a duplicate whose twin was skipped or quarantined (keep this one) is resolved", () => {
+    const dupe = t({ id: "d", duplicate_of: "/x.mp3", duplicateId: "x" });
+    expect(FILTERS.duplicates.test(dupe, 0, [dupe, t({ id: "x", answer: "skip" })])).toBe(false);
+    expect(FILTERS.duplicates.test(dupe, 0, [dupe, t({ id: "x", answer: "quarantine" })])).toBe(false);
+    expect(FILTERS.duplicates.test(dupe, 0, [dupe, t({ id: "x", answer: "approve" })])).toBe(true);
+  });
+  it("both copies approved: the pair is counted once and stays in the Duplicates tab", () => {
+    const all = [
+      t({ id: "x", answer: "approve" }), t({ id: "d", duplicate_of: "/x.mp3", duplicateId: "x", answer: "edit" }),
+      t({ id: "e", duplicate_of: "/x.mp3", duplicateId: "x" }), t({ id: "y", answer: "approve" }),
+      t({ id: "f", duplicate_of: "/y.mp3", duplicateId: "y", answer: "approve", status: "applied" }),
+    ];
+    expect(approvedPairs(all).map(([a, b]) => [a.id, b.id])).toEqual([["d", "x"]]);
+    expect(all.filter(FILTERS.duplicates.test).map((x) => x.id)).toEqual(["d", "e"]);
+  });
+  it("the Apply prompt asks to keep one copy of a pair approved twice", () => {
+    expect(applyPrompt(4, 0, "/dj", 2)).toBe("Move 4 approved tracks into /dj as AIFF? 2 duplicate pairs both approved — keep one?");
+    expect(applyPrompt(4, 0, "/dj", 1)).toMatch(/1 duplicate pair both approved — keep one\?$/);
+  });
+});
+
+describe("nextId", () => {
+  const list = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  it("moves to the next track, or the previous one at the end", () => {
+    expect(nextId(list, "a")).toBe("b");
+    expect(nextId(list, "c")).toBe("b");
+    expect(nextId([{ id: "a" }], "a")).toBeNull();
+    expect(nextId(list, "gone")).toBeNull();
+  });
+});
+
+describe("applyPrompt", () => {
+  it("says how many tracks move where", () => {
+    expect(applyPrompt(22, 3, "~/Music/DJ")).toBe("Move 22 approved tracks into ~/Music/DJ as AIFF and 3 to quarantine?");
+    expect(applyPrompt(1, 0, "~/Music/DJ")).toBe("Move 1 approved track into ~/Music/DJ as AIFF?");
   });
 });

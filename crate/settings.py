@@ -30,8 +30,51 @@ DEFAULTS = {
         "ambient": {"color": "Aqua", "symbol": "○"},
         "function": {"color": "Green", "symbol": "★"},
     },
+    # Crate's tag sets: tags rekordbox-write adds inside an existing My Tag category (Rekordbox allows at most 4
+    # categories and 128 tags); `oneOf` sets keep one tag per track.
+    "tagSets": {
+        "energy": {"category": "use", "tags": ["e1", "e2", "e3", "e4", "e5"], "oneOf": True},
+        "mood": {"category": "sound", "tags": ["dark", "neutral", "bright"], "oneOf": True},
+        "mix": {"category": "use", "tags": ["tool", "track", "long intro", "long outro"], "oneOf": False},
+    },
+    # The audio model behind "sounds like", mix and tag suggestions (crate analyze).
+    "audioModel": "effnet",
+    # Discogs style (effnet's genre_discogs400 head) -> My Tags it suggests; tags missing from the vocabulary are skipped.
+    "styleMap": {
+        "Techno": ["techno"],
+        "Dub Techno": ["techno", "dub"],
+        "Minimal Techno": ["techno", "minimal"],
+        "Deep Techno": ["techno", "deep"],
+        "Hard Techno": ["techno", "hard"],
+        "Industrial": ["industrial"],
+        "House": ["house"],
+        "Deep House": ["house", "deep"],
+        "Acid House": ["house", "acid"],
+        "Tech House": ["house", "tech"],
+        "Progressive House": ["house", "progressive"],
+        "Tribal House": ["house", "tribal"],
+        "Garage House": ["house", "garage"],
+        "Ghetto House": ["house", "ghetto"],
+        "UK Garage": ["garage"],
+        "Electro": ["electro"],
+        "Breakbeat": ["break"],
+        "Breaks": ["break"],
+        "Broken Beat": ["break", "broken"],
+        "Jungle": ["break", "jungle"],
+        "Ambient": ["ambient"],
+        "Trance": ["trance"],
+        "Progressive Trance": ["trance", "progressive"],
+        "Psy-Trance": ["trance", "psy"],
+        "Goa Trance": ["trance", "psy"],
+        "Acid": ["acid"],
+        "Minimal": ["minimal"],
+        "Dub": ["dub"],
+        "Disco": ["disco"],
+        "Italo-Disco": ["disco"],
+        "Experimental": ["experimental"],
+    },
 }
-NOT_PATHS = ("sources", "bandcampFan", "families")
+NOT_PATHS = ("sources", "bandcampFan", "families", "tagSets", "audioModel", "styleMap")
 
 
 def expand(p):
@@ -54,6 +97,9 @@ def load(path=DEFAULT_PATH):
     s = {k: expand(data[k]) for k in DEFAULTS if k not in NOT_PATHS}
     s["sources"] = [expand(p) for p in data["sources"]]
     s["bandcampFan"] = data["bandcampFan"]
+    s["audioModel"] = data["audioModel"]
+    s["styleMap"] = data["styleMap"]
+    s["tagSets"] = data["tagSets"]
     s["families"] = fams = data["families"]
     if not isinstance(fams, dict) or any(
         not isinstance(f, dict) or f.get("color") not in COLORS.values() for f in fams.values()

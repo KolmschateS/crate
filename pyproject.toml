@@ -12,6 +12,11 @@ dependencies = [
     "pyrekordbox>=0.5.0",
 ]
 
+[project.optional-dependencies]
+# `make audio`: Essentia with TensorFlow for crate analyze (dev1389 is the last build with Python 3.12 wheels);
+# umap-learn lays out crate map (without it the map falls back to PCA).
+audio = ["essentia-tensorflow==2.1b6.dev1389", "umap-learn>=0.6"]
+
 [project.scripts]
 crate = "crate.cli:main"
 

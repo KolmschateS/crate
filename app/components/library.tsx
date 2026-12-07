@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp, FolderSearch, MoreHorizontal, RefreshCw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,10 +10,14 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Section, TrackSheet, VerdictBadge } from "@/components/track-sheet";
 import { useJobs } from "@/components/jobs";
+import { SimilarSection, trackHref } from "@/components/similar";
+import { usePlayer } from "@/components/player";
 import { FamilyDot, TagEditor } from "@/components/tag-editor";
-import { plural, useJson } from "@/lib/client";
-import { effectiveTags, familyOf } from "@/lib/rekordbox";
-import type { LibraryPage, LibraryTrack, QueueEntry, RekordboxMissing, RekordboxWriteStatus } from "@/lib/types";
+import { Fingerprint, FingerprintLegend, TrackFingerprint } from "@/components/fingerprint";
+import { useJson } from "@/lib/client";
+import { describeGlyph, trackGlyph, type Compass } from "@/lib/fingerprint";
+import { DEFAULT_TAG_SETS, effectiveTags, familyOf } from "@/lib/rekordbox";
+import type { Families, LibraryPage, LibraryTrack, QueueEntry, RekordboxMissing, RekordboxWriteStatus, SimilarResult, TagSets } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const PAGE = 200;
@@ -67,6 +72,7 @@ export function FilterSelect({ label, value, onChange, items }: { label: string;
 
 export function LibraryView() {
   const { jobs, start, finished } = useJobs();
+  const router = useRouter();
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
   const [genre, setGenre] = useState("");
@@ -129,7 +135,20 @@ export function LibraryView() {
   const playlist = jobs.playlist?.status === "done" ? (jobs.playlist.result as { path?: string | null }).path : null;
   const rbs = useJson<RekordboxWriteStatus>(sync ? "/api/rekordbox/status" : null, 0, [finished]);
   const families = sync?.families ?? {};
-  const family = (t: LibraryTrack) => familyOf(effectiveTags(t.myTags ?? [], t.pending), families);
+  const tagsOf = (t: LibraryTrack) => effectiveTags(t.myTags ?? [], t.pending);
+  const family = (t: LibraryTrack) => familyOf(tagsOf(t), families);
+  const compass = page?.compass;
+  /** Opens a library track's sheet by id (?track= on arrival, a Similar title). */
+  const openTrack = async (id: string) => {
+    const d = (await (await fetch(`/api/library?id=${encodeURIComponent(id)}&limit=1`, { cache: "no-store" })).json()) as LibraryPage;
+    if (!d.tracks?.[0]) return;
+    setSelected(d.tracks[0]);
+    setOpen(true);
+  };
+  useEffect(() => {
+    const id = new URLSearchParams(location.search).get("track");
+    if (id) openTrack(id);
+  }, []);
   const onPending = (id: string, pending: QueueEntry | undefined) => {
     setRows((rs) => rs.map((r) => (r.id === id ? { ...r, pending } : r)));
     setSelected((s) => (s?.id === id ? { ...s, pending } : s));
@@ -158,11 +177,11 @@ export function LibraryView() {
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">Library</h1>
           <p className="text-sm text-muted-foreground tabular-nums">
-            {page ? `${plural(page.total, "track")}${updated && !isNaN(+updated) ? ` · indexed ${updated.toLocaleString()}` : ""}` : "Loading…"}
+            {page ? `${page.total.toLocaleString("en")} in DJ folder${updated && !isNaN(+updated) ? ` · indexed ${updated.toLocaleString()}` : ""}` : "Loading…"}
           </p>
           {sync && (
             <p className="text-sm text-muted-foreground tabular-nums">
-              {sync.tagged.toLocaleString("en")} / {sync.inRekordbox.toLocaleString("en")} tagged
+              {sync.tagged.toLocaleString("en")} tagged of {sync.inRekordbox.toLocaleString("en")} in Rekordbox
             </p>
           )}
         </div>
@@ -267,8 +286,9 @@ export function LibraryView() {
                               {t.verdict && t.verdict !== "ok" && <VerdictBadge verdict={t.verdict} />}
                               {val != null ? `${val}` : "–"}
                             </span>
-                          ) : c.key === "title" && (t.inRekordbox === false || family(t)) ? (
+                          ) : c.key === "title" && (t.inRekordbox === false || family(t) || (compass && tagsOf(t).length)) ? (
                             <span className="flex min-w-0 items-center gap-1.5">
+                              <TrackFingerprint tags={tagsOf(t)} bpm={t.bpm} compass={compass} size={16} />
                               {family(t) && <FamilyDot color={families[family(t)!].color} label={family(t)!} />}
                               <span className="min-w-12 truncate">{val != null && val !== "" ? String(val) : "–"}</span>
                               {t.inRekordbox === false && (
@@ -287,29 +307,63 @@ export function LibraryView() {
         </div>
       )}
 
-      <TrackSheet track={selected ? { ...selected, hasAudio: true } : null} scope="library" open={open} onOpenChange={setOpen}>
-        {selected && (
-          <Section title="Tags">
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg bg-muted/40 p-3 sm:grid-cols-3">
-              {([
-                ["Artist", selected.artist], ["Title", selected.title], ["Genre", selected.genre], ["Label", selected.label],
-                ["Year", selected.year], ["BPM", selected.bpm], ["Key", selected.key], ["Format", selected.format],
-                ["Duration", fmtDuration(selected.duration)],
-              ] as const).map(([k, val]) => (
-                <div key={k} className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">{k}</dt>
-                  <dd className="truncate text-sm">{val != null && val !== "" ? String(val) : "–"}</dd>
-                </div>
-              ))}
-            </dl>
-          </Section>
-        )}
-        {selected?.rbId && sync && (
-          <Section title="Rekordbox">
-            <TagEditor track={selected} tags={sync.tags} families={families} onPending={(p) => onPending(selected.id, p)} />
-          </Section>
-        )}
-      </TrackSheet>
+      <LibraryTrackSheet track={selected} open={open} onOpenChange={setOpen} tags={sync?.tags ?? null} tagSets={sync?.tagSets ?? DEFAULT_TAG_SETS} families={families} onPending={onPending} compass={compass ?? null}
+        onOpen={(r) => (r.scope === "library" ? openTrack(r.id) : router.push(trackHref(r)))} />
     </div>
+  );
+}
+
+/** The Library's track panel: tags, Rekordbox My Tags and rating (once synced) and similar tracks. */
+export function LibraryTrackSheet({
+  track: selected, scope = "library", open, onOpenChange, tags, tagSets, families, onPending, onOpen, compass = null,
+}: {
+  track: LibraryTrack | null;
+  scope?: "library" | "inbox";
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  tags: Record<string, string[]> | null;
+  tagSets: TagSets;
+  families: Families;
+  onPending: (id: string, pending: QueueEntry | undefined) => void;
+  onOpen?: (r: SimilarResult) => void;
+  compass?: Compass | null;
+}) {
+  const player = usePlayer();
+  const tagsOf = (t: LibraryTrack) => effectiveTags(t.myTags ?? [], t.pending);
+  const play = (r: SimilarResult) => r.scope !== "vinyl" && player.play({ id: r.id, scope: r.scope, artist: r.artist, title: r.title });
+  return (
+    <TrackSheet track={selected ? { ...selected, hasAudio: true } : null} scope={scope} open={open} onOpenChange={onOpenChange}>
+      {selected && compass && tagsOf(selected).length > 0 && (
+        <Section title="Fingerprint">
+          <div className="flex items-center gap-4">
+            <Fingerprint glyph={trackGlyph(tagsOf(selected), selected.bpm)} compass={compass} size={120} />
+            <p className="min-w-0 flex-1 text-sm text-muted-foreground">{describeGlyph(trackGlyph(tagsOf(selected), selected.bpm), compass)}</p>
+            <FingerprintLegend />
+          </div>
+        </Section>
+      )}
+      {selected && (
+        <Section title="Tags">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg bg-muted/40 p-3 sm:grid-cols-3">
+            {([
+              ["Artist", selected.artist], ["Title", selected.title], ["Genre", selected.genre], ["Label", selected.label],
+              ["Year", selected.year], ["BPM", selected.bpm], ["Key", selected.key], ["Format", selected.format],
+              ["Duration", fmtDuration(selected.duration)],
+            ] as const).map(([k, val]) => (
+              <div key={k} className="min-w-0">
+                <dt className="text-xs text-muted-foreground">{k}</dt>
+                <dd className="truncate text-sm">{val != null && val !== "" ? String(val) : "–"}</dd>
+              </div>
+            ))}
+          </dl>
+        </Section>
+      )}
+      {selected?.rbId && tags && (
+        <Section title="Rekordbox">
+          <TagEditor track={selected} tags={tags} sets={tagSets} families={families} onPending={(p) => onPending(selected.id, p)} />
+        </Section>
+      )}
+      {selected && <SimilarSection key={selected.id} track={selected} sets={tagSets} onPlay={play} onPending={(p) => onPending(selected.id, p)} onOpen={onOpen} />}
+    </TrackSheet>
   );
 }

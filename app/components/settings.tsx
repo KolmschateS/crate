@@ -9,9 +9,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useJobs } from "@/components/jobs";
 import { send, useJson } from "@/lib/client";
 import type { Settings } from "@/lib/server/config";
-import type { RekordboxWriteStatus } from "@/lib/types";
+import type { AudioStatus, RekordboxWriteStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 function Field({ id, label, hint, children }: { id?: string; label: string; hint: string; children: React.ReactNode }) {
@@ -38,9 +39,12 @@ const BANDCAMP: Secret = {
   placeholder: "identity cookie value", maxLength: 4000,
 };
 
+export const secretStatus = (data: { set?: boolean } | null, error: boolean) =>
+  data ? (data.set ? "Connected" : "Not set") : error ? "Couldn't check (error)" : "Checking…";
+
 /** A secret the engine keeps (chmod 600): only its status comes back, never the value. */
 function SecretSection({ s }: { s: Secret }) {
-  const { data, reload } = useJson<{ set?: boolean }>(s.api);
+  const { data, error, reload } = useJson<{ set?: boolean }>(s.api);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const call = async (method: "PUT" | "DELETE") => {
@@ -64,7 +68,8 @@ function SecretSection({ s }: { s: Secret }) {
       <Field id={s.id} label={s.label} hint={s.hint}>
         <p className="text-sm">
           <span className={cn("mr-2 inline-block size-1.5 rounded-full align-middle", data?.set ? "bg-ok" : "bg-muted-foreground/50")} />
-          {data ? (data.set ? "Connected" : "Not set") : "Checking…"}
+          {secretStatus(data, error)}
+          {!data && error && <Button type="button" variant="link" size="sm" className="ml-2 h-auto p-0" onClick={reload}>Retry</Button>}
         </p>
         <div className="flex gap-2">
           <Input
@@ -136,6 +141,31 @@ function RekordboxSection() {
   );
 }
 
+function AudioSection() {
+  const { jobs, start, finished } = useJobs();
+  const { data } = useJson<AudioStatus>("/api/sound/status", 0, [finished]);
+  const ready = !!data?.installed && data.models;
+  return (
+    <div className="mt-6 rounded-xl border bg-card px-5">
+      <Field label="Audio" hint="Sound analysis on this Mac for Similar and tag suggestions.">
+        {data ? (
+          <>
+            <p className="text-sm">
+              <span className={cn("mr-2 inline-block size-1.5 rounded-full align-middle", ready ? "bg-ok" : "bg-muted-foreground/50")} />
+              {ready ? `Installed · ${data.model}` : "Not installed"}
+            </p>
+            {!ready && <p className="text-sm text-muted-foreground">Run <code className="font-mono text-[13px]">make audio</code> in the crate-tool folder.</p>}
+            <p className="text-sm text-muted-foreground tabular-nums">{data.analysed.toLocaleString("en")} / {data.total.toLocaleString("en")} analysed</p>
+            <Button variant="secondary" size="sm" disabled={!ready || jobs.analyze?.status === "running"} onClick={() => start("analyze")}>Analyse</Button>
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">Checking…</p>
+        )}
+      </Field>
+    </div>
+  );
+}
+
 export function SettingsView() {
   const { data, reload } = useJson<Settings & { libraryExists?: boolean }>("/api/settings");
   const [form, setForm] = useState<Pick<Settings, "sources" | "library" | "quarantine"> & { bandcampFan: string } | null>(null);
@@ -203,6 +233,7 @@ export function SettingsView() {
       <SecretSection s={DISCOGS} />
       <SecretSection s={BANDCAMP} />
       <RekordboxSection />
+      <AudioSection />
     </div>
   );
 }

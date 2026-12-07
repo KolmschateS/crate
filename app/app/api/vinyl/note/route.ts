@@ -1,5 +1,7 @@
 import { parseJson, runCrate } from "@/lib/server/crate";
 import { guard, json, readBody } from "@/lib/server/http";
+import { readVinylNotes } from "@/lib/server/records";
+import { camelot, parseBpm } from "@/lib/labels";
 import type { TrackNote, VinylNote } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -9,8 +11,14 @@ const RPMS = [33, 45, 78];
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const short = (v: unknown, max: number) => typeof v === "string" && v.length <= max;
 
-/** The note with only its known fields, or null when a field has the wrong shape. */
-function clean(n: unknown): VinylNote | null {
+const CHECK = {
+  bpm: (v: unknown) => (typeof v === "string" && short(v, 7) ? parseBpm(v) : null),
+  key: (v: unknown) => (typeof v === "string" && short(v, 8) ? camelot(v) : null),
+};
+
+/** The note with only its known fields, or null when a field has the wrong shape. A track's BPM or key the DJ left as
+ * stored (`old`) is never a reason to refuse: when invalid it is normalised, or dropped and listed in `dropped`. */
+function clean(n: unknown, old: VinylNote, dropped: string[]): VinylNote | null {
   if (!isObj(n)) return null;
   const out: VinylNote = {};
   if (n.family !== undefined) {
@@ -30,8 +38,20 @@ function clean(n: unknown): VinylNote | null {
     out.tracks = {};
     for (const [pos, t] of Object.entries(n.tracks)) {
       if (pos.length > 10 || !isObj(t)) return null;
-      if ((t.bpm !== undefined && !short(t.bpm, 7)) || (t.key !== undefined && !short(t.key, 4)) || (t.star !== undefined && typeof t.star !== "boolean")) return null;
-      out.tracks[pos] = Object.fromEntries((["bpm", "key", "star"] as const).filter((k) => t[k] !== undefined).map((k) => [k, t[k]])) as TrackNote;
+      if (t.star !== undefined && typeof t.star !== "boolean") return null;
+      if (t.tags !== undefined && (!Array.isArray(t.tags) || t.tags.length > 30 || !t.tags.every((s) => short(s, 40)))) return null;
+      const keep = { ...t };
+      for (const k of ["bpm", "key"] as const) {
+        if (t[k] === undefined || CHECK[k](t[k]) != null) continue;
+        if (t[k] !== old.tracks?.[pos]?.[k]) return null;
+        const fixed = CHECK[k](String(t[k]));
+        if (fixed) keep[k] = fixed;
+        else {
+          delete keep[k];
+          dropped.push(`${pos} ${k} ${t[k]}`);
+        }
+      }
+      out.tracks[pos] = Object.fromEntries((["bpm", "key", "star", "tags"] as const).filter((k) => keep[k] !== undefined).map((k) => [k, keep[k]])) as TrackNote;
     }
   }
   if (n.note !== undefined) {
@@ -46,11 +66,13 @@ export async function PUT(req: Request) {
   const bad = guard(req);
   if (bad) return bad;
   const b = (await readBody(req)) as { id?: unknown; note?: unknown } | undefined;
-  const note = clean(b?.note);
-  if (typeof b?.id !== "string" || !/^\d{1,20}$/.test(b.id) || !note) {
-    return json({ error: "body must be {id, note: {family?, styles?, rpm? (33|45|78 per side), tracks? {position: {bpm?, key?, star?}}, note? (≤300)}}" }, 400);
+  const dropped: string[] = [];
+  const id = typeof b?.id === "string" && /^\d{1,20}$/.test(b.id) ? b.id : null;
+  const note = id && clean(b?.note, (await readVinylNotes())[id] ?? {}, dropped);
+  if (!id || !note) {
+    return json({ error: "body must be {id, note: {family?, styles?, rpm? (33|45|78 per side), tracks? {position: {bpm? (60–200), key? (Camelot or e.g. Am, F#m), star?, tags? (≤30)}}, note? (≤300)}}" }, 400);
   }
-  const r = await runCrate("vinyl-note", { stdin: JSON.stringify({ id: b.id, note }) });
+  const r = await runCrate("vinyl-note", { stdin: JSON.stringify({ id, note }) });
   const out = parseJson(r.stdout);
-  return r.code === 0 && out?.ok ? json({ ok: true }) : json({ error: typeof out?.error === "string" ? out.error : "The engine could not save the note" }, 400);
+  return r.code === 0 && out?.ok ? json(dropped.length ? { ok: true, dropped } : { ok: true }) : json({ error: typeof out?.error === "string" ? out.error : "The engine could not save the note" }, 400);
 }

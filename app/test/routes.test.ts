@@ -16,6 +16,8 @@ import * as rbQueue from "@/app/api/rekordbox/queue/route";
 import * as rbStatus from "@/app/api/rekordbox/status/route";
 import * as rbRestore from "@/app/api/rekordbox/restore/route";
 import { readJsonCached } from "@/lib/server/config";
+import { sendFile } from "@/lib/server/http";
+import { DEFAULT_TAG_SETS } from "@/lib/rekordbox";
 
 let fx: ReturnType<typeof makeFixture>;
 beforeEach(() => {
@@ -45,6 +47,32 @@ describe("audio", () => {
   it("answers an unsatisfiable Range with 416", async () => {
     const r = await audio.GET(req("/api/audio/inbox/t1", { headers: { range: "bytes=5000-" } }), ctx({ scope: "inbox", id: "t1" }));
     expect(r.status).toBe(416);
+  });
+  it("stops reading the file when the client aborts or cancels, without errors after close", async () => {
+    const size = 8 << 20;
+    writeFileSync(fx.p("big.bin"), Buffer.alloc(size));
+    const errors: unknown[] = [];
+    const onError = (e: unknown) => errors.push(e);
+    process.on("uncaughtException", onError);
+    process.on("unhandledRejection", onError);
+    try {
+      for (const how of ["abort", "cancel"] as const) {
+        const ac = new AbortController();
+        const reader = (await sendFile(new Request("http://localhost/x", { signal: ac.signal }), fx.p("big.bin"))).body!.getReader();
+        let n = (await reader.read()).value!.byteLength;
+        if (how === "abort") ac.abort();
+        else await reader.cancel();
+        try {
+          for (let r = await reader.read(); !r.done; r = await reader.read()) n += r.value.byteLength;
+        } catch {}
+        expect(n).toBeLessThan(size);
+      }
+      await new Promise((ok) => setTimeout(ok, 100));
+    } finally {
+      process.off("uncaughtException", onError);
+      process.off("unhandledRejection", onError);
+    }
+    expect(errors).toEqual([]);
   });
   it("serves library tracks by index id", async () => {
     const r = await audio.GET(req("/api/audio/library/l1"), ctx({ scope: "library", id: "l1" }));
@@ -84,6 +112,25 @@ describe("state", () => {
     expect(d.tracks.t1.hasAudio).toBe(true);
     expect(d.tracks.t1.hasSpectrogram).toBe(true);
     expect(d.tracks.out.hasAudio).toBe(false);
+  });
+  it("links a duplicate to the inbox track it repeats and gives each readable file's size", async () => {
+    const s = JSON.parse(readFileSync(fx.p("state.json"), "utf8"));
+    s.tracks.up.duplicate_of = fx.p("inbox/a.mp3");
+    writeFileSync(fx.p("state.json"), JSON.stringify(s));
+    const d = await (await stateRoute.GET()).json();
+    expect(d.tracks.up.duplicateId).toBe("t1");
+    expect(d.tracks.t1.duplicateId).toBeUndefined();
+    expect(d.tracks.t1.size).toBe(1000);
+    expect(d.tracks.out.size).toBeUndefined();
+  });
+  it("falls back to the size the scan recorded when the file can't be read", async () => {
+    const s = JSON.parse(readFileSync(fx.p("state.json"), "utf8"));
+    s.tracks.out.size = 4321;
+    s.tracks.t1.size = 1;
+    writeFileSync(fx.p("state.json"), JSON.stringify(s));
+    const d = await (await stateRoute.GET()).json();
+    expect(d.tracks.out.size).toBe(4321);
+    expect(d.tracks.t1.size).toBe(1000);
   });
   it("returns an empty state when the file is missing", async () => {
     unlinkSync(fx.p("state.json"));
@@ -182,6 +229,19 @@ describe("library with rekordbox", () => {
     expect((await get("")).rekordbox).toMatchObject({
       tagged: 1, inRekordbox: 3, tags: { family: ["techno"], style: ["deep"] }, families: { techno: { color: "Blue", symbol: "●" } },
     });
+  });
+  it("returns the tag sets from the sync, the defaults before a sync wrote them", async () => {
+    expect((await get("")).rekordbox.tagSets).toEqual(DEFAULT_TAG_SETS);
+    const rb = JSON.parse(readFileSync(fx.p("rekordbox.json"), "utf8"));
+    const tagSets = { energy: { category: "use", tags: ["low", "high"], oneOf: true } };
+    writeFileSync(fx.p("rekordbox.json"), JSON.stringify({ ...rb, tagSets }));
+    expect((await get("")).rekordbox.tagSets).toEqual(tagSets);
+  });
+  it("returns the frozen compass for the fingerprints, null before crate compass ran", async () => {
+    expect((await get("")).compass).toBeNull();
+    const c = { version: 1, createdAt: "x", angles: { techno: 0 }, kind: { techno: "family" } };
+    writeFileSync(fx.p("compass.json"), JSON.stringify(c));
+    expect((await get("")).compass).toEqual(c);
   });
   it("filters to Untagged: in Rekordbox without a family tag or without a rating", async () => {
     expect((await get("rekordbox=untagged")).tracks.map((t: T) => t.id)).toEqual(["l2", "l4"]);

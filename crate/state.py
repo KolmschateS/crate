@@ -106,6 +106,7 @@ def scan_fields(t):
         "spectrum": t["spectrum"],
         "spectrogram_png": t["spectrogram_png"],
         "duplicate_of": t["duplicate_of"],
+        "size": t.get("size"),
         "source": t.get("source"),
         "sourceName": source_name(t.get("source")),
     }

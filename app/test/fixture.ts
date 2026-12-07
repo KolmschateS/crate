@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 export const FAKE_CRATE = path.join(__dirname, "fake-crate.mjs");
+export const FAKE_FFMPEG = path.join(__dirname, "fake-ffmpeg.mjs");
 
 const track = (over: Record<string, unknown>) => ({
   verdict: "ok", reason: "", format: "MP3 320", cutoffKhz: 19.8, spectrum: { khz: [1, 10, 20], db: [0, -20, -80] }, ...over,
@@ -51,8 +52,10 @@ export function makeFixture() {
     state: p("state.json"), libraryIndex: p("library.json"), cache: p("cache"), rekordboxIndex: p("rekordbox.json"),
   }));
   chmodSync(FAKE_CRATE, 0o755);
+  chmodSync(FAKE_FFMPEG, 0o755);
   process.env.CRATE_SETTINGS = p("settings.json");
   process.env.CRATE_CMD = FAKE_CRATE;
+  process.env.CRATE_FFMPEG = FAKE_FFMPEG;
   process.env.CRATE_ROOT = dir;
   return { dir, p };
 }

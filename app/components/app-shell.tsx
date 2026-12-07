@@ -1,12 +1,15 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
-import { Disc, Disc3, Heart, Inbox, Library, Loader2, Moon, Settings, ShoppingBag, Sun } from "lucide-react";
+import { Disc, Disc3, Heart, Inbox, Library, Loader2, Moon, MoreHorizontal, Orbit, Settings, ShoppingBag, Sun, Tags } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { JOB_LABEL, useJobs } from "@/components/jobs";
+import { PlayerBar, usePlayer } from "@/components/player";
 import { useJson } from "@/lib/client";
 import { needsReview } from "@/lib/inbox";
 import type { CrateState, LibraryPage } from "@/lib/types";
@@ -25,6 +28,8 @@ function useCounts() {
 const NAV = [
   { href: "/inbox", label: "Inbox", icon: Inbox, count: "inbox" },
   { href: "/library", label: "Library", icon: Library, count: "library" },
+  { href: "/tag", label: "Tag", icon: Tags, count: null },
+  { href: "/spectrum", label: "Spectrum", icon: Orbit, count: null },
   { href: "/wantlist", label: "Wantlist", icon: Heart, count: null },
   { href: "/vinyl", label: "Vinyl", icon: Disc, count: null },
   { href: "/bandcamp", label: "Bandcamp", icon: ShoppingBag, count: null },
@@ -66,9 +71,52 @@ function JobStatus() {
   );
 }
 
+// Phones show the first four sections and More; the rest open from the More sheet.
+const MOBILE = NAV.slice(0, 4), MORE = NAV.slice(4);
+const TAB = "flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-xs text-muted-foreground aria-[current=page]:text-foreground";
+
+function MobileNav({ path, inbox }: { path: string; inbox: number | null }) {
+  const [more, setMore] = useState(false);
+  const inMore = MORE.some((n) => path.startsWith(n.href));
+  return (
+    <nav className="print:hidden fixed inset-x-0 bottom-0 z-40 flex border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden" aria-label="Main">
+      {MOBILE.map(({ href, label, icon: Icon, count }) => (
+        <Link key={href} href={href} aria-current={path.startsWith(href) ? "page" : undefined} className={TAB}>
+          <Icon className="size-5" />
+          <span className="max-w-full truncate">
+            {label}
+            {count === "inbox" && inbox != null && inbox > 0 && <span className="tabular-nums"> · {inbox.toLocaleString()}</span>}
+          </span>
+        </Link>
+      ))}
+      <button type="button" aria-expanded={more} aria-current={inMore ? "page" : undefined} className={TAB} onClick={() => setMore(true)}>
+        <MoreHorizontal className="size-5" />
+        <span>More</span>
+      </button>
+      <Sheet open={more} onOpenChange={setMore}>
+        <SheetContent side="bottom" className="gap-0 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+          <SheetHeader className="pb-2">
+            <SheetTitle>More</SheetTitle>
+          </SheetHeader>
+          <nav className="flex flex-col px-2" aria-label="More">
+            {MORE.map(({ href, label, icon: Icon }) => (
+              <Link key={href} href={href} onClick={() => setMore(false)} aria-current={path.startsWith(href) ? "page" : undefined}
+                className="flex h-12 items-center gap-3 rounded-md px-3 text-sm text-muted-foreground hover:bg-muted aria-[current=page]:font-medium aria-[current=page]:text-foreground">
+                <Icon className="size-5" />
+                {label}
+              </Link>
+            ))}
+          </nav>
+        </SheetContent>
+      </Sheet>
+    </nav>
+  );
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const counts = useCounts();
+  const bar = !!usePlayer().state.current;
   return (
     <div className="flex min-h-dvh">
       <aside className="print:hidden sticky top-0 hidden h-dvh w-56 shrink-0 flex-col border-r bg-sidebar px-3 py-4 md:flex">
@@ -114,30 +162,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
         </header>
-        <main className="min-w-0 flex-1 max-md:pb-[calc(3.5rem+env(safe-area-inset-bottom))]">{children}</main>
+        <main className={cn("min-w-0 flex-1 max-md:pb-[calc(3.5rem+env(safe-area-inset-bottom))]", bar && "md:pb-16 max-md:pb-[calc(8rem+env(safe-area-inset-bottom))]")}>
+          {children}
+        </main>
+        <PlayerBar />
       </div>
-      <nav
-        className="print:hidden fixed inset-x-0 bottom-0 z-40 flex border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
-        aria-label="Main"
-      >
-        {NAV.map(({ href, label, icon: Icon, count }) => {
-          const n = count ? counts[count] : null;
-          return (
-            <Link
-              key={href}
-              href={href}
-              aria-current={path.startsWith(href) ? "page" : undefined}
-              className="flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] text-muted-foreground aria-[current=page]:text-foreground"
-            >
-              <Icon className="size-5" />
-              <span>
-                {label}
-                {n != null && count === "inbox" && n > 0 && <span className="tabular-nums"> · {n.toLocaleString()}</span>}
-              </span>
-            </Link>
-          );
-        })}
-      </nav>
+      <MobileNav path={path} inbox={counts.inbox} />
     </div>
   );
 }

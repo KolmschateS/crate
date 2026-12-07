@@ -82,7 +82,7 @@ def track(row):
         "genre": row["GenreName"] or None,
         "rating": row["Rating"] or 0,
         "exists": os.path.exists(path),
-        "myTags": row["MyTags"],
+        "myTags": list(dict.fromkeys(row["MyTags"])),  # Rekordbox can hold the same tag twice on a track
         "color": COLORS.get(str(row["ColorID"])),
         "added": row["added"] or None,
     }
@@ -129,7 +129,8 @@ def sync(cfg):
     content, tags = read(snapshot(src, index.parent / "rekordbox-snapshot"))
     tracks = {str(r["ID"]): track(r) for r in content}
     updated = datetime.now(UTC).isoformat(timespec="seconds")
-    data = {"updatedAt": updated, "source": str(src), "tracks": tracks, "tags": tags, "families": cfg["families"]}
+    data = {"updatedAt": updated, "source": str(src), "tracks": tracks, "tags": tags}
+    data.update(families=cfg["families"], tagSets=cfg["tagSets"])
     save(index, data)
     return {
         "ok": True,

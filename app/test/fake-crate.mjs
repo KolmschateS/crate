@@ -73,6 +73,30 @@ if (cmd === "scan") {
     process.exit(1);
   }
   console.log(JSON.stringify({ ok: true, restored: name }));
+} else if (cmd === "similar") {
+  const id = argv[argv.indexOf("--id") + 1];
+  if (id === "nope") {
+    console.log(JSON.stringify({ error: "This track is not analysed yet: run Analyse" }));
+    process.exit(1);
+  }
+  const mode = argv[argv.indexOf("--mode") + 1];
+  console.log(JSON.stringify({ id, mode, results: [{ id: "l2", scope: "library", artist: "Amelie Lens", title: "Higher", score: 0.9, reason: "90% gelijk" }] }));
+} else if (cmd === "suggest") {
+  console.log(JSON.stringify({ id: argv[argv.indexOf("--id") + 1], suggestions: [{ tag: "deep", source: "neighbours", score: 0.7, why: "7/10 buren: deep" }] }));
+} else if (cmd === "tagcheck") {
+  console.log(JSON.stringify({ outliers: [], missing: [] }));
+} else if (cmd === "tagcheck-ignore") {
+  console.log(JSON.stringify({ ok: true }));
+} else if (cmd === "audio-status") {
+  console.log(JSON.stringify({ model: "effnet", installed: true, models: true, fpcalc: false, analysed: 3, total: 4 }));
+} else if (cmd === "analyze") {
+  await progress(2);
+  console.log(JSON.stringify({ model: "effnet", analysed: 2, cached: 1, failed: [], total: 4 }));
+} else if (cmd === "map") {
+  console.log(JSON.stringify({ mode: argv[argv.indexOf("--mode") + 1], count: 0, method: "pca", cached: false }));
+} else if (cmd === "dupes") {
+  await progress(2);
+  console.log(JSON.stringify({ groups: [], tracks: 4, failed: [] }));
 } else if (cmd === "token" || cmd === "bandcamp-cookie") {
   // Like the engine: --set and --clear print {ok:true}; only --status prints {set}.
   const file = cmd === "token" ? tokenFile : path.join(path.dirname(settings), "bandcamp-cookie");

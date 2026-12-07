@@ -441,6 +441,8 @@ def fake_write(cfg, tmp_path, monkeypatch):
     owned = tmp_path / "crate" / "rekordbox-owned.json"
     owned.write_text(json.dumps({"ids": ["OLD"], "migrated": False}))
     monkeypatch.setattr(rw, "apply_queue", lambda db, q: (0, 0))
+    monkeypatch.setattr(rw, "ensure_groups", lambda db, sets: 0)
+    monkeypatch.setattr(rw, "dedupe", lambda db: 0)
     monkeypatch.setattr(rekordbox, "rows", lambda db: [])
     monkeypatch.setattr(rw, "apply_colors", lambda db, c, f: 0)
     monkeypatch.setattr(rekordbox, "vocabulary", lambda db: {})
@@ -559,23 +561,27 @@ def test_write_on_a_copy_applies_queue_colours_and_playlists(copy, cfg, capsys, 
     tagged = next(r for r in before_rows if "house" in r["MyTags"] and len(r["MyTags"]) > 1)
     drop = next(n for n in tagged["MyTags"] if n != "house")
     a, b = str(untagged["ID"]), str(tagged["ID"])
-    queue = {a: {"myTags": {"add": ["techno", "acid"]}, "rating": 4}, b: {"myTags": {"remove": [drop]}}}
+    # e3 does not exist yet: the write adds the tag sets' tags first, then applies the queue.
+    queue = {a: {"myTags": {"add": ["techno", "acid", "e3"]}, "rating": 4}, b: {"myTags": {"remove": [drop]}}}
     run(capsys, "rekordbox-queue", "--settings", cfg, stdin=json.dumps(queue), monkeypatch=monkeypatch)
 
     code, out = run(capsys, "rekordbox-write", "--settings", cfg)
     assert code == 0, out
-    assert out["tags"] == 3 and out["ratings"] == 1 and out["colors"] >= 1 and out["playlists"] > 0
+    assert out["tags"] == 4 and out["ratings"] == 1 and out["colors"] >= 1 and out["playlists"] > 0
+    assert out["newTags"] == 12
     assert (tmp_path / "backups" / out["backup"] / "master.db").exists()
     assert json.loads((tmp_path / "crate" / "rekordbox-queue.json").read_text()) == {}
 
     rows = {str(r["ID"]): r for r in rekordbox.read(copy)[0]}
-    assert sorted(rows[a]["MyTags"]) == ["acid", "techno"] and rows[a]["Rating"] == 4
+    assert sorted(rows[a]["MyTags"]) == ["acid", "e3", "techno"] and rows[a]["Rating"] == 4
     assert rows[a]["ColorID"] == "7"
     assert drop not in rows[b]["MyTags"] and rows[b]["ColorID"] == "4"
+    assert all(len(r["MyTags"]) == len(set(r["MyTags"])) for r in rows.values())
     no_family = [r for r in before_rows if not rw.family_of(r["MyTags"], FAMILIES) and str(r["ID"]) != a]
     assert all(rows[str(r["ID"])]["ColorID"] == r["ColorID"] for r in no_family)
     index = json.loads((tmp_path / "crate" / "rekordbox.json").read_text())
-    assert sorted(index["tracks"][a]["myTags"]) == ["acid", "techno"]
+    assert sorted(index["tracks"][a]["myTags"]) == ["acid", "e3", "techno"]
+    assert len(index["tags"]) == 4 and index["tags"]["use"][-9:-4] == ["e1", "e2", "e3", "e4", "e5"]
 
     after = tree(copy)
     after_songs = songs(copy)
@@ -602,9 +608,129 @@ def test_write_on_a_copy_applies_queue_colours_and_playlists(copy, cfg, capsys, 
     # A second write rebuilds only Crate's own playlists and does not migrate again.
     code, out2 = run(capsys, "rekordbox-write", "--settings", cfg)
     assert code == 0 and out2["playlists"] == out["playlists"] and out2["tags"] == 0 and out2["colors"] == 0
+    assert (out2["newTags"], out2["duplicates"]) == (0, 0)
     again = tree(copy)
     owned2 = set(json.loads((tmp_path / "crate" / "rekordbox-owned.json").read_text())["ids"])
     assert not owned & owned2
     assert {pid: v for pid, v in again.items() if pid not in owned2} == {
         pid: v for pid, v in after.items() if pid not in owned
     }
+
+
+def my_tags(db_path):
+    from pyrekordbox.masterdb.models import DjmdMyTag
+
+    cols = ("ID", "Seq", "Name", "Attribute", "ParentID", "UUID", "usn", "rb_local_usn", "created_at", "updated_at")
+    db = rekordbox.open_db(db_path)
+    try:
+        return {t.ID: dict(zip(cols, (getattr(t, c) for c in cols))) for t in db.query(DjmdMyTag).all()}
+    finally:
+        db.close()
+
+
+@needs_snapshot
+def test_tag_set_tags_are_stored_like_rekordbox_stores_my_tags_and_created_once(copy):
+    before = my_tags(copy)
+    if any(t["Name"] == "e1" for t in before.values()):
+        pytest.skip("the snapshot already has Crate's tag sets")
+    sets = settings.DEFAULTS["tagSets"]
+    db = rekordbox.open_db(copy)
+    try:
+        assert rw.ensure_groups(db, sets) == 12
+        db.commit()
+    finally:
+        db.close()
+    after = my_tags(copy)
+    assert {i: after[i] for i in before} == before  # existing categories and tags untouched
+    new = [t for i, t in after.items() if i not in before]
+    assert all(t["ParentID"] != "root" for t in new)  # never a new category
+    for t in new:
+        assert t["Attribute"] == 0 and t["ID"].isdigit() and len(t["UUID"]) == 36 and t["rb_local_usn"]
+    db = rekordbox.open_db(copy)
+    try:
+        vocab = rekordbox.vocabulary(db)
+        assert rw.ensure_groups(db, sets) == 0
+    finally:
+        db.close()
+    assert len(vocab) == 4
+    assert vocab["use"][-9:] == ["e1", "e2", "e3", "e4", "e5", "tool", "track", "long intro", "long outro"]
+    assert vocab["sound"][-3:] == ["dark", "neutral", "bright"]
+
+
+class TagDb:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def get_my_tag(self):
+        return type("Q", (), {"all": lambda _: list(self.rows)})()
+
+    def add(self, row):
+        self.rows.append(row)
+
+    def generate_unused_id(self, table, is_28_bit=True):
+        return 1000 + len(self.rows)
+
+
+def categories(*extra):
+    from pyrekordbox.masterdb.models import DjmdMyTag
+
+    return [
+        DjmdMyTag(ID=str(i), Seq=i, Name=n, Attribute=1, ParentID="root")
+        for i, n in enumerate(["family", "style", "sound", "use"], 1)
+    ] + [DjmdMyTag(ID=str(50 + i), Seq=1, Name=n, Attribute=0, ParentID=g) for i, (n, g) in enumerate(extra)]
+
+
+def test_ensure_groups_adds_missing_set_tags_inside_existing_categories_only():
+    db = TagDb(categories(("dark", "2"), ("tool", "4")))
+    assert rw.ensure_groups(db, settings.DEFAULTS["tagSets"]) == 10  # "dark" is already a style, "tool" a use
+    assert [t.Name for t in db.rows if t.ParentID == "root"] == ["family", "style", "sound", "use"]
+    assert [t.Name for t in db.rows if t.ParentID == "3"] == ["neutral", "bright"]
+    assert [t.Name for t in db.rows if t.ParentID == "4"] == ["tool", "e1", "e2", "e3", "e4", "e5"] + [
+        "track",
+        "long intro",
+        "long outro",
+    ]
+    assert [t.Seq for t in db.rows if t.ParentID == "3"] == [1, 2]
+    assert [t.Seq for t in db.rows if t.ParentID == "4"] == list(range(1, 10))
+
+
+def test_ensure_groups_never_creates_a_category():
+    db = TagDb(categories()[:3])
+    with pytest.raises(ValueError, match='My Tag category "use" is missing'):
+        rw.ensure_groups(db, settings.DEFAULTS["tagSets"])
+    assert len(db.rows) == 3
+
+
+def test_ensure_groups_refuses_to_pass_rekordbox_128_tag_limit():
+    db = TagDb(categories(*((f"t{i}", "2") for i in range(117))))
+    with pytest.raises(ValueError, match="128"):
+        rw.ensure_groups(db, settings.DEFAULTS["tagSets"])
+    assert len(db.rows) == 4 + 117
+
+
+def test_write_reports_a_tag_set_error_without_committing(cfg, capsys, fake_write, monkeypatch):
+    _, use = fake_write
+    db = use(FakeDb())
+
+    def missing(db, sets):
+        raise ValueError('My Tag category "use" is missing')
+
+    monkeypatch.setattr(rw, "ensure_groups", missing)
+    code, out = run(capsys, "rekordbox-write", "--settings", cfg)
+    assert code == 1 and out == {"error": 'My Tag category "use" is missing'}
+    assert not db.committed
+
+
+@needs_snapshot
+def test_dedupe_keeps_one_row_per_track_and_tag(copy):
+    from collections import Counter
+
+    db = rekordbox.open_db(copy)
+    try:
+        pairs = Counter((s.ContentID, s.MyTagID) for s in db.get_my_tag_songs().all())
+        extra = sum(n - 1 for n in pairs.values())
+        assert rw.dedupe(db) == extra
+        db.commit()
+        assert Counter((s.ContentID, s.MyTagID) for s in db.get_my_tag_songs().all()) == dict.fromkeys(pairs, 1)
+    finally:
+        db.close()

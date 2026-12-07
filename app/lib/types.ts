@@ -1,3 +1,5 @@
+import type { Compass } from "@/lib/fingerprint";
+
 export type Spectrum = { khz: number[]; db: number[] } | null;
 export type Verdict = "ok" | "suspect" | "broken";
 
@@ -34,6 +36,10 @@ export type InboxTrack = {
   note?: string;
   error?: string;
   duplicate_of?: string | null;
+  /** The inbox track this one repeats (set by /api/state). */
+  duplicateId?: string;
+  /** File size in bytes (set by /api/state when the file is readable). */
+  size?: number;
   hasAudio?: boolean;
   hasSpectrogram?: boolean;
 };
@@ -90,19 +96,21 @@ export type RekordboxTrack = {
   myTags?: string[]; color?: string | null; added?: string | null;
 };
 export type Families = Record<string, { color: string; symbol: string }>;
+/** settings.json `tagSets`: Crate's tag groups inside an existing My Tag category; `oneOf` keeps one tag per track. */
+export type TagSets = Record<string, { category: string; tags: string[]; oneOf: boolean }>;
 export type RekordboxIndex = {
-  updatedAt: string; source: string; tracks: Record<string, RekordboxTrack>; tags?: Record<string, string[]>; families?: Families;
+  updatedAt: string; source: string; tracks: Record<string, RekordboxTrack>; tags?: Record<string, string[]>; families?: Families; tagSets?: TagSets;
 };
 /** One track's queued edits in rekordbox-queue.json, keyed by Rekordbox content ID. */
 export type QueueEntry = { myTags?: { add: string[]; remove: string[] }; rating?: number };
 export type RekordboxStatus = {
-  syncedAt: string; notImported: number; missing: number; tagged: number; inRekordbox: number; tags: Record<string, string[]>; families: Families;
+  syncedAt: string; notImported: number; missing: number; tagged: number; inRekordbox: number; tags: Record<string, string[]>; families: Families; tagSets: TagSets;
 };
 export type RekordboxWriteStatus = { ok: true; running: boolean; queued: number; backups: { name: string; createdAt: string }[] };
 export type RekordboxMissing = { syncedAt: string | null; missing: { id: string; artist: string | null; title: string | null; path: string }[] };
 
 export type LibraryPage = {
-  total: number; tracks: LibraryTrack[]; genres: string[]; formats: string[]; indexed: boolean; updatedAt?: string; rekordbox?: RekordboxStatus | null;
+  total: number; tracks: LibraryTrack[]; genres: string[]; formats: string[]; indexed: boolean; updatedAt?: string; rekordbox?: RekordboxStatus | null; compass?: Compass | null;
 };
 
 export type Have = "library" | "inbox" | null;
@@ -113,11 +121,17 @@ export type RecordItem = {
 };
 export type WantItem = RecordItem & { id: string; liked: boolean; have: Have; tracks: (ReleaseTrack & { have: Have })[] | null };
 export type Wantlist = { updatedAt: string | null; username: string | null; items: WantItem[] };
-export type TrackNote = { bpm?: string; key?: string; star?: boolean };
+export type TrackNote = { bpm?: string; key?: string; star?: boolean; tags?: string[] };
+/** `family`/`styles` are the old record-wide fields; the engine moves them onto every track's tags. */
 export type VinylNote = { family?: string; styles?: string[]; rpm?: Record<string, number>; tracks?: Record<string, TrackNote>; note?: string };
-export type VinylItem = RecordItem & { id: string; note: VinylNote; tracks: ReleaseTrack[] | null };
+export type Condition = { media: string | null; sleeve: string | null };
+export type VinylItem = RecordItem & {
+  id: string; note: VinylNote; tracks: ReleaseTrack[] | null; condition?: Condition; discogsNotes?: string;
+  /** How many of the record's tracks carry each family tag. */
+  families: Record<string, number>;
+};
 export type Family = { name: string; symbol: string; color: string };
-export type Vinyl = { updatedAt: string | null; items: VinylItem[]; families: Family[] };
+export type Vinyl = { updatedAt: string | null; items: VinylItem[]; families: Family[]; tags: Record<string, string[]>; tagSets: TagSets; compass: Compass | null };
 
 export type BandcampStatus = "in_library" | "in_inbox" | "downloaded" | "missing";
 export type BandcampItem = {
@@ -130,7 +144,7 @@ export type BandcampIndex = {
 };
 export type BandcampList = { syncedAt: string | null; fan: string | null; items: BandcampItem[] };
 
-export type JobType = "scan" | "index" | "apply" | "lookup" | "research" | "rekordbox" | "playlist" | "wantlist" | "vinyl" | "bandcamp" | "bandcampDownload" | "rbwrite";
+export type JobType = "scan" | "index" | "apply" | "lookup" | "research" | "rekordbox" | "playlist" | "wantlist" | "vinyl" | "bandcamp" | "bandcampDownload" | "rbwrite" | "analyze" | "dupes" | "map";
 export type Job = {
   id: string;
   type: JobType;
@@ -140,3 +154,18 @@ export type Job = {
   error?: string;
   startedAt: string;
 };
+
+export type SimilarResult = { id: string; scope: "library" | "inbox" | "vinyl"; artist?: string; title?: string; score: number; reason: string };
+export type TagSuggestion = { tag: string; source: "neighbours" | "discogs"; score: number; why: string };
+export type AudioStatus = { model: string; installed: boolean; models: boolean; fpcalc: boolean; analysed: number; total: number };
+
+/** A track on the Spectrum map (x, y in 0..1); `tags` include queued edits, `families` are its family tags in families order. */
+export type SpectrumPoint = {
+  id: string; x: number; y: number; kind: "digital" | "vinyl"; scope: "library" | "inbox" | "vinyl";
+  artist?: string | null; title?: string | null; bpm?: number | string | null; key?: string | null; tags: string[]; families: string[];
+  /** Digital tracks in Rekordbox. */
+  rbId?: string; myTags?: string[]; rating?: number; pending?: QueueEntry;
+  /** Vinyl tracks. */
+  release?: string; position?: string;
+};
+export type SpectrumMap = { mode: "sound" | "tags"; points: SpectrumPoint[]; families: Families; tags: Record<string, string[]>; tagSets: TagSets };

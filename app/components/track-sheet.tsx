@@ -2,6 +2,9 @@
 
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { SpectrumChart } from "@/components/spectrum-chart";
+import { Pause, Play } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { PlayControls, usePlayer } from "@/components/player";
 import { cn } from "@/lib/utils";
 import type { Spectrum } from "@/lib/types";
 
@@ -62,26 +65,37 @@ export function Section({ title, children, className }: { title: string; childre
   );
 }
 
-/** Right-side panel for one track: spectrogram, player, spectrum chart, then `children` (proposal/actions or tags). */
+/** Right-side panel for one track: spectrogram, play controls for the shared player, spectrum chart, then `children`. */
 export function TrackSheet({
-  track, scope, open, onOpenChange, audioRef, children,
+  track, scope, open, onOpenChange, children,
 }: {
   track: SheetTrack | null;
   scope: "inbox" | "library";
   open: boolean;
   onOpenChange: (o: boolean) => void;
-  audioRef?: React.Ref<HTMLAudioElement>;
   children?: React.ReactNode;
 }) {
   const t = track;
   const name = t ? trackName(t) : "";
+  const p = usePlayer();
+  const on = !!t && p.isCurrent(t) && p.playing;
   return (
     <Sheet open={open && !!t} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="gap-0 overflow-y-auto p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl" initialFocus={false}>
         {t && (
           <>
             <SheetHeader className="gap-1.5 border-b px-5 py-4 pr-12">
-              <SheetTitle className="text-base leading-snug">{name}</SheetTitle>
+              <div className="flex items-start gap-2">
+                {scope === "inbox" && t.hasAudio !== false && (
+                  <Button
+                    size="icon-sm" variant="secondary" className="shrink-0 rounded-full" aria-label={on ? "Pause" : "Play"}
+                    onClick={() => (p.isCurrent(t) ? p.toggle() : p.play({ id: t.id, scope, artist: t.artist, title: t.title, file: t.file }))}
+                  >
+                    {on ? <Pause /> : <Play />}
+                  </Button>
+                )}
+                <SheetTitle className="text-base leading-snug">{name}</SheetTitle>
+              </div>
               <SheetDescription className="break-all text-xs">{t.file}</SheetDescription>
               <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground tabular-nums">
                 <VerdictBadge verdict={t.verdict} />
@@ -104,15 +118,9 @@ export function TrackSheet({
                   <p className="text-sm text-muted-foreground">No spectrogram for this track.</p>
                 )}
                 {t.hasAudio !== false && (
-                  <audio
-                    key={`a-${t.id}`}
-                    ref={audioRef}
-                    controls
-                    preload="none"
-                    src={`/api/audio/${scope}/${encodeURIComponent(t.id)}`}
-                    aria-label={`Play ${name}`}
-                    className="mt-3 h-10 w-full"
-                  />
+                  <div className="pt-1">
+                    <PlayControls track={{ id: t.id, scope, artist: t.artist, title: t.title, file: t.file }} />
+                  </div>
                 )}
               </Section>
               <Section title="Average spectrum · dB by kHz">

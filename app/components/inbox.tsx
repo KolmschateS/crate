@@ -3,6 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Check, ChevronRight, ExternalLink, MoreHorizontal, Radar, Search, ShieldAlert, SkipForward, X } from "lucide-react";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -10,8 +13,13 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Section, TrackSheet, VerdictDot, trackName } from "@/components/track-sheet";
 import { useJobs } from "@/components/jobs";
-import { isTyping, plural, safeUrl, send, useJson } from "@/lib/client";
-import { ANSWER_LABEL, FILTERS, STATUS_LABEL, byOrder, isAnswered, isApproved, isDone, isUnmatched, needsLookup, needsReview, releaseInfo, type Filter } from "@/lib/inbox";
+import { useOpener, usePlayer } from "@/components/player";
+import { CONTROLS, isTyping, plural, safeUrl, send, useJson } from "@/lib/client";
+import {
+  ANSWER_LABEL, FILTERS, STATUS_LABEL, applyPrompt, approvedPairs, byOrder, isAnswered, isApproved, isDone, isDuplicate, isUnmatched, needsLookup, needsReview, nextId, releaseInfo,
+  type Filter,
+} from "@/lib/inbox";
+import type { Settings } from "@/lib/server/config";
 import type { CrateState, InboxTrack, LibraryPage, Question } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -241,13 +249,48 @@ function GenrePicker({ t, known, onSaved }: { t: InboxTrack; known: string[]; on
   );
 }
 
-function InboxDetail({ t, known, onAnswer, onSaved }: { t: InboxTrack; known: string[]; onAnswer: (a: Bulk) => void; onSaved: () => void }) {
+const COMPARE: [string, (t: InboxTrack) => React.ReactNode][] = [
+  ["Format", (t) => t.format || "–"],
+  ["Cutoff", (t) => (t.cutoffKhz != null ? `${t.cutoffKhz} kHz` : "–")],
+  ["Size", (t) => (t.size ? `${(t.size / 1e6).toFixed(1)} MB` : "–")],
+  ["File", (t) => [t.sourceName, t.file].filter(Boolean).join(" / ") || "–"],
+];
+
+/** A duplicate next to the inbox track it repeats; keeping one skips the other. */
+function DuplicatePair({ t, twin, onDrop }: { t: InboxTrack; twin: InboxTrack; onDrop: (drop: InboxTrack) => void }) {
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      {[twin, t].map((x) => (
+        <div key={x.id} className="min-w-0 space-y-2 rounded-lg bg-muted/40 p-3">
+          <p className="text-xs text-muted-foreground">{x === t ? "This copy" : "Other copy"}</p>
+          <dl className="space-y-1 text-sm tabular-nums">
+            {COMPARE.map(([label, value]) => (
+              <div key={label} className="min-w-0">
+                <dt className="text-xs text-muted-foreground">{label}</dt>
+                <dd className="break-all">{value(x)}</dd>
+              </div>
+            ))}
+          </dl>
+          <Button size="xs" variant="outline" disabled={isDone(x === t ? twin : t)} onClick={() => onDrop(x === t ? twin : t)}>Keep this one</Button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function InboxDetail({ t, twin, known, onAnswer, onDrop, onSaved }: {
+  t: InboxTrack; twin?: InboxTrack; known: string[]; onAnswer: (a: Bulk) => void; onDrop: (drop: InboxTrack) => void; onSaved: () => void;
+}) {
   const done = isDone(t);
   return (
     <>
+      {t.duplicate_of && (
+        <Section title="Duplicate">
+          {twin ? <DuplicatePair t={t} twin={twin} onDrop={onDrop} /> : <p className="text-sm text-muted-foreground">Possible duplicate of {t.duplicate_of}</p>}
+        </Section>
+      )}
       <Section title="Release">
         <ReleaseBlock t={t} />
-        {t.duplicate_of && <p className="text-sm text-muted-foreground">Possible duplicate of {t.duplicate_of}</p>}
         {t.error && <p className="text-sm text-broken">Apply failed: {t.error}</p>}
       </Section>
       <Section title="Genre">
@@ -281,13 +324,26 @@ export function InboxView() {
   const { jobs, start, finished } = useJobs();
   const { data, reload } = useJson<CrateState>("/api/state", 3000, [finished]);
   const libGenres = useJson<LibraryPage>("/api/library?limit=0", 0, [finished]).data?.genres;
+  const libraryDir = useJson<Settings>("/api/settings").data?.library;
+  const [confirmApply, setConfirmApply] = useState(false);
   const [filter, setFilterState] = useState<Filter>("review");
   const [q, setQ] = useState("");
   const [selected, setCurrent] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busyBulk, setBusyBulk] = useState(false);
-  const audio = useRef<HTMLAudioElement>(null);
+  const player = usePlayer();
+  const show = (id: string) => {
+    setCurrent(id);
+    setOpen(true);
+  };
+  useOpener("inbox", show);
+  // The player bar or a Similar title opens an inbox track from another tab with /inbox?track=<id>.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("track");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reading the URL once on mount
+    if (id) show(id);
+  }, []);
 
   const tracks = useMemo(() => byOrder(data?.tracks) as InboxTrack[], [data]);
   const questions = useMemo(() => byOrder(data?.questions) as Question[], [data]);
@@ -308,7 +364,9 @@ export function InboxView() {
   const toLookUp = tracks.filter(needsLookup).length;
   const unmatched = tracks.filter(isUnmatched).length;
   const suspects = tracks.filter((t) => t.verdict === "suspect" && needsReview(t));
-  const dupes = tracks.filter((t) => t.duplicate_of && needsReview(t));
+  const dupes = tracks.filter(isDuplicate);
+  const pairs = approvedPairs(tracks).length;
+  const toQuarantine = tracks.filter((t) => t.answer === "quarantine" && !isDone(t)).length;
   const visiblePicked = list.filter((t) => picked.has(t.id));
   const pickedIds = visiblePicked.map((t) => t.id);
   const reviewCount = tracks.filter(needsReview).length;
@@ -325,10 +383,17 @@ export function InboxView() {
     });
   const allPicked = list.length > 0 && visiblePicked.length === list.length;
 
+  /** Answers `t`, then moves to the next track of the list. */
   const respond = async (t: InboxTrack, a: Bulk) => {
     if (isDone(t)) return;
-    await post({ kind: "track", id: t.id, answer: a });
+    const ok = await post({ kind: "track", id: t.id, answer: a });
     reload();
+    if (!ok) return;
+    toast.success(`${BULK_DONE[a]}: ${trackName(t)}`);
+    const next = current && nextId(list, current.id);
+    if (!next) return;
+    setCurrent(next);
+    document.getElementById(`row-${next}`)?.scrollIntoView({ block: "nearest" });
   };
   const bulk = async (ids: string[], a: Bulk) => {
     if (!ids.length) return;
@@ -342,15 +407,16 @@ export function InboxView() {
     reload();
   };
 
-  // Keyboard: j/k move, a/q/s answer, space play/pause.
-  const keys = useRef({ list, current, open, respond });
+  // Keyboard: j/k move, a/q/s answer, space plays or pauses the open track; nothing while another dialog (Apply) is open.
+  const keys = useRef({ list, current, open, respond, player });
   useEffect(() => {
-    keys.current = { list, current, open, respond };
+    keys.current = { list, current, open, respond, player };
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
-      const { list, current, respond } = keys.current;
+      const { list, current, respond, open, player } = keys.current;
+      if (document.querySelectorAll("[role=dialog],[role=alertdialog]").length > (open ? 1 : 0)) return;
       const i = current ? list.findIndex((t) => t.id === current.id) : -1;
       if (e.key === "j" || e.key === "k") {
         const next = list[Math.min(list.length - 1, Math.max(0, i + (e.key === "j" ? 1 : -1)))];
@@ -361,33 +427,34 @@ export function InboxView() {
       } else if (current && e.key === "a") respond(current, "approve");
       else if (current && e.key === "q") respond(current, "quarantine");
       else if (current && e.key === "s") respond(current, "skip");
-      else if (e.key === " " && keys.current.open && audio.current) {
-        e.preventDefault();
-        if (audio.current.paused) audio.current.play().catch(() => {});
-        else audio.current.pause();
+      else if (e.key === " " && open && current && !(e.target as HTMLElement).closest?.(CONTROLS)) {
+        e.preventDefault(); // in the drawer (a dialog) the player's own Space handler stays out
+        if (player.isCurrent(current)) player.toggle();
+        else player.play({ id: current.id, scope: "inbox", artist: current.artist, title: current.title, file: current.file });
       } else if (e.key === "Enter" && current) setOpen(true);
       else return;
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey); // before the player's window listener
+    return () => document.removeEventListener("keydown", onKey);
   }, []);
 
   const busy = (t: "scan" | "apply" | "research" | "lookup" | "index") => jobs[t]?.status === "running";
-  const summary = data?.meta.summary || (data ? `${plural(reviewCount, "track")} to review` : "");
+  // Counted here so it matches the tabs; Claude's research summary (written once) stays in the tooltip.
+  const summary = data ? `${plural(reviewCount, "track")} to review${dupes.length ? ` · ${plural(dupes.length, "duplicate")}` : ""}` : "";
 
   return (
     <div className="mx-auto max-w-5xl space-y-8 px-4 py-6 md:px-10 md:py-10">
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
         <div className="min-w-0 flex-1 space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">{data?.meta.title || "Inbox"}</h1>
-          <p className="truncate text-sm text-muted-foreground" title={summary}>{summary}</p>
+          <p className="truncate text-sm text-muted-foreground" title={data?.meta.summary || summary}>{summary}</p>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="secondary" disabled={busy("lookup")} onClick={() => start("lookup")}>
             Look up on Discogs
             {toLookUp > 0 && <span className="text-xs text-muted-foreground tabular-nums">{toLookUp}</span>}
           </Button>
-          <Button variant="secondary" disabled={!approved || busy("apply")} onClick={() => start("apply")}>
+          <Button variant="secondary" disabled={!approved || busy("apply")} onClick={() => setConfirmApply(true)}>
             Apply <span className="text-xs text-muted-foreground tabular-nums">{approved}</span>
           </Button>
           <Button disabled={busy("scan")} onClick={() => start("scan")}>Scan</Button>
@@ -441,6 +508,10 @@ export function InboxView() {
               <Input type="search" aria-label="Search tracks" placeholder="Search" className="border-transparent bg-muted/50 pl-8 shadow-none" value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
           </div>
+
+          {filter === "duplicates" && pairs > 0 && (
+            <p role="status" className="text-sm text-suspect">{plural(pairs, "duplicate pair")} both approved — keep one?</p>
+          )}
 
           {(suspects.length > 0 || dupes.length > 0) && (
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
@@ -532,8 +603,26 @@ export function InboxView() {
         </section>
       )}
 
-      <TrackSheet track={current} scope="inbox" open={open} onOpenChange={setOpen} audioRef={audio}>
-        {current && <InboxDetail key={current.id} t={current} known={known} onAnswer={(a) => respond(current, a)} onSaved={reload} />}
+      <AlertDialog open={confirmApply} onOpenChange={setConfirmApply}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Apply your decisions?</AlertDialogTitle>
+            <AlertDialogDescription>{applyPrompt(approved, toQuarantine, libraryDir ?? "the DJ folder", pairs)}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { setConfirmApply(false); start("apply"); }}>Move files</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <TrackSheet track={current} scope="inbox" open={open} onOpenChange={setOpen}>
+        {current && (
+          <InboxDetail
+            key={current.id} t={current} twin={tracks.find((x) => x.id === current.duplicateId)} known={known}
+            onAnswer={(a) => respond(current, a)} onDrop={(drop) => respond(drop, "skip")} onSaved={reload}
+          />
+        )}
       </TrackSheet>
     </div>
   );

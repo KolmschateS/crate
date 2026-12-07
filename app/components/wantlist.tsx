@@ -7,9 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ALL, FilterSelect, ago } from "@/components/library";
 import { useJobs } from "@/components/jobs";
-import { plural, send, useJson } from "@/lib/client";
+import { send, useJson } from "@/lib/client";
 import { soulseekQuery } from "@/lib/soulseek";
-import type { Have, WantItem, Wantlist } from "@/lib/types";
+import type { WantItem, Wantlist } from "@/lib/types";
+import { HAVE, countText, filterWants, haveText } from "@/lib/wantlist";
 import { cn } from "@/lib/utils";
 
 export async function copyQuery(q: string) {
@@ -41,21 +42,19 @@ export function useTracklist(id: string, missing: boolean, done: () => void) {
   return loading;
 }
 
-const HAVE: Record<string, string> = { library: "in library", inbox: "in inbox" };
-
-function HaveMark({ have }: { have: Have }) {
-  return have ? <span className="shrink-0 rounded-md border px-1.5 text-xs text-muted-foreground">{HAVE[have]}</span> : null;
+function HaveMark({ text }: { text: string | null }) {
+  return text ? <span className="shrink-0 rounded-md border px-1.5 text-xs text-muted-foreground">{text}</span> : null;
 }
 
 function CopyButton({ query, label }: { query: string; label: string }) {
   return (
-    <Button variant="ghost" size="icon-sm" aria-label={label} title={query} onClick={() => copyQuery(query)}>
+    <Button variant="ghost" size="icon-sm" className="max-sm:size-10" aria-label={label} title={query} onClick={() => copyQuery(query)}>
       <Copy />
     </Button>
   );
 }
 
-function Row({ item, reload }: { item: WantItem; reload: () => void }) {
+function Row({ item, reload, onOpen }: { item: WantItem; reload: () => void; onOpen: () => void }) {
   const [open, setOpen] = useState(false);
   const loading = useTracklist(item.id, open && !item.tracks, reload);
   const name = `${item.artist} – ${item.title ?? ""}`;
@@ -67,15 +66,15 @@ function Row({ item, reload }: { item: WantItem; reload: () => void }) {
   return (
     <li className="border-b border-border/40 [content-visibility:auto]">
       <div className="flex items-center gap-1 py-1.5">
-        <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-muted/50">
+        <button onClick={() => { if (!open) onOpen(); setOpen(!open); }} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-muted/50">
           <ChevronRight className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm">{name}</span>
             <span className="block truncate text-xs text-muted-foreground">{[item.label, item.catno, item.year].filter(Boolean).join(" · ")}</span>
           </span>
-          <HaveMark have={item.have} />
+          <HaveMark text={haveText(item)} />
         </button>
-        <Button variant="ghost" size="icon-sm" aria-label={item.liked ? `Unlike ${name}` : `Like ${name}`} aria-pressed={item.liked} onClick={toggleLike}>
+        <Button variant="ghost" size="icon-sm" className="max-sm:size-10" aria-label={item.liked ? `Unlike ${name}` : `Like ${name}`} aria-pressed={item.liked} onClick={toggleLike}>
           <Heart className={cn(item.liked && "fill-current")} />
         </Button>
         <CopyButton query={soulseekQuery(item.artist, item.title)} label={`Copy search for ${name}`} />
@@ -91,7 +90,7 @@ function Row({ item, reload }: { item: WantItem; reload: () => void }) {
                 {t.artist !== item.artist && <span className="text-muted-foreground">{t.artist} – </span>}
                 {t.title}
               </span>
-              <HaveMark have={t.have} />
+              <HaveMark text={t.have && HAVE[t.have]} />
               <CopyButton query={soulseekQuery(t.artist, t.title, t.remix)} label={`Copy search for ${t.title}`} />
             </li>
           ))}
@@ -109,21 +108,12 @@ export function WantlistView() {
   const [year, setYear] = useState("");
   const [liked, setLiked] = useState(false);
   const [missing, setMissing] = useState(false);
+  const [opened, setOpened] = useState(() => new Set<string>());
   const syncing = jobs.wantlist?.status === "running";
   const items = useMemo(() => data?.items ?? [], [data]);
   const distinct = (k: "label" | "year") =>
     Object.fromEntries([...new Set(items.map((i) => i[k]).filter((v) => v != null && v !== ""))].sort().map((v) => [String(v), String(v)]));
-  const shown = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    return items.filter(
-      (i) =>
-        (!label || i.label === label) &&
-        (!year || String(i.year) === year) &&
-        (!liked || i.liked) &&
-        (!missing || i.have !== "library") &&
-        (!needle || [i.artist, i.title, i.label].some((v) => (v ?? "").toLowerCase().includes(needle))),
-    );
-  }, [items, q, label, year, liked, missing]);
+  const shown = useMemo(() => filterWants(items, { q, label, year, liked, missing }, opened), [items, q, label, year, liked, missing, opened]);
 
   if (data && !data.updatedAt) {
     return (
@@ -143,7 +133,7 @@ export function WantlistView() {
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">Wantlist</h1>
           <p className="text-sm text-muted-foreground tabular-nums">
-            {data ? `${plural(items.length, "release")}${data.updatedAt ? ` · synced ${ago(data.updatedAt)}` : ""}` : "Loading…"}
+            {data ? `${countText(shown.length, items.length)}${data.updatedAt ? ` · synced ${ago(data.updatedAt)}` : ""}` : "Loading…"}
           </p>
         </div>
         <Button variant="secondary" disabled={syncing} onClick={() => start("wantlist")}>
@@ -157,12 +147,12 @@ export function WantlistView() {
         </div>
         <FilterSelect label="Label" value={label} onChange={setLabel} items={{ [ALL]: "All labels", ...distinct("label") }} />
         <FilterSelect label="Year" value={year} onChange={setYear} items={{ [ALL]: "All years", ...distinct("year") }} />
-        <Button variant={liked ? "secondary" : "ghost"} size="sm" aria-pressed={liked} onClick={() => setLiked(!liked)}>Liked only</Button>
-        <Button variant={missing ? "secondary" : "ghost"} size="sm" aria-pressed={missing} onClick={() => setMissing(!missing)}>Not yet in my library</Button>
+        <Button variant={liked ? "default" : "outline"} size="sm" aria-pressed={liked} onClick={() => setLiked(!liked)}>Liked only</Button>
+        <Button variant={missing ? "default" : "outline"} size="sm" aria-pressed={missing} onClick={() => setMissing(!missing)}>Not yet in my library</Button>
       </div>
       <ul>
         {data && shown.length === 0 && <li className="py-10 text-center text-sm text-muted-foreground">No releases match.</li>}
-        {shown.map((i) => <Row key={i.id} item={i} reload={reload} />)}
+        {shown.map((i) => <Row key={i.id} item={i} reload={reload} onOpen={() => setOpened((s) => new Set(s).add(i.id))} />)}
       </ul>
     </div>
   );

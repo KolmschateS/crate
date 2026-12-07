@@ -8,7 +8,7 @@ import * as vinyl from "@/app/api/vinyl/route";
 import * as note from "@/app/api/vinyl/note/route";
 import * as jobs from "@/app/api/jobs/route";
 import { DEFAULT_FAMILIES } from "@/lib/families";
-import { COLOR_HEX } from "@/lib/rekordbox";
+import { COLOR_HEX, DEFAULT_TAG_SETS } from "@/lib/rekordbox";
 
 let fx: ReturnType<typeof makeFixture>;
 beforeEach(() => {
@@ -41,9 +41,14 @@ describe("wantlist", () => {
     expect(d.items.map((i: { id: string }) => i.id)).toEqual(["2", "1", "3"]);
     const [a, bicep, zed] = d.items;
     expect(a).toMatchObject({ liked: false, have: "inbox", tracks: null }); // release title matches an inbox track
-    expect(bicep.have).toBe("library");
+    expect(bicep.have).toBeNull(); // one of two tracks owned: not "in library"
     expect(bicep.tracks.map((t: { have: string | null }) => t.have)).toEqual(["library", null]);
     expect(zed).toMatchObject({ liked: true, have: null });
+  });
+  it("marks a release in library only when every cached track is", async () => {
+    write("wantlist.json", { updatedAt: "2026-12-06T10:00:00Z", items: { 1: item("Bicep", "Glue EP") } });
+    write("releases.json", { 1: { id: 1, title: "Glue EP", artist: "Bicep", styles: [], tracks: tracks("Bicep", "Glue") } });
+    expect((await (await wantlist.GET()).json()).items[0].have).toBe("library");
   });
 });
 
@@ -107,6 +112,22 @@ describe("vinyl", () => {
     expect(d.items[0]).toMatchObject({ note: {}, tracks: [{ position: "A1", title: "Tune" }] });
     expect(d.items[1]).toMatchObject({ folder: "Booth", note: { family: "house" }, tracks: null });
   });
+  it("exposes the tag vocabulary, per-record family counts from its tracks and the Discogs condition", async () => {
+    write("rekordbox.json", { tracks: {}, tags: { family: ["house", "techno"], style: ["deep"] } });
+    const n = { tracks: { A1: { tags: ["house", "deep"] }, A2: { tags: ["house", "techno"] }, B1: { bpm: "120" } } };
+    write("vinyl.json", { updatedAt: "x", items: { 1: item("A", "One", { condition: { media: "Mint (M)", sleeve: null }, discogsNotes: "hi" }) }, notes: { 1: n } });
+    const d = await (await vinyl.GET()).json();
+    expect(d.tags.family).toEqual(["house", "techno"]);
+    expect(d.tags.energy).toEqual(["e1", "e2", "e3", "e4", "e5"]);
+    expect(d.tagSets).toEqual(DEFAULT_TAG_SETS);
+    expect(d.items[0]).toMatchObject({ families: { house: 2, techno: 1 }, condition: { media: "Mint (M)", sleeve: null }, discogsNotes: "hi" });
+  });
+  it("passes the frozen compass for the fingerprints, null before crate compass ran", async () => {
+    expect((await (await vinyl.GET()).json()).compass).toBeNull();
+    const c = { version: 1, createdAt: "x", angles: { house: 0 }, kind: { house: "family" } };
+    write("compass.json", c);
+    expect((await (await vinyl.GET()).json()).compass).toEqual(c);
+  });
   it("reads the engine's families from settings, Rekordbox colour names as hex", async () => {
     const s = JSON.parse(readFileSync(fx.p("settings.json"), "utf8"));
     write("settings.json", { ...s, families: { dub: { color: "Green", symbol: "◇" } } });
@@ -116,20 +137,40 @@ describe("vinyl", () => {
 
 describe("vinyl note", () => {
   const put = (body: unknown) => note.PUT(postJson("/api/vinyl/note", body, {}, "PUT"));
-  const good = { family: "house", styles: ["Deep House"], rpm: { A: 33, B: 45 }, tracks: { A1: { bpm: "124", key: "8A", star: true } }, note: "warm" };
+  const good = { family: "house", styles: ["Deep House"], rpm: { A: 33, B: 45 }, tracks: { A1: { bpm: "124", key: "8A", star: true, tags: ["house", "e3"] } }, note: "warm" };
   it("pipes only the known note fields to crate vinyl-note", async () => {
     const r = await put({ id: "1", note: { ...good, junk: 1 } });
     expect(await r.json()).toEqual({ ok: true });
     expect(calls()[0].argv[0]).toBe("vinyl-note");
     expect(JSON.parse(calls()[0].stdin)).toEqual({ id: "1", note: good });
   });
+  it("accepts empty BPM/key, one decimal and standard key notation", async () => {
+    expect((await put({ id: "1", note: { tracks: { A1: { bpm: "", key: "" }, A2: { bpm: "124.5", key: "F#m" } } } })).status).toBe(200);
+  });
   it("accepts an empty note", async () => {
     expect((await put({ id: "1", note: {} })).status).toBe(200);
+  });
+  it("accepts a track without a Discogs position (Tag tab id vinyl:<rid>:)", async () => {
+    expect((await put({ id: "1", note: { tracks: { "": { tags: ["house"] } } } })).status).toBe(200);
+  });
+  it("keeps a note whose untouched old values are invalid: drops them and says so", async () => {
+    write("vinyl.json", { updatedAt: "x", items: {}, notes: { 1: { tracks: { A1: { bpm: 124, key: "xx", tags: ["house"] }, A2: { key: "H" } } } } });
+    const r = await put({ id: "1", note: { tracks: { A1: { bpm: 124, key: "xx", tags: ["house", "e3"] }, A2: { key: "H", star: true } } } });
+    expect(r.status).toBe(200);
+    expect((await r.json()).dropped).toEqual(["A1 key xx", "A2 key H"]);
+    expect(JSON.parse(calls()[0].stdin).note).toEqual({ tracks: { A1: { bpm: "124", tags: ["house", "e3"] }, A2: { star: true } } });
+  });
+  it("still rejects an invalid value the DJ changed", async () => {
+    write("vinyl.json", { updatedAt: "x", items: {}, notes: { 1: { tracks: { A1: { key: "xx" } } } } });
+    expect((await put({ id: "1", note: { tracks: { A1: { key: "yy" } } } })).status).toBe(400);
+    expect(calls()).toEqual([]);
   });
   it("rejects bad fields without calling the engine", async () => {
     for (const n of [
       { rpm: { A: 40 } }, { rpm: { side: 33 } }, { styles: "Techno" }, { styles: ["x".repeat(41)] },
       { tracks: { A1: { bpm: 124 } } }, { tracks: { A1: { star: "yes" } } }, { note: "x".repeat(301) }, { family: 3 },
+      { tracks: { A1: { tags: "house" } } }, { tracks: { A1: { bpm: "59" } } }, { tracks: { A1: { bpm: "201" } } }, { tracks: { A1: { bpm: "12x" } } },
+      { tracks: { A1: { bpm: "124.55" } } }, { tracks: { A1: { key: "13A" } } }, { tracks: { A1: { key: "H" } } }, { tracks: { A1: { tags: ["x".repeat(41)] } } }, { tracks: { A1: { tags: Array(31).fill("a") } } },
     ]) expect((await put({ id: "1", note: n })).status).toBe(400);
     expect((await put({ id: 1, note: {} })).status).toBe(400);
     expect(calls()).toEqual([]);

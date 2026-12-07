@@ -21,6 +21,7 @@ KEEP = 20
 COLOR_IDS = {name: cid for cid, name in rekordbox.COLORS.items()}
 BACKUP_NAME = re.compile(r"master-(\d{8}-\d{6})(?:-\d+)?")
 DAY_DUMP = re.compile(r"(\d{1,2})-(\d{1,2})-(\d{4}) dump")
+MAX_MY_TAGS = 128  # Rekordbox's limit (and at most 4 categories, which is why Crate never adds one)
 
 
 def running(src):
@@ -253,6 +254,59 @@ def duplicate_tags(db):
     return sorted(n for n, c in counts.items() if c > 1)
 
 
+def ensure_groups(db, sets):
+    """Add the tag sets' missing tags inside their existing My Tag categories, stored like Rekordbox's own (Attribute
+    0, random numeric ID, uuid4 UUID). Never creates a category, never changes an existing tag, and skips a name
+    already used anywhere. Raises ValueError when a category is missing or the tags would pass MAX_MY_TAGS. Returns
+    how many tags it added."""
+    from pyrekordbox.masterdb.models import DjmdMyTag
+
+    rows = db.get_my_tag().all()
+    groups = {t.Name: t for t in rows if t.ParentID == "root"}
+    names = {t.Name for t in rows if t.ParentID != "root"}
+    todo = {}  # name -> category
+    for s in sets.values():
+        if s["category"] not in groups:
+            raise ValueError(f'My Tag category "{s["category"]}" is missing; Crate never adds one (Rekordbox allows 4)')
+        for name in s["tags"]:
+            if name not in names:
+                todo.setdefault(name, s["category"])
+    if len(names) + len(todo) > MAX_MY_TAGS:
+        raise ValueError(f"Adding {len(todo)} tag set tags would pass Rekordbox's limit of {MAX_MY_TAGS} My Tags")
+    now = datetime.now()
+    seqs = {g.ID: max((t.Seq or 0 for t in rows if t.ParentID == g.ID), default=0) for g in groups.values()}
+    for name, category in todo.items():
+        g = groups[category]
+        seqs[g.ID] += 1
+        tid = str(db.generate_unused_id(DjmdMyTag, is_28_bit=False))
+        # pyrekordbox sets the USNs on commit
+        db.add(
+            DjmdMyTag(
+                ID=tid,
+                Seq=seqs[g.ID],
+                Name=name,
+                Attribute=0,
+                ParentID=g.ID,
+                UUID=str(uuid4()),
+                created_at=now,
+                updated_at=now,
+            )
+        )
+    return len(todo)
+
+
+def dedupe(db):
+    """Remove repeated My Tag rows on a track (same ContentID and MyTagID), keeping the first; returns how many."""
+    seen, n = set(), 0
+    for s in db.get_my_tag_songs().all():
+        key = (str(s.ContentID), str(s.MyTagID))
+        if key in seen:
+            db.delete(s)
+            n += 1
+        seen.add(key)
+    return n
+
+
 def apply_queue(db, queue):
     from pyrekordbox.masterdb.models import DjmdSongMyTag
 
@@ -366,6 +420,11 @@ def write(cfg):
     try:
         if dupes := duplicate_tags(db):
             return {"error": f"My Tag names must be unique across groups; duplicated: {', '.join(dupes)}"}
+        try:
+            new_tags = ensure_groups(db, cfg["tagSets"])
+        except ValueError as e:
+            return {"error": str(e)}
+        duplicates = dedupe(db)
         tags, ratings = apply_queue(db, todo)
         content = rekordbox.rows(db)
         colors = apply_colors(db, content, cfg["families"])
@@ -387,4 +446,13 @@ def write(cfg):
 
     update(queue_file, done)
     rekordbox.sync(cfg)
-    return {"ok": True, "backup": name, "tags": tags, "ratings": ratings, "colors": colors, "playlists": playlists}
+    return {
+        "ok": True,
+        "backup": name,
+        "tags": tags,
+        "ratings": ratings,
+        "colors": colors,
+        "playlists": playlists,
+        "newTags": new_tags,
+        "duplicates": duplicates,
+    }

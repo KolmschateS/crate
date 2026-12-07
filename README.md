@@ -39,7 +39,7 @@ Crate keeps its own files in `~/Music/Crate/.crate/`, never in this repo:
 | `state.json` | The inbox: scanned tracks, your answers, lookups |
 | `library.json` | Index of your DJ folder (tags, quality, spectrum) |
 | `scan-cache.json` | Analysis per downloaded file, so a rescan only analyzes new or changed files |
-| `cache/` | Spectrogram images |
+| `cache/` | Spectrogram images, and in `cache/preview/` FLAC copies of AIFF files for the player |
 | `discogs-token` | Your Discogs token (mode 600, never printed or logged) |
 | `wantlist.json`, `vinyl.json`, `releases.json` | Your Discogs wantlist and collection with your likes and label notes, and cached tracklists |
 | `bandcamp.json` | Your Bandcamp purchases with their status, and what Crate downloaded |
@@ -47,6 +47,7 @@ Crate keeps its own files in `~/Music/Crate/.crate/`, never in this repo:
 | `rekordbox.json` | Your Rekordbox tracks, My Tags and ratings, read from a copy of `master.db` |
 | `rekordbox-queue.json` | Tag and rating edits waiting to be written to Rekordbox |
 | `rekordbox-owned.json` | IDs of the Rekordbox playlists and folders Crate made |
+| `compass.json` | The frozen angle per tag behind the fingerprints |
 
 Suspect files go to `~/Music/Crate/Quarantine` by default. Set `CRATE_SETTINGS` to use another settings file.
 
@@ -78,6 +79,7 @@ The app calls the engine; you can also run it yourself. Every command takes `--s
 | `uv run crate bandcamp-cookie --set \| --status \| --clear` | Store (from stdin), check or remove the Bandcamp cookie |
 | `uv run crate bandcamp-sync` | Read your Bandcamp collection and check which purchases are in your DJ folder |
 | `uv run crate bandcamp-download --key K \| --missing` | Download one purchase, or all missing ones, as AIFF |
+| `uv run crate compass [--rebuild]` | Fix the fingerprints' genre compass in `compass.json` (once; see Fingerprint) |
 
 `uv run crate --help` lists every command and flag.
 
@@ -85,7 +87,7 @@ The app calls the engine; you can also run it yourself. Every command takes `--s
 
 Crate reads your Rekordbox 7 library, hands it new tracks, and writes My Tags, ratings, track colours and its own playlists back. Reading never opens, writes or locks anything in the Rekordbox folder; writing only happens when you ask for it, with Rekordbox closed, after a backup.
 
-- `uv run crate rekordbox-sync` copies `master.db` (with its `-wal` and `-shm` files) from `~/Library/Pioneer/rekordbox` into `~/Music/Crate/.crate/rekordbox-snapshot/` and reads only that copy. It writes every Rekordbox track (path, title, artist, BPM, key, genre, rating, My Tags, colour, date added, whether the file exists) and your My Tag groups to `~/Music/Crate/.crate/rekordbox.json`, and reports how many DJ-folder tracks Rekordbox does not have yet.
+- `uv run crate rekordbox-sync` copies `master.db` (with its `-wal` and `-shm` files) from `~/Library/Pioneer/rekordbox` into `~/Music/Crate/.crate/rekordbox-snapshot/` and reads only that copy. It writes every Rekordbox track (path, title, artist, BPM, key, genre, rating, My Tags, colour, date added, whether the file exists) and your My Tag groups (plus the `families` and `tagSets` from settings) to `~/Music/Crate/.crate/rekordbox.json`, and reports how many DJ-folder tracks Rekordbox does not have yet.
 - `uv run crate rekordbox-playlist [--name NAME]` writes those not-yet-imported tracks as a rekordbox XML playlist to `~/Music/Crate/Rekordbox/crate-<date-time>.xml`. Run `rekordbox-sync` first.
 
 To import the XML in Rekordbox 7:
@@ -98,11 +100,23 @@ The folders are the `rekordbox`, `rekordboxIndex`, `rekordboxExport` and `rekord
 
 ### Writing to Rekordbox
 
-In the Library, open a track and toggle its My Tags (grouped by family, style, sound and use) or set its 0–5 star rating. Edits are queued in `rekordbox-queue.json` (a muted dot marks them) and written together with ⋯ › Write to Rekordbox. That item is disabled while Rekordbox runs.
+In the Library, open a track and toggle its My Tags or set its 0–5 star rating. The rows are your own Rekordbox My Tag categories (family, style, sound, use) plus three Crate tag sets: `energy` (e1–e5), `mood` (dark, neutral, bright) and `mix` (tool, track, long intro, long outro). Energy and mood hold one tag per track (picking one drops the other); the other rows take several, so a track can have more than one family.
+
+Rekordbox allows at most 4 My Tag categories and 128 tags in total, so Crate never adds a category: each tag set lives inside one of yours. The `tagSets` key in `settings.json` maps them, by default energy → `use`, mood → `sound`, mix → `use`, with `oneOf` for the sets that hold one tag per track:
+
+```json
+"tagSets": {
+  "energy": {"category": "use", "tags": ["e1", "e2", "e3", "e4", "e5"], "oneOf": true},
+  "mood": {"category": "sound", "tags": ["dark", "neutral", "bright"], "oneOf": true},
+  "mix": {"category": "use", "tags": ["tool", "track", "long intro", "long outro"], "oneOf": false}
+}
+```
+
+In Rekordbox the tags show under their category (e1–e5 under use); Crate's editor shows each set as its own row. A tag counts as a set's tag by its name, wherever it lives. Edits are queued in `rekordbox-queue.json` (a muted dot marks them) and written together with ⋯ › Write to Rekordbox. That item is disabled while Rekordbox runs.
 
 - `uv run crate rekordbox-queue` merges edits from stdin, keyed by Rekordbox content ID: `{"123": {"myTags": {"add": ["house"], "remove": ["deep"]}, "rating": 4}}`. `null` clears a track.
 - `uv run crate rekordbox-status` reports whether Rekordbox runs, the number of queued tracks and the backups.
-- `uv run crate rekordbox-write` refuses while Rekordbox runs (`{"error": "Close Rekordbox first"}`), backs up, writes the queued tags and ratings, sets track colours, rebuilds Crate's playlists, commits, clears the queue and syncs again.
+- `uv run crate rekordbox-write` refuses while Rekordbox runs (`{"error": "Close Rekordbox first"}`), backs up, adds the tag sets' tags that are missing inside their category (`newTags`; your own tags are never changed, a name you already use anywhere is skipped, and it stops with an error when a set's category does not exist or the tags would pass 128), removes repeated My Tag rows on a track (`duplicates`), writes the queued tags and ratings, sets track colours, rebuilds Crate's playlists, commits, clears the queue and syncs again. The editor shows the three sets before the first write, so you can queue them right away.
 
 A write sets the colour of every track with a family tag: house Yellow, techno Blue, electro Purple, trance Pink, break Orange, ambient Aqua, function Green (Red stays free). With several family tags the first in that order wins; tracks without one keep their colour. The mapping and a sticker symbol per family are the `families` key in `settings.json`.
 
@@ -134,11 +148,29 @@ The Wantlist tab shows your Discogs wantlist, read with your Discogs token. Crat
 
 The Vinyl tab registers your records and prints labels for them. It is separate from your DJ folder.
 
-- `uv run crate discogs-collection` reads every release in your Discogs collection (all folders, with the folder name) into `vinyl.json`.
-- Per record you set a family, styles (Discogs styles are suggested), RPM per side, BPM, key and a ★ per track, and a short note. Crate never fills these in for you. They are stored in `vinyl.json` under `notes` and survive every re-sync.
+- `uv run crate discogs-collection` reads every release in your Discogs collection (all folders, with the folder name) into `vinyl.json`, with the Media and Sleeve Condition and Notes you filled in on Discogs (`condition: {media, sleeve}`, `discogsNotes`). It reports how many records have a condition.
+- Per track you set tags, BPM, key and a ★; per side the RPM; per record a short note. The tags are the same vocabulary as the Library's tag editor (your Rekordbox My Tags plus energy, mood and mix); **Apply to all tracks** adds one tag to every track of the record. The release's Discogs styles show as a hint. Crate never fills these in for you. They are stored in `vinyl.json` under `notes` (`tracks.<position>.tags`) and survive every re-sync. The record's family is the family most of its tracks carry; the vinyl API also gives the count per family.
+- An older note's record-wide family and styles are copied onto every track's tags once the tracklist is cached (on `discogs-collection` or `discogs-release`), then dropped.
 - Families are the same `families` key in `settings.json` that sets the Rekordbox colours, for example `{"house": {"color": "Yellow", "symbol": "▲"}}`; the colour must be a Rekordbox colour name (Pink, Red, Orange, Yellow, Green, Aqua, Blue, Purple). Without it Crate uses house ▲, techno ●, electro ■, trance ◆, break ✚, ambient ○ and function ★.
 - Tick records to queue them, then press **Print labels**. The print view lays them out on A4 sheets of Avery L7160 labels (21 per sheet, 63.5 × 38.1 mm). "Start at label" reuses a partly used sheet. Print from the browser with margins set to none and scale at 100 %, or save as PDF. Turn on **Colour** to print the family symbol in its colour.
-- Each label shows the family symbol, the RPM, catno and artist, the tracks per side with BPM and key (blank lines to fill in by pen where empty), style abbreviations and a QR code to the Discogs release. The same label fits a CD case.
+- Each label shows the record's fingerprint (see below), the RPM, catno and artist, the tracks per side with their family symbols, BPM and key (blank lines to fill in by pen where empty), V for a vocal track and ★ for a starred one, the condition as media/sleeve grade (for example `VG+/VG`) with your note, and a QR code to the Discogs release. **Colour** adds a bar on the top edge split by family share and a coloured ring round the fingerprint. The same label fits a CD case.
+- `/vinyl/print?test=1` is a test sheet: one A4 with fingerprint variants at 10, 14 and 18 mm, to print once and judge what you can read in a dark booth.
+
+## Fingerprint
+
+A fingerprint is a small black-and-white glyph of a track's or record's My Tags. The Library shows it next to tagged titles and large in the track sheet; the Vinyl tab in its list and record sheet, and on every label. The ⓘ next to a large glyph explains the layers.
+
+- **Shape**: every family and style tag has a fixed direction on a circle, the genre compass. The shape bulges wide towards the track's families and narrow towards its styles, so house × techno is a peanut and dub techno is techno with a bump.
+- **Grain** (energy): sparse dots for e1–e2, half for e3, dense for e4–e5.
+- **Fill** (mood): dark is a black shape with white dots, bright a white shape with black dots, neutral the same with a thinner outline.
+- **Bars** (mix): a bar on the left for a long intro, on the right for a long outro.
+- **Tick** (BPM): a tick on the outer ring, from 100 BPM bottom left through 125 at the top to 150 bottom right.
+- **Arrow** (use): an opener has an arrow bottom left pointing in, a closer one bottom right pointing out.
+
+A record's fingerprint adds up its tracks: tags by share of the tracks, energy the rounded mean, mood the majority, BPM the median.
+
+`uv run crate compass` places the tags once and writes `compass.json` in `~/Music/Crate/.crate/`: tags that share tracks (Rekordbox and vinyl) sit next to each other (spectral ordering of their positive pointwise mutual information), families are at least 20° apart, and tags without data sit between the families. Then the compass is frozen, so a fingerprint keeps its shape as you tag more. `--rebuild` places them again; every fingerprint changes shape. Without `compass.json` the app shows no fingerprints.
+
 ## Bandcamp
 
 The **Bandcamp** tab lists what you bought on Bandcamp, shows whether each purchase is already in your DJ folder, and downloads the missing ones as AIFF. Bandcamp has no official API for fans; Crate uses the same requests as your fan page, at most one per second.
@@ -149,6 +181,84 @@ The **Bandcamp** tab lists what you bought on Bandcamp, shows whether each purch
 4. Press **Download missing**, or **Download** on one row. Albums are unzipped into `~/Music/Crate/Bandcamp/<Artist - Title>/`. That folder is one of your sources, so **Scan** in the Inbox picks the files up for the usual check.
 
 The folder is the `bandcamp` key in `settings.json`. Settings from before this feature get the key and the source once; if you remove the source later, Crate leaves it out.
+
+## Audio
+
+Optional sound analysis: tracks that sound like or mix with a track, My Tag suggestions, a tag check and duplicate recordings. It runs on your machine and is not part of a normal install.
+
+```sh
+make audio
+```
+
+This installs the `audio` extra (Essentia with TensorFlow, Python 3.12 wheels for macOS arm64/x86_64 and Linux x86_64), installs Chromaprint's `fpcalc` with Homebrew if you have it (otherwise install it yourself), and downloads the models into `~/Music/Crate/.crate/models/`, checking each file's size and sha256. A later `make setup` (`uv sync`) removes the extra again; run `make audio` once more.
+
+**Model licence.** The Essentia models ([discogs-effnet](https://essentia.upf.edu/models.html#discogs-effnet) and its `genre_discogs400` head) are licensed CC BY-NC-SA 4.0: non-commercial use only. They are downloaded to your machine and never committed to this repo.
+
+| Command | What it does |
+|---------|--------------|
+| `uv run crate analyze [--model effnet] [--limit N]` | Embed library and inbox tracks: Rekordbox ★5 tracks without a family first, then the `00 Inbox` rule, then the rest. Three 30 s excerpts per track on 4 worker processes: about 12 minutes for 2,000 tracks on an Apple-silicon Mac. A file that crashes the decoder, or takes longer than 120 s, fails alone; the run goes on. A track is analysed again only when its path, size or modification time changes; a stopped run resumes. |
+| `uv run crate similar --id ID [--mode sound\|mix\|tags] [--k 10]` | `sound`: cosine on the audio vectors. `mix`: sound neighbours within ±6 % BPM and a Camelot-compatible key (same, ±1, relative major/minor; Rekordbox BPM and key first, file tags otherwise). `tags`: cosine on My Tags, including vinyl tracks whose note has `tags`. |
+| `uv run crate suggest --id ID` | Tags the track lacks: shared by at least 4 of its 10 nearest tagged sound neighbours ("7/10 buren: deep"), or mapped from its Discogs styles with probability ≥ 0.1 ("Discogs: Deep House 0.41"). Never writes tags. |
+| `uv run crate tagcheck` | Family outliers (fewer than 20 % of the 10 nearest tagged neighbours share the family) and missing styles (6 or more of them share a non-family tag the track lacks). |
+| `uv run crate tagcheck-ignore` | Hide an item from stdin, `{"id": "…", "kind": "outlier"\|"missing", "tag": "…"}`; kept in `tagcheck.json`. |
+| `uv run crate dupes` | Group the same recordings across library and inbox by fingerprint. Reports only; never moves or deletes a file. |
+| `uv run crate audio-status` | Extra, models and `fpcalc` installed; tracks analysed out of the total. |
+
+Files, all in `~/Music/Crate/.crate/`: `audio/<model>/vectors.npy` (float32, L2-normalised), `audio/<model>/index.json` (id → row, path, mtime, size), `audio/effnet/styles.json` (top 10 Discogs styles per track), `fingerprints.json` (per path and mtime), `dupes.json`, `tagcheck.json` and `models/`.
+
+Settings: `audioModel` is the model behind sound, mix, suggest and the tag check (`effnet`). `styleMap` maps a Discogs style to your My Tags, such as `"Deep House": ["house", "deep"]`; tags that are not in your Rekordbox vocabulary are skipped.
+
+**Duplicates.** `fpcalc -raw` fingerprints the first 120 s. Two tracks are compared at the offset where most of their identical fingerprint items line up (at least 10), and count as one recording when at most 25 % of the bits differ over at least 100 aligned items (about 12 s). The same audio re-encoded differs in about 2–15 % of its bits, unrelated music in about 50 %.
+
+In the app, the Library track sheet shows **Lijkt op** with **Klinkt als** and **Mixt met**, and dashed tag suggestions: a click queues the tag for **Write to Rekordbox**. **Settings › Audio** shows whether the extra is installed and starts **Analyse**.
+
+## Tag-studio
+
+The **Tag** tab is a workspace for tagging one track after another. The left column is the queue, the middle column is the current track and the right column holds its tags.
+
+- **Queue.** The smart lists, each with its count:
+  - **★5 zonder tag**: rating 5 and no family tag.
+  - **Uitschieters**: the tag check's family outliers, for example "electro? 9/10 buren: house".
+  - **Mist style**: the tag check's missing styles.
+  - **00 Inbox**: no family or no rating.
+  - **Vinyl**: vinyl tracks without a family tag. Only records whose tracklist is cached appear here.
+
+  Queued edits count. A list stays as it was when you picked it, so tagging a track does not shift the queue; pick the list again to refresh it.
+- **Current track.** Title, artist, BPM, key and format, play controls for the [player bar](#player) and buttons to jump to ¼, ½ and ¾. **Lijkt op** lists tracks that sound like or mix with this one. **Tags overnemen** copies that track's tags from every row except the one-of sets (energy and mood) (its family replaces yours), and you can adjust them afterwards.
+- **Tags.** Every tag group, with energy and mood one-of, and the rating. The suggestions from `crate suggest` show as dashed chips with their reason: a click adds one, **Neem suggesties over** adds all of them. For a tag check item, **Negeer** hides it for good (`tagcheck-ignore`).
+- **Vinyl tracks** have no player and no rating. Their suggestions come from tracks with the same tags (`similar --mode tags`), and the record's Discogs styles show as a hint. Edits are saved in the record's note (`tracks.<position>.tags`), the same as in the Vinyl tab.
+- **Saving.** Digital edits go through the Rekordbox queue, as in the Library, and reach Rekordbox only when you press **Write to Rekordbox**. That button is disabled while Rekordbox is running.
+- **Counter.** The top shows tagged tracks out of the tracks in Rekordbox, and **vandaag**: how many tracks you changed in this tab today. That count is kept in this browser only.
+- **Keyboard** (also under **?**, off while you type in a field):
+
+  | Key | Action |
+  |-----|--------|
+  | Space | Play this track, or pause and resume it |
+  | Q / W / E | Jump to ¼, ½ or ¾ |
+  | J / K | 15 s back or forward |
+  | 1–7 | Toggle the families in vocabulary order |
+  | Shift+1–5 | Set the first to fifth tag of the energy set (e1–e5) |
+  | Enter | Accept all suggestions |
+  | ← / → | Previous or next track |
+
+## Player
+
+One player serves the whole app. It appears at the bottom (above the tab bar on a phone) once you play a track from a track's sheet, the Tag tab or a list of similar tracks, and keeps playing while you switch tabs.
+
+- **Bar.** Title and artist (click to open the track's sheet; an inbox track opens in the Inbox), the fingerprint, BPM and key, play/pause and 15 s back and forward. The track's spectrogram is the seek bar: click or drag to jump, or use ← and → while it has focus. Space plays or pauses anywhere except in a field.
+- **Panel** (the list button on the right): **Up next** is the queue (add with **Play next** or **Add to queue** in a sheet, reorder, remove; a finished track starts the next one), **History** the last 200 tracks played in this browser, **Recommended** the tracks that sound like or mix with the one playing.
+- **AIFF.** Chrome cannot play AIFF. The first time you play an AIFF (or any format other than MP3, M4A, AAC, WAV, FLAC, Ogg or Opus) Crate converts it once with ffmpeg to a lossless FLAC copy in `cache/preview/` (about 1.5 s for a 9-minute track) and serves that from then on. The original file is only read. A copy is made again when the file changes; old copies stay until you delete the folder.
+
+## Spectrum
+
+The **Spectrum** tab lays your tracks out on one map, so tracks that are alike sit together.
+
+- **Op geluid**: every analysed digital track (library and inbox), placed by its audio vector. Run `make audio` and **Analyse** first.
+- **Op tags**: every digital and vinyl track with a My Tag, placed by which tags it has. A vinyl track's id is `vinyl:<release id>:<position>`.
+
+`uv run crate map --mode sound|tags` makes the layout: UMAP on cosine distance with a fixed seed (`umap-learn`, part of the `audio` extra), or PCA when UMAP is not installed or there are 15 tracks or fewer. It writes `map-sound.json` / `map-tags.json` (`points: [{id, x, y}]`, 0..1) to `~/Music/Crate/.crate/` and only lays the map out again when its input changes (a hash of the ids and their vectors). On 2,000 tracks a new layout takes about 10 s; an unchanged one returns at once. The tab runs it once per mode each time you open it.
+
+On the map you can colour by family (Rekordbox colours; grey without a family, the first family when a track has more) or highlight one tag. Show digital, vinyl or both. Scroll to zoom, drag to pan, **Reset zoom** to go back. Hover shows artist – title · tags. Click a dot to open the Library track sheet or the record's vinyl panel. Shift-drag to select a group, then **Tag toevoegen…**: digital tracks are queued for **Write to Rekordbox** (tracks not in Rekordbox are skipped), vinyl tracks get the tag in their record's note.
 
 ## Development
 

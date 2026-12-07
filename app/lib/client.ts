@@ -43,6 +43,9 @@ export const safeUrl = (u: unknown): u is string => typeof u === "string" && /^h
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+/** Controls Space activates (it should not also play or pause). */
+export const CONTROLS = "button,a,[role=button],[role=checkbox],[role=switch],[role=slider],[role=tab],[role=combobox],[role=menuitem]";
+
 export const isTyping = (e: KeyboardEvent) => {
   const el = e.target as HTMLElement | null;
   return !!el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || !!el.closest("[role=listbox],[role=menu]"));

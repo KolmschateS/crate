@@ -53,6 +53,8 @@ def convert(src, dest):
             "-v",
             "error",
             "-n",
+            "-protocol_whitelist",
+            "file",
             "-i",
             str(src),
             "-map",

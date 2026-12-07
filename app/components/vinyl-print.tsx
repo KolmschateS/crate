@@ -5,15 +5,51 @@ import Link from "next/link";
 import { ArrowLeft, Printer } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Fingerprint } from "@/components/fingerprint";
 import { VinylLabel } from "@/components/vinyl-label";
 import { plural, useJson } from "@/lib/client";
+import { trackGlyph, type Compass } from "@/lib/fingerprint";
 import { labelSlots } from "@/lib/labels";
 import { usePrintQueue } from "@/lib/print-queue";
-import type { Vinyl } from "@/lib/types";
+import type { Family, Vinyl } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-/** A4 sheets of Avery L7160 labels for the queued records; the browser prints or saves them as PDF. */
-export function VinylPrint() {
+const VARIANTS: [string, string[], number?][] = [
+  ["pure techno", ["techno"], 130],
+  ["dub techno", ["techno", "dub", "e3"], 124],
+  ["dub house", ["house", "dub", "e2"], 120],
+  ["house × techno", ["house", "techno", "e4"], 126],
+  ["dark", ["techno", "dark", "e3"], 128],
+  ["neutral", ["techno", "neutral", "e3"], 128],
+  ["bright", ["techno", "bright", "e3"], 128],
+  ["e1", ["house", "e1"], 118],
+  ["e3", ["house", "e3"], 118],
+  ["e5", ["house", "e5"], 118],
+  ["opener", ["house", "deep", "opener"], 100],
+  ["closer", ["techno", "closer"], 150],
+  ["intro + outro bars", ["techno", "minimal", "long intro", "long outro"], 132],
+];
+const SIZES = [10, 14, 18];
+
+/** One A4 of glyph variants at 10, 14 and 18 mm, to judge print readability. */
+function TestSheet({ compass, families, colour }: { compass: Compass; families: Family[]; colour: boolean }) {
+  const colours = colour ? Object.fromEntries(families.map((f) => [f.name, f.color])) : undefined;
+  return (
+    <div className="bg-white text-black shadow-sm ring-1 ring-border print:shadow-none print:ring-0"
+      style={{ width: "210mm", height: "297mm", padding: "12mm", display: "grid", gridTemplateColumns: "1fr 1fr", gridAutoRows: "34mm", columnGap: "8mm", alignContent: "start" }}>
+      {VARIANTS.map(([name, tags, bpm]) => (
+        <div key={name} style={{ display: "flex", alignItems: "center", gap: "4mm", borderBottom: "0.2mm solid #ccc" }}>
+          <span style={{ width: "26mm", fontSize: "3mm", fontWeight: 700 }}>{name}</span>
+          {SIZES.map((s) => <Fingerprint key={s} glyph={trackGlyph(tags, bpm)} compass={compass} size={s} print colours={colours} />)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** A4 sheets of Avery L7160 labels for the queued records; the browser prints or saves them as PDF. With `test`, one
+ * sheet of fingerprint variants instead. */
+export function VinylPrint({ test = false }: { test?: boolean }) {
   const { data, reload } = useJson<Vinyl>("/api/vinyl");
   const [queue, setQueue] = usePrintQueue();
   const [start, setStart] = useState(1);
@@ -47,14 +83,17 @@ export function VinylPrint() {
         </label>
         <div className="ml-auto flex gap-2">
           <Button variant="ghost" size="sm" disabled={!queue.length} onClick={() => setQueue([])}>Clear queue</Button>
-          <Button size="sm" disabled={!items.length} onClick={() => window.print()}><Printer /> Print</Button>
+          <Button size="sm" disabled={!test && !items.length} onClick={() => window.print()}><Printer /> Print</Button>
         </div>
       </div>
-      {Array.from({ length: pages }, (_, p) => (
+      {test && data && (data.compass
+        ? <TestSheet compass={data.compass} families={data.families} colour={colour} />
+        : <p className="text-sm text-muted-foreground">Run <code>uv run crate compass</code> first.</p>)}
+      {!test && Array.from({ length: pages }, (_, p) => (
         <div key={p} className={cn("relative bg-white shadow-sm ring-1 ring-border print:shadow-none print:ring-0", p < pages - 1 && "break-after-page")} style={{ width: "210mm", height: "297mm" }}>
           {items.map((it, i) => slots[i].page === p && (
             <div key={it.id} style={{ position: "absolute", left: `${slots[i].x}mm`, top: `${slots[i].y}mm` }}>
-              <VinylLabel item={it} families={data!.families} styles={data!.tags.style ?? []} colour={colour} />
+              <VinylLabel item={it} families={data!.families} compass={data!.compass} colour={colour} />
             </div>
           ))}
         </div>

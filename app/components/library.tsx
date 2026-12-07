@@ -11,7 +11,9 @@ import { Section, TrackSheet, VerdictBadge } from "@/components/track-sheet";
 import { useJobs } from "@/components/jobs";
 import { SimilarSection } from "@/components/similar";
 import { FamilyDot, TagEditor } from "@/components/tag-editor";
+import { Fingerprint, FingerprintLegend, TrackFingerprint } from "@/components/fingerprint";
 import { plural, useJson } from "@/lib/client";
+import { describeGlyph, trackGlyph } from "@/lib/fingerprint";
 import { effectiveTags, familyOf } from "@/lib/rekordbox";
 import type { LibraryPage, LibraryTrack, QueueEntry, RekordboxMissing, RekordboxWriteStatus, SimilarResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -137,7 +139,9 @@ export function LibraryView() {
   const playlist = jobs.playlist?.status === "done" ? (jobs.playlist.result as { path?: string | null }).path : null;
   const rbs = useJson<RekordboxWriteStatus>(sync ? "/api/rekordbox/status" : null, 0, [finished]);
   const families = sync?.families ?? {};
-  const family = (t: LibraryTrack) => familyOf(effectiveTags(t.myTags ?? [], t.pending), families);
+  const tagsOf = (t: LibraryTrack) => effectiveTags(t.myTags ?? [], t.pending);
+  const family = (t: LibraryTrack) => familyOf(tagsOf(t), families);
+  const compass = page?.compass;
   const onPending = (id: string, pending: QueueEntry | undefined) => {
     setRows((rs) => rs.map((r) => (r.id === id ? { ...r, pending } : r)));
     setSelected((s) => (s?.id === id ? { ...s, pending } : s));
@@ -275,8 +279,9 @@ export function LibraryView() {
                               {t.verdict && t.verdict !== "ok" && <VerdictBadge verdict={t.verdict} />}
                               {val != null ? `${val}` : "–"}
                             </span>
-                          ) : c.key === "title" && (t.inRekordbox === false || family(t)) ? (
+                          ) : c.key === "title" && (t.inRekordbox === false || family(t) || (compass && tagsOf(t).length)) ? (
                             <span className="flex min-w-0 items-center gap-1.5">
+                              <TrackFingerprint tags={tagsOf(t)} bpm={t.bpm} compass={compass} size={16} />
                               {family(t) && <FamilyDot color={families[family(t)!].color} label={family(t)!} />}
                               <span className="min-w-12 truncate">{val != null && val !== "" ? String(val) : "–"}</span>
                               {t.inRekordbox === false && (
@@ -296,6 +301,15 @@ export function LibraryView() {
       )}
 
       <TrackSheet track={selected ? { ...selected, hasAudio: true } : null} scope="library" open={open} onOpenChange={setOpen} audioRef={audio}>
+        {selected && compass && tagsOf(selected).length > 0 && (
+          <Section title="Fingerprint">
+            <div className="flex items-center gap-4">
+              <Fingerprint glyph={trackGlyph(tagsOf(selected), selected.bpm)} compass={compass} size={120} />
+              <p className="min-w-0 flex-1 text-sm text-muted-foreground">{describeGlyph(trackGlyph(tagsOf(selected), selected.bpm), compass)}</p>
+              <FingerprintLegend />
+            </div>
+          </Section>
+        )}
         {selected && (
           <Section title="Tags">
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg bg-muted/40 p-3 sm:grid-cols-3">

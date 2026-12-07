@@ -14,7 +14,9 @@ import { useTracklist } from "@/components/wantlist";
 import { useJobs } from "@/components/jobs";
 import { plural, safeUrl, send, useJson } from "@/lib/client";
 import { TagChips } from "@/components/tag-editor";
-import { mainFamily, recordTags, sides } from "@/lib/labels";
+import { Fingerprint, FingerprintLegend } from "@/components/fingerprint";
+import { describeGlyph, type Compass } from "@/lib/fingerprint";
+import { recordTags, sides, vinylGlyph } from "@/lib/labels";
 import { usePrintQueue } from "@/lib/print-queue";
 import { toggleIn, withTag } from "@/lib/rekordbox";
 import type { TrackNote, Vinyl, VinylItem, VinylNote } from "@/lib/types";
@@ -22,7 +24,7 @@ import { cn } from "@/lib/utils";
 
 const RPMS = [33, 45];
 
-function Detail({ item, tags, reload }: { item: VinylItem; tags: Record<string, string[]>; reload: () => void }) {
+function Detail({ item, tags, compass, reload }: { item: VinylItem; tags: Record<string, string[]>; compass: Compass | null; reload: () => void }) {
   const [note, setNote] = useState<VinylNote>(item.note);
   const [openTrack, setOpenTrack] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
@@ -52,6 +54,7 @@ function Detail({ item, tags, reload }: { item: VinylItem; tags: Record<string, 
     change({ tracks: { ...note.tracks, ...Object.fromEntries(positions.map((p) => [p, { ...note.tracks?.[p], tags: withTag(trackTags(p), tag, rv) }])) } });
   const groups = sides(item.tracks ?? []);
   const sideNames = groups.length && groups[0][0] ? groups.map(([s]) => s) : groups.length ? [] : ["A", "B"];
+  const glyph = vinylGlyph(note);
 
   return (
     <>
@@ -65,6 +68,15 @@ function Detail({ item, tags, reload }: { item: VinylItem; tags: Record<string, 
         )}
       </SheetHeader>
       <div className="space-y-6 px-5 py-5">
+        {compass && recordTags(note).length > 0 && (
+          <Section title="Fingerprint">
+            <div className="flex items-center gap-4">
+              <Fingerprint glyph={glyph} compass={compass} size={120} />
+              <p className="min-w-0 flex-1 text-sm text-muted-foreground">{describeGlyph(glyph, compass)}</p>
+              <FingerprintLegend />
+            </div>
+          </Section>
+        )}
         {(item.condition || item.discogsNotes) && (
           <Section title="Condition">
             {item.condition && (
@@ -160,7 +172,7 @@ export function VinylView() {
   const [openId, setOpenId] = useState<string | null>(null);
   const syncing = jobs.vinyl?.status === "running";
   const items = useMemo(() => data?.items ?? [], [data]);
-  const families = data?.families ?? [];
+  const compass = data?.compass ?? null;
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return needle ? items.filter((i) => [i.artist, i.title, i.label, i.catno].some((v) => (v ?? "").toLowerCase().includes(needle))) : items;
@@ -205,14 +217,15 @@ export function VinylView() {
       <ul>
         {data && shown.length === 0 && <li className="py-10 text-center text-sm text-muted-foreground">No records match.</li>}
         {shown.map((i) => {
-          const fam = families.find((f) => f.name === mainFamily(i.families));
           const inQueue = queue.includes(i.id);
           return (
             <li key={i.id} className="flex items-center gap-2 border-b border-border/40 py-1.5 [content-visibility:auto]">
               <input type="checkbox" className="size-4 shrink-0 accent-foreground" aria-label={`Print a label for ${i.artist} – ${i.title}`} checked={inQueue}
                 onChange={() => setQueue(inQueue ? queue.filter((x) => x !== i.id) : [...queue, i.id])} />
               <button onClick={() => setOpenId(i.id)} className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-muted/50">
-                <span className="w-4 shrink-0 text-center text-muted-foreground" title={fam?.name}>{fam?.symbol}</span>
+                <span className="flex size-7 shrink-0 items-center justify-center">
+                  {compass && recordTags(i.note).length > 0 && <Fingerprint glyph={vinylGlyph(i.note)} compass={compass} size={28} />}
+                </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm">{i.artist} – {i.title}</span>
                   <span className="block truncate text-xs text-muted-foreground">{[i.label, i.catno, i.year, i.folder].filter(Boolean).join(" · ")}</span>
@@ -224,7 +237,7 @@ export function VinylView() {
       </ul>
       <Sheet open={!!selected} onOpenChange={(o) => !o && setOpenId(null)}>
         <SheetContent side="right" className="gap-0 overflow-y-auto p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl" initialFocus={false}>
-          {selected && <Detail key={selected.id} item={selected} tags={data?.tags ?? {}} reload={reload} />}
+          {selected && <Detail key={selected.id} item={selected} tags={data?.tags ?? {}} compass={compass} reload={reload} />}
         </SheetContent>
       </Sheet>
     </div>

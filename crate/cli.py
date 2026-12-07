@@ -3,7 +3,7 @@ import json
 import sys
 from pathlib import Path
 
-from crate import audio, bandcamp, discogs, dupes, index, records, rekordbox, rekordbox_write, settings, state
+from crate import audio, bandcamp, compass, discogs, dupes, index, records, rekordbox, rekordbox_write, settings, state
 from crate.scan import scan
 from crate.sort import apply
 
@@ -117,6 +117,9 @@ def main(argv=None):
     ]
     for p in (az, sm, sg, *plain):
         p.add_argument("--settings", default=settings.DEFAULT_PATH)
+    cp = sub.add_parser("compass", help="fix an angle per My Tag for the fingerprints into compass.json (once)")
+    cp.add_argument("--settings", default=settings.DEFAULT_PATH)
+    cp.add_argument("--rebuild", action="store_true", help="compute the angles again (fingerprints change shape)")
     args = parser.parse_args(argv)
 
     audio_commands = {
@@ -133,6 +136,8 @@ def main(argv=None):
         out = audio_commands[args.command](settings.load(args.settings))
         return emit(out, 1 if "error" in out else 0)
 
+    if args.command == "compass":
+        return emit(compass.build(settings.load(args.settings), args.rebuild))
     if args.command == "scan" and not args.inbox:
         cfg = settings.load(args.settings)
         cache_file = cfg["state"].parent / "scan-cache.json"

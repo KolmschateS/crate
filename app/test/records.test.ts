@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { soulseekQuery } from "@/lib/soulseek";
 import { haveIn, matchKey } from "@/lib/have";
-import { L7160, conditionText, labelSlots, mainFamily, recordTags, rpmText, sides, styleAbbr } from "@/lib/labels";
+import { L7160, conditionText, familyBar, footerText, labelSlots, mainFamily, recordTags, rpmText, sides, trackMarks, vinylGlyph } from "@/lib/labels";
 
 describe("soulseekQuery", () => {
   it("joins artist and album title", () => {
@@ -109,8 +109,26 @@ describe("L7160 labels", () => {
     expect(rpmText({}, ["A"])).toBe("");
     expect(rpmText(undefined, ["A"])).toBe("");
   });
-  it("abbreviates styles", () => {
-    expect(["Deep House", "Techno", "Acid", "Tech-House"].map(styleAbbr)).toEqual(["DH", "Tech", "Acid", "TH"]);
+  it("marks a track with its family symbols in family order, and V when it is vocal", () => {
+    const fams = [{ name: "house", symbol: "▲", color: "#eab308" }, { name: "techno", symbol: "●", color: "#3b82f6" }];
+    expect(trackMarks(["techno", "deep", "house", "vocal"], fams)).toEqual({ symbols: ["▲", "●"], vocal: true });
+    expect(trackMarks([], fams)).toEqual({ symbols: [], vocal: false });
+  });
+  it("splits the top edge into family colour segments by track count, largest first", () => {
+    const fams = [{ name: "house", symbol: "▲", color: "#e" }, { name: "techno", symbol: "●", color: "#b" }];
+    expect(familyBar({ house: 1, techno: 3 }, fams)).toEqual([
+      { name: "techno", color: "#b", x: 0, width: 47.63 },
+      { name: "house", color: "#e", x: 47.63, width: 15.88 },
+    ]);
+    expect(familyBar({}, fams)).toEqual([]);
+  });
+  it("puts the condition and the note on the bottom line", () => {
+    expect(footerText({ media: "Very Good Plus (VG+)", sleeve: "Very Good (VG)" }, { note: "small skip B2" })).toBe("VG+/VG · small skip B2");
+    expect(footerText(undefined, {})).toBe("");
+  });
+  it("aggregates the noted tracks into the record's glyph", () => {
+    const g = vinylGlyph({ tracks: { A1: { tags: ["techno", "e4"], bpm: "128" }, B1: { tags: ["techno", "dark"], bpm: "" } } });
+    expect(g).toMatchObject({ tags: { techno: 2 }, tracks: 2, bpm: 128, energy: 4, mood: "dark" });
   });
   it("prints the Discogs grades short, media/sleeve", () => {
     expect(conditionText({ media: "Very Good Plus (VG+)", sleeve: "Very Good (VG)" })).toBe("VG+/VG");

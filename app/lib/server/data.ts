@@ -1,6 +1,7 @@
 import path from "node:path";
 import { paths, readJsonCached } from "./config";
 import { inside } from "./http";
+import type { Compass } from "@/lib/fingerprint";
 import type { BandcampIndex, CrateState, LibraryIndex, QueueEntry, RekordboxIndex } from "@/lib/types";
 
 export async function readState(): Promise<CrateState> {
@@ -26,7 +27,12 @@ export async function readQueue(): Promise<Record<string, QueueEntry> | null> {
   return readJsonCached<Record<string, QueueEntry>>(path.join(path.dirname((await paths()).rekordboxIndex), "rekordbox-queue.json"));
 }
 
-type Raw = { path?: unknown; spectrogram_png?: unknown };
+/** compass.json from `crate compass`, next to the state file; null until it ran. */
+export async function readCompass(): Promise<Compass | null> {
+  return readJsonCached<Compass>(path.join(path.dirname((await paths()).state), "compass.json"));
+}
+
+type Raw ={ path?: unknown; spectrogram_png?: unknown };
 
 /** Looks up a track's audio file or spectrogram by id and returns its real path if it lies inside the allowed roots. */
 export async function trackFile(scope: string, id: string, key: "path" | "spectrogram_png") {

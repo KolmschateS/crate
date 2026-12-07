@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ExternalLink, Printer, RefreshCw, Search, Star, Tags } from "lucide-react";
+import { ExternalLink, Heart, Printer, RefreshCw, Search, Tags } from "lucide-react";
 import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -172,7 +172,7 @@ export function Detail({ item, tags, sets, compass = null, reload }: { item: Vin
                       value={keyName} aria-invalid={keyError || undefined} onChange={(e) => type(t.position, "key", e.target.value)} onBlur={() => settle(t.position, "key")} />
                     <Button variant="ghost" size="icon-sm" className="max-sm:size-10" aria-label={`Best track ${t.position}`} aria-pressed={!!tn.star}
                       onClick={() => setTrack(t.position, { star: !tn.star })}>
-                      <Star className={cn(tn.star ? "fill-current" : "text-muted-foreground")} />
+                      <Heart className={cn(tn.star ? "fill-current" : "text-muted-foreground")} />
                     </Button>
                     <Button variant="ghost" size="icon-sm" className="max-sm:size-10" aria-label={`Tags of ${t.position}`} aria-expanded={openTrack === key}
                       onClick={() => setOpenTrack(openTrack === key ? null : key)}>

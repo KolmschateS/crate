@@ -22,7 +22,7 @@ const Blank = ({ w }: { w: string }) => <span style={{ display: "inline-block", 
 const GLYPH = 14.5; // mm
 
 /** One 63.5 × 38.1 mm label: fingerprint, RPM, catno · artist, tracks per side (family symbols, BPM and key with pen
- * blanks, V for vocal, ★), condition · note, QR. Colour adds the family bar on the top edge and the glyph's ring. */
+ * blanks, V for vocal, ♥ for the best track), condition · note, QR. Colour adds the family bar on the top edge and the glyph's ring. */
 export function VinylLabel({ item, families, compass, colour }: { item: VinylItem; families: Family[]; compass: Compass | null; colour: boolean }) {
   const n = item.note;
   const groups = sides(item.tracks ?? []);
@@ -57,7 +57,7 @@ export function VinylLabel({ item, families, compass, colour }: { item: VinylIte
                   {bpm ? <span>{bpm}</span> : <Blank w="5mm" />}
                   {key ? <span>{key}</span> : <Blank w="4mm" />}
                   {m.vocal && <span>V</span>}
-                  {tn.star && <span>★</span>}
+                  {tn.star && <span>♥</span>}
                 </div>
               );
             })}

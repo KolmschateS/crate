@@ -4,12 +4,10 @@ import { Popover } from "@base-ui/react/popover";
 import { Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DEFAULT_FAMILIES } from "@/lib/families";
-import { arrowPoints, bpmAngle, describeGlyph, familyShares, grainDots, grainLevel, outlineWidth, moodLayer, radii, shapePath, trackGlyph, type Compass, type Glyph } from "@/lib/fingerprint";
+import { VIEW, arrowPoints, bpmTick, describeGlyph, familyShares, grainDots, grainLevel, outlineWidth, moodLayer, radii, shapePath, trackGlyph, type Compass, type Glyph } from "@/lib/fingerprint";
 
-// Unit circle = the shape; everything else sits around it inside a 3 × 3 view box.
-const VIEW = 1.5;
-const RING = 1.36; // BPM ring
-const COLOUR = 1.1; // family colour ring
+// The shape fills up to 0.85 of the 3 × 3 view box; the edge around it carries the colour ring, BPM tick, bars and arrows.
+const COLOUR = 1.42; // family colour ring
 
 const polar = (r: number, deg: number) => [r * Math.sin((deg * Math.PI) / 180), -r * Math.cos((deg * Math.PI) / 180)];
 const f = (v: number) => +v.toFixed(3);
@@ -54,17 +52,9 @@ export function Fingerprint({ glyph, compass, size, print = false, colours }: {
         <path fill={mood.grain} d={grain.at.map(([x, y]) => `M${f(x - grain.dot)} ${f(y)}a${f(grain.dot)} ${f(grain.dot)} 0 1 0 ${f(2 * grain.dot)} 0a${f(grain.dot)} ${f(grain.dot)} 0 1 0 ${f(-2 * grain.dot)} 0`).join("")} />
       )}
       <g stroke="#000" fill="none" strokeLinecap="round" strokeLinejoin="round">
-        {glyph.intro && <path d="M-1.24 -0.28V0.28" strokeWidth={line(0.12)} />}
-        {glyph.outro && <path d="M1.24 -0.28V0.28" strokeWidth={line(0.12)} />}
-        {glyph.bpm != null && (
-          <>
-            <path d={arc(RING, -135, 135)} strokeWidth={line(0.035)} />
-            {(() => {
-              const [x1, y1] = polar(1.3, bpmAngle(glyph.bpm)), [x2, y2] = polar(VIEW - 0.04, bpmAngle(glyph.bpm));
-              return <path d={`M${f(x1)} ${f(y1)}L${f(x2)} ${f(y2)}`} strokeWidth={line(0.12)} />;
-            })()}
-          </>
-        )}
+        {glyph.intro && <path d="M-1.4 -0.25V0.25" strokeWidth={line(0.12)} />}
+        {glyph.outro && <path d="M1.4 -0.25V0.25" strokeWidth={line(0.12)} />}
+        {glyph.bpm != null && <path d={`M${bpmTick(glyph.bpm).map(([x, y]) => `${f(x)} ${f(y)}`).join("L")}`} strokeWidth={line(0.12)} />}
         {glyph.opener && <path d={arrow("opener")} strokeWidth={line(0.09)} />}
         {glyph.closer && <path d={arrow("closer")} strokeWidth={line(0.09)} />}
       </g>
@@ -80,11 +70,11 @@ export function TrackFingerprint({ tags, bpm, compass, size }: { tags: string[];
 
 type Example = [string, string[], number?];
 const LEGEND: [string, string, Example[]][] = [
-  ["Shape", "Bulges towards the track's families (wide) and styles (narrow) on a fixed genre compass.", [["pure techno", ["techno"]], ["house × techno", ["house", "techno"]]]],
+  ["Shape", "A round body that points towards the track's families (long) and styles (short) on a fixed genre compass.", [["pure techno", ["techno"]], ["house × techno", ["house", "techno"]]]],
   ["Grain", "Energy: sparse e1–e2, half e3, dense e4–e5.", [["e1", ["techno", "e1"]], ["e5", ["techno", "e5"]]]],
   ["Fill", "Mood: black for dark, white for bright, a thinner outline for neutral.", [["dark", ["techno", "dark", "e3"]]]],
   ["Bars", "Long intro on the left, long outro on the right.", [["intro and outro", ["techno", "long intro", "long outro"]]]],
-  ["Tick", "BPM on the outer ring: 100 bottom left, 125 top, 150 bottom right.", []],
+  ["Tick", "BPM as a tick at the edge: 100 bottom left, 125 top, 150 bottom right.", [["125 BPM", ["techno"], 125]]],
   ["Arrow", "Opener bottom left, pointing in; closer bottom right, pointing out.", [["opener", ["techno", "opener"]], ["closer", ["techno", "closer"]]]],
 ];
 // A fixed compass for the examples, so they look the same for everyone.
@@ -114,7 +104,7 @@ export function FingerprintLegend() {
             </dl>
             <p className="border-t pt-2">
               <span className="text-muted-foreground">On the label</span>, each track shows its family symbols:{" "}
-              {Object.entries(DEFAULT_FAMILIES).map(([name, { symbol }]) => `${symbol} ${name}`).join(", ")}. V is vocal, ★ after the key the best track.
+              {Object.entries(DEFAULT_FAMILIES).map(([name, { symbol }]) => `${symbol} ${name}`).join(", ")}. V is vocal, ♥ after the key the best track.
             </p>
           </Popover.Popup>
         </Popover.Positioner>

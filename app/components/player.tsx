@@ -379,11 +379,26 @@ export function PlayerBar() {
   const [expanded, setExpanded] = useState(false);
   const t = p.state.current;
   const lib = useJson<LibraryPage>(t?.scope === "library" ? `/api/library?id=${encodeURIComponent(t.id)}&limit=1` : null).data;
+  const bar = useRef<HTMLDivElement>(null);
+  // Sheets end above the bar (--player-h), so the bar stays visible and usable over everything.
+  useEffect(() => {
+    const el = bar.current, root = document.documentElement;
+    if (!el) {
+      root.style.removeProperty("--player-h");
+      return;
+    }
+    const set = () => root.style.setProperty("--player-h", `${Math.max(0, window.innerHeight - el.getBoundingClientRect().top)}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    window.addEventListener("resize", set);
+    return () => { ro.disconnect(); window.removeEventListener("resize", set); root.style.removeProperty("--player-h"); };
+  }, [t?.id, expanded]);
   if (!t) return null;
   const info = lib?.tracks[0]?.id === t.id ? lib.tracks[0] : null;
   const meta = [info?.bpm && `${Math.round(info.bpm)} BPM`, info?.key].filter(Boolean).join(" · ");
   return (
-    <div className="print:hidden fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-40 border-t bg-background/95 backdrop-blur md:bottom-0 md:left-56">
+    <div ref={bar} className="print:hidden fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-[60] border-t bg-background/95 backdrop-blur md:bottom-0 md:left-56">
       {expanded && <Panel current={t} />}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2">
         <div className="flex items-center">

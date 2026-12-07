@@ -16,6 +16,9 @@ import { cn } from "@/lib/utils";
 
 const VARIANTS: [string, string[], number?][] = [
   ["pure techno", ["techno"], 130],
+  ["pure house", ["house"], 122],
+  ["pure electro", ["electro"], 128],
+  ["pure trance", ["trance"], 138],
   ["dub techno", ["techno", "dub", "e3"], 124],
   ["dub house", ["house", "dub", "e2"], 120],
   ["house × techno", ["house", "techno", "e4"], 126],

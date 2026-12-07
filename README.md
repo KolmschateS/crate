@@ -41,6 +41,7 @@ Crate keeps its own files in `~/Music/Crate/.crate/`, never in this repo:
 | `scan-cache.json` | Analysis per downloaded file, so a rescan only analyzes new or changed files |
 | `cache/` | Spectrogram images |
 | `discogs-token` | Your Discogs token (mode 600, never printed or logged) |
+| `wantlist.json`, `vinyl.json`, `releases.json` | Your Discogs wantlist and collection with your likes and label notes, and cached tracklists |
 
 Suspect files go to `~/Music/Crate/Quarantine` by default. Set `CRATE_SETTINGS` to use another settings file.
 
@@ -86,6 +87,26 @@ To import the XML in Rekordbox 7:
 3. Open rekordbox xml in the tree and drag the playlist into Collection or into a playlist.
 
 The folders are the `rekordbox`, `rekordboxIndex` and `rekordboxExport` keys in `settings.json`.
+
+## Wantlist
+
+The Wantlist tab shows your Discogs wantlist, read with your Discogs token. Crate never writes to Discogs.
+
+- `uv run crate discogs-wants` reads your username and every wantlist page into `~/Music/Crate/.crate/wantlist.json`.
+- `uv run crate discogs-release <id>` reads one release's tracklist into `releases.json` and prints it. The app does this the first time you open a release.
+- Likes (the heart) stay in `wantlist.json` only. A re-sync keeps them.
+- The copy button puts a Soulseek search on the clipboard: "Artist Title" for a release, "Artist Title Remixer" for a track. It leaves out `-` (Soulseek reads `-word` as "exclude"), brackets, "(Original Mix)", "feat. …" and Discogs suffixes like "(2)".
+- "in library" or "in inbox" means a track with the same artist and title (ignoring case, Unicode form and punctuation) is in your DJ folder index or your inbox. Before you open a release, only its own artist and title are compared.
+
+## Vinyl
+
+The Vinyl tab registers your records and prints labels for them. It is separate from your DJ folder.
+
+- `uv run crate discogs-collection` reads every release in your Discogs collection (all folders, with the folder name) into `vinyl.json`.
+- Per record you set a family, styles (Discogs styles are suggested), RPM per side, BPM, key and a ★ per track, and a short note. Crate never fills these in for you. They are stored in `vinyl.json` under `notes` and survive every re-sync.
+- Families come from the `families` list in `settings.json`, for example `[{"name": "house", "symbol": "▲", "color": "#EAB308"}]`. Without it Crate uses house ▲, techno ●, electro ■, trance ◆, break ✚, ambient ○ and function ★.
+- Tick records to queue them, then press **Print labels**. The print view lays them out on A4 sheets of Avery L7160 labels (21 per sheet, 63.5 × 38.1 mm). "Start at label" reuses a partly used sheet. Print from the browser with margins set to none and scale at 100 %, or save as PDF. Turn on **Colour** to print the family symbol in its colour.
+- Each label shows the family symbol, the RPM, catno and artist, the tracks per side with BPM and key (blank lines to fill in by pen where empty), style abbreviations and a QR code to the Discogs release. The same label fits a CD case.
 
 ## Development
 

@@ -46,6 +46,14 @@ if (cmd === "scan") {
   console.log(JSON.stringify({ ok: true, tracks: 3, missing: 1, notImported: 2, updatedAt: "2026-12-06T09:00:00Z" }));
 } else if (cmd === "rekordbox-playlist") {
   console.log(JSON.stringify({ ok: true, path: "/x/crate-import.xml", count: 2, name: "Crate import" }));
+} else if (cmd === "discogs-wants" || cmd === "discogs-collection") {
+  await progress(2);
+  console.log(JSON.stringify({ ok: true, username: "dj", items: 2 }));
+} else if (cmd === "discogs-release") {
+  const id = Number(argv[argv.length - 1]);
+  console.log(JSON.stringify({ id, title: "Fetched", artist: "A", styles: [], tracks: [{ position: "A1", title: "B", artist: "A", remix: null }] }));
+} else if (cmd === "wantlist-like" || cmd === "vinyl-note") {
+  console.log(JSON.stringify({ ok: true }));
 } else if (cmd === "token") {
   // Like the engine: --set and --clear print {ok:true}; only --status prints {set}.
   if (argv.includes("--set")) writeFileSync(tokenFile, stdin);

@@ -3,7 +3,7 @@ import json
 import sys
 from pathlib import Path
 
-from crate import discogs, index, rekordbox, settings, state
+from crate import discogs, index, records, rekordbox, settings, state
 from crate.scan import scan
 from crate.sort import apply
 
@@ -58,6 +58,16 @@ def main(argv=None):
     rp = sub.add_parser("rekordbox-playlist", help="write a Rekordbox XML playlist of library tracks not in Rekordbox")
     rp.add_argument("--settings", default=settings.DEFAULT_PATH)
     rp.add_argument("--name")
+    for name, text in (
+        ("discogs-wants", "fetch your Discogs wantlist into wantlist.json (keeps your likes)"),
+        ("discogs-collection", "fetch your Discogs collection into vinyl.json (keeps your notes)"),
+        ("wantlist-like", "like or unlike a wantlist release from stdin ({id, liked}); local only"),
+        ("vinyl-note", "store your note for a vinyl release from stdin ({id, note}); local only"),
+    ):
+        sub.add_parser(name, help=text).add_argument("--settings", default=settings.DEFAULT_PATH)
+    dr = sub.add_parser("discogs-release", help="fetch a release's tracklist into releases.json and print it")
+    dr.add_argument("id", type=int)
+    dr.add_argument("--settings", default=settings.DEFAULT_PATH)
     args = parser.parse_args(argv)
 
     if args.command == "scan" and not args.inbox:
@@ -110,6 +120,28 @@ def main(argv=None):
         if not token:
             return emit({"error": "no Discogs token"}, 1)
         out = discogs.lookup(settings.load(args.settings)["state"], token, args.limit)
+        return emit(out, 1 if "error" in out else 0)
+    if args.command in ("wantlist-like", "vinyl-note"):
+        home = settings.load(args.settings)["state"].parent
+        try:
+            body = json.load(sys.stdin)
+        except ValueError:
+            body = None
+        if args.command == "wantlist-like":
+            err = records.like(home / "wantlist.json", body)
+        else:
+            err = records.note(home / "vinyl.json", body)
+        return emit({"error": err}, 1) if err else emit({"ok": True})
+    if args.command in ("discogs-wants", "discogs-collection", "discogs-release"):
+        home = settings.load(args.settings)["state"].parent
+        token = discogs.read_token(discogs.token_path(args.settings))
+        if not token:
+            return emit({"error": "no Discogs token"}, 1)
+        if args.command == "discogs-release":
+            out = records.run(records.release, home / "releases.json", token, args.id)
+        else:
+            collection = args.command == "discogs-collection"
+            out = records.run(records.sync, home / ("vinyl.json" if collection else "wantlist.json"), token, collection)
         return emit(out, 1 if "error" in out else 0)
     if args.command in ("rekordbox-sync", "rekordbox-playlist"):
         cfg = settings.load(args.settings)

@@ -4,7 +4,8 @@ import type { LibraryTrack } from "@/lib/types";
 
 /** What a pane shows besides the collection. `id` is a playlist, folder, saved view or track id; `trackIds` carries a result (Spectrum, gig maker). */
 export type PaneSource = { type: "playlist" | "folder" | "view" | "similar" | "spectrum" | "gig"; id: string; label?: string; trackIds?: string[] };
-export type Pane = { id: string; source: PaneSource; sort: Sort | null; cols: string[]; width: number };
+/** `set`: the pane shows its playlist or folder in Set view (sections, flow chart, transitions, next-track suggestions). */
+export type Pane = { id: string; source: PaneSource; sort: Sort | null; cols: string[]; width: number; set?: boolean };
 export type Workspace = { panes: Pane[]; focus: string; collection: { cols: string[]; width: number } };
 
 export const MAX_PANES = 3;
@@ -40,7 +41,7 @@ export function loadWorkspace(raw: string | null): Workspace {
   const panes = (Array.isArray(d.panes) ? d.panes : [])
     .filter((p) => typeof p?.id === "string" && SOURCES.includes(p.source?.type as PaneSource["type"]) && typeof p.source?.id === "string")
     .slice(0, MAX_PANES)
-    .map((p) => ({ id: p.id!, source: p.source!, sort: p.sort ?? null, cols: cols(p.cols), width: width(p.width) }));
+    .map((p) => ({ id: p.id!, source: p.source!, sort: p.sort ?? null, cols: cols(p.cols), width: width(p.width), ...(p.set === true ? { set: true } : {}) }));
   return {
     panes,
     focus: panes.some((p) => p.id === d.focus) ? d.focus! : "collection",

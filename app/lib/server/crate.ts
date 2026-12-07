@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { crateRoot, settingsPath } from "./config";
-import { json } from "./http";
+import { guard, json, readBody } from "./http";
 
 export type Progress = { done: number; total: number; file: string };
 export type RunResult = { code: number | null; stdout: string; stderr: string };
@@ -51,9 +51,18 @@ export const errorText = (r: RunResult) =>
   r.stderr.split("\n").filter((l) => l.trim() && !l.includes('"event"')).slice(-5).join("\n") || `exited with code ${r.code}`;
 
 /** Answers `crate <cmd>`'s JSON, or {error} with `status` when it fails. */
-export async function engineJson(cmd: string, opts: { stdin?: string } = {}, status = 400) {
+export async function engineJson(cmd: string, opts: { stdin?: string; args?: string[] } = {}, status = 400) {
   const r = await runCrate(cmd, opts);
   const out = parseJson(r.stdout);
   if (r.code === 0 && out && !("error" in out)) return json(out);
   return json({ error: typeof out?.error === "string" ? out.error : errorText(r) }, status);
+}
+
+/** POST /api/playlists/undo or /redo, {count?}: takes back (or queues again) a whole gesture of `count` ops in one call. */
+export async function stepJson(req: Request, cmd: "playlist-undo" | "playlist-redo") {
+  const bad = guard(req);
+  if (bad) return bad;
+  const count = ((await readBody(req)) as { count?: unknown } | undefined)?.count ?? 1;
+  if (!(Number.isInteger(count) && (count as number) >= 1 && (count as number) <= 500)) return json({ error: "count must be 1–500" }, 400);
+  return engineJson(cmd, { args: ["--count", String(count)] });
 }

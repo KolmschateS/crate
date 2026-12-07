@@ -29,6 +29,8 @@ const NUM = ["#", "bpm", "year", "cutoff", "time"];
 /** What is being dragged between panes and the tree (dataTransfer cannot be read during dragover). */
 let dragged: Dragged | null = null;
 export const getDragged = () => dragged;
+/** For other drag sources (the set view's rows). */
+export const setDragged = (d: Dragged | null) => (dragged = d);
 export const TRACKS = "application/x-crate-tracks";
 
 /** Rows' Rekordbox content ids (what playlists hold); `skipped` counts rows Rekordbox does not have yet. */

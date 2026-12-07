@@ -16,7 +16,6 @@ from crate import (
     records,
     rekordbox,
     rekordbox_write,
-    sets,
     settings,
     state,
     views,
@@ -125,18 +124,19 @@ def main(argv=None):
     sg.add_argument("--id", required=True)
     mp = sub.add_parser("map", help="lay out tracks in 2D by sound (analysed) or by My Tags (with vinyl) for Spectrum")
     mp.add_argument("--mode", choices=("sound", "tags"), default="sound")
-    ss = sub.add_parser(
-        "set-save", help="create or update a gig set from stdin ({id?, name, date, description, tracks})"
-    )
-    sd = sub.add_parser("set-delete", help="remove a gig set")
-    se = sub.add_parser(
-        "set-export", help="back up master.db, then write only this set (02 Gigs/<date> <name>); later writes keep it"
-    )
-    for p in (sd, se):
-        p.add_argument("--id", required=True)
     gc = sub.add_parser("gig-context", help="what Claude sees to read a gig description: tag names, BPM range, gigs")
     gk = sub.add_parser("gig-check", help="check and clamp gig constraints from stdin")
-    gb = sub.add_parser("gig-build", help="plan a gig set from stdin ({constraints, id?, description?}) and save it")
+    gb = sub.add_parser(
+        "gig-build", help="plan the gig for a playlist folder from stdin ({constraints, id, description?})"
+    )
+    gs = sub.add_parser(
+        "gig-save", help="merge a gig's constraints, locks, swapped-out tracks or picks from stdin ({id})"
+    )
+    gm = sub.add_parser("gig-migrate", help="once: turn the sets in sets.json into queued 02 Gigs playlist folders")
+    steps = [sub.add_parser(n, help=t) for n, t in (("playlist-undo", "take back the last queued playlist changes"),
+             ("playlist-redo", "queue the last taken-back playlist changes again"))]  # fmt: skip
+    for p in steps:
+        p.add_argument("--count", type=int, default=1, help="how many changes (a whole gesture)")
     plain = [
         sub.add_parser(name, help=text)
         for name, text in (
@@ -150,13 +150,11 @@ def main(argv=None):
             ("import-move", "move files from stdin ({paths}) out of the importFrom folders into the imports folder"),
             ("playlists-view", "the Rekordbox playlist tree with the queued playlist changes applied"),
             ("playlist-ops", "queue playlist changes from stdin ({ops: [...]}) or drop one ({dismiss: id})"),
-            ("playlist-undo", "take back the last queued playlist change"),
-            ("playlist-redo", "queue the last taken-back playlist change again"),
             ("playlist-changes", "the queued playlist changes in words, with their conflicts"),
             ("playlist-write", "back up master.db, then write only the queued playlist changes"),
         )
     ]
-    for p in (az, sm, sg, mp, ss, sd, se, gc, gk, gb, *plain):
+    for p in (az, sm, sg, mp, gc, gk, gb, gs, gm, *steps, *plain):
         p.add_argument("--settings", default=settings.DEFAULT_PATH)
     cp = sub.add_parser("compass", help="fix an angle per My Tag for the fingerprints into compass.json (once)")
     cp.add_argument("--settings", default=settings.DEFAULT_PATH)
@@ -179,17 +177,16 @@ def main(argv=None):
         return emit(out, 1 if "error" in out else 0)
 
     set_commands = {
-        "set-save": lambda cfg: sets.save_set(cfg, read_json_stdin()),
-        "set-delete": lambda cfg: sets.delete_set(cfg, args.id),
-        "set-export": lambda cfg: rekordbox_write.export_set(cfg, args.id),
         "views-export": rekordbox_write.write,
         "gig-context": gig.context,
         "gig-check": lambda cfg: gig.check(cfg, read_json_stdin()),
         "gig-build": lambda cfg: gig.build(cfg, read_json_stdin()),
+        "gig-save": lambda cfg: gig.save(cfg, read_json_stdin()),
+        "gig-migrate": gig.migrate,
         "playlists-view": playlists.show,
-        "playlist-ops": lambda cfg: playlists.add(cfg, read_json_stdin()),
-        "playlist-undo": lambda cfg: playlists.step(cfg, back=True),
-        "playlist-redo": lambda cfg: playlists.step(cfg, back=False),
+        "playlist-ops": lambda cfg: playlists.answer(cfg, playlists.add(cfg, read_json_stdin())),
+        "playlist-undo": lambda cfg: playlists.answer(cfg, playlists.step(cfg, True, args.count)),
+        "playlist-redo": lambda cfg: playlists.answer(cfg, playlists.step(cfg, False, args.count)),
         "playlist-changes": playlists.changes,
         "playlist-write": rekordbox_write.playlist_write,
     }

@@ -16,7 +16,7 @@ const OPEN = "crate.treeOpen";
 let draggedNode: string | null = null;
 
 /** The Rekordbox folder tree: open in a pane (⌘: a new one), create, rename, duplicate, delete, drag to move, drop tracks on a list. */
-export function PlaylistTree({ pl, active, onOpen }: { pl: Playlists; active: string | null; onOpen: (n: PlNode, newPane: boolean) => void }) {
+export function PlaylistTree({ pl, active, onOpen, onNewGig }: { pl: Playlists; active: string | null; onOpen: (n: PlNode, newPane: boolean) => void; onNewGig: () => void }) {
   const nodes = pl.view?.nodes ?? [];
   // Remembered, so the phone's sheet opens the tree as it was left.
   const [open, setOpen] = useState<Set<string>>(() => new Set(typeof window === "undefined" ? [] : JSON.parse(localStorage.getItem(OPEN) ?? "[]")));
@@ -142,6 +142,9 @@ export function PlaylistTree({ pl, active, onOpen }: { pl: Playlists; active: st
         </button>
         <button aria-label="New playlist" title="New playlist" disabled={!pl.view} className="rounded p-1 text-muted-foreground hover:text-foreground" onClick={() => create("list", selected)}>
           <ListPlus className="size-3.5" />
+        </button>
+        <button aria-label="New playlist from description" title="New playlist from description (gig maker)" disabled={!pl.view} className="rounded p-1 text-muted-foreground hover:text-foreground" onClick={onNewGig}>
+          <Sparkles className="size-3.5" />
         </button>
       </div>
       {pl.error && <p className="px-1.5 text-xs text-muted-foreground">{pl.error}</p>}

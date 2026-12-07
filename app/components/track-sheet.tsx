@@ -5,7 +5,7 @@ import { SpectrumChart } from "@/components/spectrum-chart";
 import { Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PlayControls, usePlayer } from "@/components/player";
-import { AddToSet } from "@/components/add-to-set";
+import { AddToPlaylist } from "@/components/add-to-playlist";
 import { Cover } from "@/components/cover";
 import { camelot } from "@/lib/browse";
 import { downloadedDay } from "@/lib/inbox";
@@ -112,7 +112,7 @@ export function TrackSheet({
                 {t.cutoffKhz != null && <span>· cutoff {t.cutoffKhz} kHz</span>}
                 {scope === "inbox" && bpmKey && <span className="font-medium text-foreground">· {bpmKey}</span>}
                 {scope === "inbox" && t.downloadedAt && <span>· downloaded {downloadedDay(t)}</span>}
-                {scope === "library" && <span className="ml-auto"><AddToSet ids={[t.id]} /></span>}
+                {scope === "library" && <span className="ml-auto"><AddToPlaylist ids={[t.id]} /></span>}
               </div>
               {t.reason && <p className="text-sm text-muted-foreground">{t.reason}</p>}
             </SheetHeader>

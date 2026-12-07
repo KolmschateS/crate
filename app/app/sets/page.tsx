@@ -1,7 +1,6 @@
-import { SetsView } from "@/components/sets";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "Sets · Crate" };
-
+/** Sets live in the Library now: a gig is a playlist folder in 02 Gigs, opened in a pane with Set view. */
 export default function Page() {
-  return <SetsView />;
+  redirect("/library?from=sets");
 }

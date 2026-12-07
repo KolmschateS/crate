@@ -16,70 +16,43 @@ beforeEach(() => {
 const calls = (): { argv: string[]; stdin: string }[] =>
   existsSync(fx.p("calls.log")) ? readFileSync(fx.p("calls.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
 
-const gig = { name: "Paradiso", date: "2026-12-12", description: "", createdAt: "x", updatedAt: "x", tracks: [{ id: "l1", section: "opener", note: "" }] };
+const node = (id: string, name: string, parentId: string, kind: string, trackIds: string[] = []) => ({ id, name, parentId, kind, seq: 1, trackIds, locked: false, pending: false });
 
 describe("sets", () => {
-  it("lists the sets with the rows' track info, plus asked-for tracks", async () => {
-    writeFileSync(fx.p("sets.json"), JSON.stringify({ sets: { s1: gig } }));
+  it("gives the info of asked-for tracks without the engine", async () => {
     writeFileSync(fx.p("rekordbox.json"), JSON.stringify({
       updatedAt: "x", source: "x", families: { techno: { color: "Blue", symbol: "●" } },
       tracks: { 9: { path: fx.p("library/Techno/x.aiff"), title: "Selected", artist: "C", bpm: 132, key: "Am", genre: null, rating: 3, exists: true, myTags: ["techno", "e4"] } },
     }));
-    const d = await (await sets.GET(req("/api/sets?ids=l2"))).json();
-    expect(d.sets).toEqual({ s1: gig });
-    expect(d.tracks.l1).toEqual({ artist: "Charlotte de Witte", title: "Selected", bpm: 132, key: "8A", energy: 4, family: "techno", tags: ["techno", "e4"], duration: 300, inRekordbox: true });
-    expect(d.tracks.l2).toMatchObject({ title: "Higher", energy: null, inRekordbox: false });
+    const d = await (await sets.GET(req("/api/sets?ids=l1,l2"))).json();
+    expect(d.tracks.l1).toEqual({ artist: "Charlotte de Witte", title: "Selected", bpm: 132, key: "8A", energy: 4, family: "techno", tags: ["techno", "e4"], duration: 300, rbId: "9" });
+    expect(d.tracks.l2).toMatchObject({ title: "Higher", energy: null, rbId: null });
     expect(d.families.techno.symbol).toBe("●");
-  });
-  it("is empty before the first set", async () => {
-    const d = await (await sets.GET(req("/api/sets"))).json();
     expect(d.sets).toEqual({});
-    expect(d.exported).toEqual([]);
-  });
-  it("says which sets were exported to Rekordbox", async () => {
-    writeFileSync(fx.p("rekordbox-owned.json"), JSON.stringify({ ids: ["1"], sets: ["s1"] }));
-    expect((await (await sets.GET(req("/api/sets"))).json()).exported).toEqual(["s1"]);
-  });
-  it("saves a set through the engine with only its known fields", async () => {
-    const r = await sets.PUT(postJson("/api/sets", { id: "s1", name: "X", date: "2026-12-12", tracks: [{ id: "l1", section: "start", note: "n", extra: 1 }], junk: 1 }, {}, "PUT"));
-    expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ ok: true, id: "s1" });
-    const c = calls().at(-1)!;
-    expect(c.argv[0]).toBe("set-save");
-    expect(JSON.parse(c.stdin)).toEqual({ id: "s1", name: "X", date: "2026-12-12", description: "", tracks: [{ id: "l1", section: "start", note: "n" }] });
-  });
-  it("passes the planner's lock, why and alternatives through, and loads the alternatives' info", async () => {
-    const t = { id: "l1", section: "start", note: "", locked: true, why: "132 BPM", alts: [{ id: "l3", why: "128 BPM" }] };
-    await sets.PUT(postJson("/api/sets", { id: "s1", name: "X", date: "2026-12-12", tracks: [t] }, {}, "PUT"));
-    expect(JSON.parse(calls().at(-1)!.stdin).tracks).toEqual([t]);
-    writeFileSync(fx.p("sets.json"), JSON.stringify({ sets: { s1: { ...gig, tracks: [t] } } }));
-    expect((await (await sets.GET(req("/api/sets"))).json()).tracks.l3).toMatchObject({ title: "Glue" });
-  });
-  it("rejects a malformed set with a readable message", async () => {
-    const put = async (b: object) => sets.PUT(postJson("/api/sets", { name: "X", date: "2026-12-12", tracks: [], ...b }, {}, "PUT"));
-    const r = await put({ tracks: [{ id: "l1", section: "warmup" }] });
-    expect(r.status).toBe(400);
-    expect((await r.json()).error).toBe("Track 1 has an unknown section: warmup");
-    expect((await (await put({ name: " " })).json()).error).toBe("Give the set a name (at most 100 characters)");
-    expect((await (await put({ date: "12-12-2026" })).json()).error).toBe("Pick a date for the set");
     expect(calls()).toEqual([]);
   });
-  it("keeps the tracks swapped out of the set", async () => {
-    await sets.PUT(postJson("/api/sets", { id: "s1", name: "X", date: "2026-12-12", tracks: [], excluded: ["l2"] }, {}, "PUT"));
-    expect(JSON.parse(calls().at(-1)!.stdin).excluded).toEqual(["l2"]);
+  it("lists the gig folders in 02 Gigs from the playlist tree, tracks as library ids in play order", async () => {
+    writeFileSync(fx.p("rekordbox.json"), JSON.stringify({
+      updatedAt: "x", source: "x", tracks: { 9: { path: fx.p("library/Techno/x.aiff"), title: "Selected", exists: true, myTags: [] } },
+    }));
+    writeFileSync(fx.p("playlists-view.json"), JSON.stringify({ nodes: [
+      node("g", "02 Gigs", "root", "folder"), node("f", "2026-12-12 Paradiso", "g", "folder"), node("o", "opener", "f", "list", ["9", "77"]),
+      node("x", "Other", "root", "list", ["9"]),
+    ], tracks: {}, pending: 0, conflicts: [], recentlyDeleted: [] }));
+    const d = await (await sets.GET(req("/api/sets"))).json();
+    expect(d.sets).toEqual({ f: { name: "2026-12-12 Paradiso", tracks: [{ id: "l1", section: "opener" }] } });
+    expect(d.tracks.l1.title).toBe("Selected");
   });
-  it("deletes a set", async () => {
-    const r = await sets.DELETE(postJson("/api/sets", { id: "s1" }, {}, "DELETE"));
-    expect(await r.json()).toEqual({ ok: true });
-    expect(calls().at(-1)!.argv.slice(0, 1).concat(calls().at(-1)!.argv.slice(-2))).toEqual(["set-delete", "--id", "s1"]);
+});
+
+describe("the old sets", () => {
+  it("are gone from the engine, the routes and the jobs", async () => {
+    expect("PUT" in sets).toBe(false);
+    expect((await jobs.POST(postJson("/api/jobs", { type: "setExport", key: "s1" }))).status).toBe(400);
   });
-  it("starts a set export job with the set id", async () => {
-    const r = await jobs.POST(postJson("/api/jobs", { type: "setExport", key: "s1" }));
-    expect(r.status).toBe(202);
-    await new Promise((ok) => setTimeout(ok, 300));
-    expect(calls().at(-1)!.argv).toEqual(["set-export", "--settings", fx.p("settings.json"), "--id", "s1"]);
-    const bad = await jobs.POST(postJson("/api/jobs", { type: "setExport", key: "../x" }));
-    expect(bad.status).toBe(400);
+  it("redirect /sets to the library with a notice", async () => {
+    const page = (await import("@/app/sets/page")).default;
+    expect(() => page()).toThrow(expect.objectContaining({ digest: expect.stringContaining("/library?from=sets") }));
   });
 });
 
@@ -111,15 +84,26 @@ describe("gig maker", () => {
   it("needs a description of at most 1000 characters", async () => {
     for (const key of [undefined, "", "x".repeat(1001)]) expect((await jobs.POST(postJson("/api/jobs", { type: "gigparse", key }))).status).toBe(400);
   });
-  it("shows the context and builds a set through the engine", async () => {
-    expect((await (await gigRoute.GET()).json()).gigs).toEqual([{ name: "spatkauf", date: "2026-10-03" }]);
-    const body = { constraints: { durationMin: 60, bpm: { start: 122, end: 126 } }, id: "s1", description: "1h opening" };
+  it("shows the context and plans a gig for a playlist folder through the engine", async () => {
+    expect((await (await gigRoute.GET(req("/api/gig"))).json()).gigs).toEqual([{ name: "spatkauf", date: "2026-10-03" }]);
+    const body = { constraints: { durationMin: 60, bpm: { start: 122, end: 126 } }, id: "tmp:abc", description: "1h opening" };
     const r = await gigRoute.POST(postJson("/api/gig", { ...body, junk: 1 }));
-    expect(await r.json()).toEqual({ ok: true, id: "s1", tracks: 12, audio: false, note: "" });
+    expect((await r.json()).rows[0]).toMatchObject({ id: "l1", rbId: "9", section: "opener" });
     expect(JSON.parse(calls().at(-1)!.stdin)).toEqual(body);
-    const bad = await gigRoute.POST(postJson("/api/gig", { constraints: [] }));
+    const bad = await gigRoute.POST(postJson("/api/gig", { constraints: [], id: "tmp:abc" }));
     expect(bad.status).toBe(400);
     expect((await bad.json()).error).toBe("The gig constraints are missing");
-    expect((await gigRoute.POST(postJson("/api/gig", { constraints: {}, id: "../x" }))).status).toBe(400);
+    expect((await gigRoute.POST(postJson("/api/gig", { constraints: {} }))).status).toBe(400);
+    expect((await gigRoute.POST(postJson("/api/gig", { constraints: {}, id: "x".repeat(201) }))).status).toBe(400);
+  });
+  it("reads a gig folder's sidecar and saves its locks and swaps through the engine", async () => {
+    writeFileSync(fx.p("gigs.json"), JSON.stringify({ gigs: { f1: { locked: ["9"], excluded: [] } } }));
+    expect(await (await gigRoute.GET(req("/api/gig?id=f1"))).json()).toEqual({ gig: { locked: ["9"], excluded: [] } });
+    expect(await (await gigRoute.GET(req("/api/gig?id=nope"))).json()).toEqual({ gig: null });
+    const save = { id: "f1", locked: ["9", "10"], excluded: ["l2"], picks: { 10: { why: "w", alts: [] } } };
+    expect((await gigRoute.PUT(postJson("/api/gig", { ...save, junk: 1 }, {}, "PUT"))).status).toBe(200);
+    expect(calls().at(-1)!.argv[0]).toBe("gig-save");
+    expect(JSON.parse(calls().at(-1)!.stdin)).toEqual(save);
+    expect((await gigRoute.PUT(postJson("/api/gig", { id: "f1", locked: "9" }, {}, "PUT"))).status).toBe(400);
   });
 });

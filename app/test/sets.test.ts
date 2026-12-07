@@ -1,24 +1,50 @@
 import { describe, expect, it } from "vitest";
-import { appendTracks, fitsStyle, flowData, hintParts, keysMix, moveTrack, nudge, rankNext, setStyle, totalTime, transition, type GigSet, type SetInfo, type SetTrack } from "@/lib/sets";
+import type { GigConstraints } from "@/lib/gig";
+import { applyOps, trackDropOps, type PlNode } from "@/lib/playlists";
+import { fitsStyle, flowData, hintParts, keysMix, nudgeOps, rankNext, setInfo, setSections, setStyle, totalTime, transition, type SetInfo } from "@/lib/sets";
+import type { LibraryTrack } from "@/lib/types";
 
-const tr = (id: string, section: SetTrack["section"]): SetTrack => ({ id, section, note: "" });
 const info = (bpm: number | null, key: string | null, energy: number | null, duration = 300): SetInfo =>
-  ({ artist: "A", title: "T", bpm, key, energy, family: null, tags: [], duration, inRekordbox: true });
-const ids = (ts: SetTrack[]) => ts.map((t) => `${t.id}:${t.section}`);
+  ({ artist: "A", title: "T", bpm, key, energy, family: null, tags: [], duration, rbId: "1" });
+const pl = (id: string, parentId: string, seq: number, over: Partial<PlNode> = {}): PlNode => ({
+  id, name: id, parentId, kind: "list", seq, trackIds: [], locked: false, pending: false, ...over,
+});
 
-describe("reorder and sections", () => {
-  const set = [tr("a", "opener"), tr("b", "start"), tr("c", "start"), tr("d", "middle")];
-  it("moves a track before another row and takes that row's section", () => {
-    expect(ids(moveTrack(set, 3, "start", 1))).toEqual(["a:opener", "d:start", "b:start", "c:start"]);
-    expect(ids(moveTrack(set, 0, "start", 2))).toEqual(["b:start", "a:start", "c:start", "d:middle"]);
+describe("set view sections", () => {
+  // gig: opener [a, b], warmup (renamed) [c], a smart list and a subfolder; lone: a list on its own.
+  const nodes: PlNode[] = [
+    pl("gig", "root", 1, { kind: "folder" }),
+    pl("opener", "gig", 1, { trackIds: ["a", "b"] }),
+    pl("warmup", "gig", 2, { trackIds: ["c"] }),
+    pl("smart", "gig", 3, { kind: "smart" }),
+    pl("sub", "gig", 4, { kind: "folder" }),
+    pl("lone", "root", 2, { trackIds: ["x", "y"] }),
+  ];
+  const view = { nodes, tracks: {}, pending: 0, conflicts: [], recentlyDeleted: [] };
+  const lists = (ops: ReturnType<typeof trackDropOps>) => Object.fromEntries(applyOps(view, ops).nodes.filter((n) => n.kind === "list").map((n) => [n.id, n.trackIds]));
+  it("are a folder's own lists in order, or a list on its own", () => {
+    expect(setSections(nodes, "gig").map((n) => n.id)).toEqual(["opener", "warmup"]);
+    expect(setSections(nodes, "lone").map((n) => n.id)).toEqual(["lone"]);
+    expect(setSections(nodes, "nope")).toEqual([]);
   });
-  it("appends a track dropped on a section header to the end of that section", () => {
-    expect(ids(moveTrack(set, 0, "start"))).toEqual(["b:start", "c:start", "a:start", "d:middle"]);
-    expect(ids(moveTrack(set, 1, "close"))).toEqual(["a:opener", "c:start", "d:middle", "b:close"]);
-    expect(ids(moveTrack(set, 3, "opener"))).toEqual(["a:opener", "d:opener", "b:start", "c:start"]);
+  it("moves a row between sections with ⌥ and copies it without, as in the workspace", () => {
+    const d = { trackIds: ["b"], listId: "opener", positions: [1] };
+    expect(lists(trackDropOps(nodes, "warmup", d, 0, true))).toMatchObject({ opener: ["a"], warmup: ["b", "c"] });
+    expect(lists(trackDropOps(nodes, "warmup", d, 1, false))).toMatchObject({ opener: ["a", "b"], warmup: ["c", "b"] });
+    expect(lists(trackDropOps(nodes, "opener", { trackIds: ["a"], listId: "opener", positions: [0] }, 2, false))).toMatchObject({ opener: ["b", "a"] });
   });
-  it("keeps the note of a moved track", () => {
-    expect(moveTrack([{ ...tr("a", "opener"), note: "slow mix" }], 0, "end")[0]).toEqual({ id: "a", section: "end", note: "slow mix" });
+  it("nudges a row with the arrow keys, across into the next or previous section at its edge", () => {
+    expect(lists(nudgeOps(setSections(nodes, "gig"), 0, 0, 1)!)).toMatchObject({ opener: ["b", "a"] });
+    expect(lists(nudgeOps(setSections(nodes, "gig"), 0, 1, 1)!)).toMatchObject({ opener: ["a"], warmup: ["b", "c"] });
+    expect(lists(nudgeOps(setSections(nodes, "gig"), 1, 0, -1)!)).toMatchObject({ opener: ["a", "b", "c"], warmup: [] });
+    expect(nudgeOps(setSections(nodes, "gig"), 0, 0, -1)).toBeNull();
+    expect(nudgeOps(setSections(nodes, "gig"), 1, 0, 1)).toBeNull();
+  });
+  it("describes a library track for the set rows", () => {
+    const t = { id: "l1", rbId: "9", artist: "A", title: "T", bpm: 128, key: "Am", duration: 300, myTags: ["techno", "e4"] } as LibraryTrack;
+    expect(setInfo(t, { techno: { color: "Blue", symbol: "●" } })).toEqual({
+      artist: "A", title: "T", bpm: 128, key: "8A", energy: 4, family: "techno", tags: ["techno", "e4"], duration: 300, rbId: "9",
+    });
   });
 });
 
@@ -60,7 +86,7 @@ describe("flow chart and length", () => {
   });
 });
 
-describe("next track and add to set", () => {
+describe("next track", () => {
   const results = [{ id: "x", e: 2 }, { id: "y", e: 5 }, { id: "z", e: 4 }, { id: "in", e: 4 }, { id: "q", e: null }];
   const infos = Object.fromEntries(results.map((r) => [r.id, info(125, "8A", r.e)]));
   it("ranks toward the energy trend and leaves out tracks already in the set", () => {
@@ -68,30 +94,6 @@ describe("next track and add to set", () => {
     expect(rising.map((r) => r.id)).toEqual(["z", "y", "x", "q"]);
     const falling = rankNext(results, infos, [info(125, "8A", 5), info(125, "8A", 4)], ["in"]);
     expect(falling.map((r) => r.id)).toEqual(["x", "z", "y", "q"]);
-  });
-  it("appends new tracks in the last track's section, once each", () => {
-    expect(ids(appendTracks([], ["a", "b", "a"]))).toEqual(["a:opener", "b:opener"]);
-    expect(ids(appendTracks([tr("a", "opener"), tr("b", "middle")], ["b", "c"]))).toEqual(["a:opener", "b:middle", "c:middle"]);
-  });
-  it("adds to the end of a chosen section, or right after a row in its section", () => {
-    const set = [tr("a", "opener"), tr("b", "middle"), tr("c", "middle"), tr("d", "close")];
-    expect(ids(appendTracks(set, ["x"], "middle"))).toEqual(["a:opener", "b:middle", "c:middle", "x:middle", "d:close"]);
-    expect(ids(appendTracks(set, ["x"], "start"))).toEqual(["a:opener", "x:start", "b:middle", "c:middle", "d:close"]);
-    expect(ids(appendTracks(set, ["x"], undefined, 1))).toEqual(["a:opener", "b:middle", "x:middle", "c:middle", "d:close"]);
-  });
-});
-
-describe("arrow-key reorder", () => {
-  const set = [tr("a", "opener"), tr("b", "middle"), tr("c", "middle")];
-  it("swaps with the neighbour in the same section", () => {
-    expect(nudge(set, 2, -1)).toEqual({ tracks: [tr("a", "opener"), tr("c", "middle"), tr("b", "middle")], at: 1 });
-  });
-  it("crosses into the next section (empty ones too) at its edge", () => {
-    expect(ids(nudge(set, 1, -1)!.tracks)).toEqual(["a:opener", "b:start", "c:middle"]);
-    expect(ids(nudge(set, 0, 1)!.tracks)).toEqual(["a:start", "b:middle", "c:middle"]);
-    expect(ids(nudge(set, 2, 1)!.tracks)).toEqual(["a:opener", "b:middle", "c:end"]);
-    expect(nudge(set, 0, -1)).toBeNull();
-    expect(nudge([tr("z", "close")], 0, 1)).toBeNull();
   });
 });
 
@@ -104,11 +106,9 @@ describe("transition labels", () => {
 });
 
 describe("the set's style for suggestions", () => {
-  const gig = (tracks: SetTrack[], constraints?: Partial<NonNullable<GigSet["constraints"]>>) =>
-    ({ name: "x", date: "2026-12-12", description: "", createdAt: "", updatedAt: "", tracks, ...(constraints ? { constraints } : {}) }) as GigSet;
   const fam = (family: string | null, tags: string[] = []) => ({ ...info(125, "8A", 3), family, tags });
   it("takes the families, avoided styles and vocals from the constraints", () => {
-    const s = setStyle(gig([], { families: { techno: 1 }, styles: { include: [], avoid: ["peak"] }, avoidVocals: true }), {});
+    const s = setStyle({ families: { techno: 1 }, styles: { include: [], avoid: ["peak"] }, avoidVocals: true } as unknown as GigConstraints, [], {});
     expect(s).toEqual({ families: ["techno"], avoid: ["peak", "vocal"] });
     expect(fitsStyle(fam("techno"), s)).toBe(true);
     expect(fitsStyle(fam("house"), s)).toBe(false);
@@ -117,8 +117,8 @@ describe("the set's style for suggestions", () => {
   });
   it("else takes the families most of the set's tracks have", () => {
     const infos = { a: fam("techno"), b: fam("techno"), c: fam("house"), d: fam(null) };
-    expect(setStyle(gig(["a", "b", "c", "d"].map((i) => tr(i, "middle"))), infos)).toEqual({ families: ["techno"], avoid: [] });
-    expect(setStyle(gig([]), {})).toEqual({ families: [], avoid: [] });
+    expect(setStyle(undefined, ["a", "b", "c", "d"], infos)).toEqual({ families: ["techno"], avoid: [] });
+    expect(setStyle(undefined, [], {})).toEqual({ families: [], avoid: [] });
     expect(fitsStyle(fam("house"), { families: [], avoid: [] })).toBe(true);
   });
 });

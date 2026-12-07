@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  addOps, addTargets, alreadyIn, blockedBy, childrenOf, copyToCratesOps, createOp, createPlace, crossMoveOps, dropZone, duplicateOp, entriesAt,
-  folderTrackIds, moveTrackOps, nodeDrop, removeOps, renameOp, trackDropOps, type PlNode,
+  addOps, addTargets, applyOps, editQueue, alreadyIn, blockedBy, childrenOf, copyToCratesOps, createOp, createPlace, crossMoveOps, dropZone, duplicateOp, entriesAt,
+  folderTrackIds, moveTrackOps, nodeDrop, removeOps, renameOp, trackDropOps, type Answer, type Op, type PlNode, type PlView,
 } from "@/lib/playlists";
 
 const n = (id: string, parentId: string, seq: number, over: Partial<PlNode> = {}): PlNode => ({
@@ -36,10 +36,10 @@ describe("track ops", () => {
     expect(addOps("set", ["e"], 1)).toEqual([{ type: "addTracks", listId: "set", trackIds: ["e"], index: 1 }]);
     expect(addOps("set", ["e"], 4)).toEqual([{ type: "addTracks", listId: "set", trackIds: ["e"], index: 4 }]);
   });
-  it("reorders to the index the first moved row ends up at", () => {
-    // rows 0 and 1 (a, c) dropped in the gap before row 4 (end): they end at 2.
+  it("reorders to the gap in the list as it is (the engine anchors on the row before it)", () => {
+    // rows 0 and 1 (a, c) dropped in the gap before row 4 (the end): crate/playlists.py puts them after d.
     expect(moveTrackOps("set", ["a", "c", "a", "d"], [0, 1], 4)).toEqual([
-      { type: "moveTracks", listId: "set", entries: [{ trackId: "a", occurrence: 0 }, { trackId: "c", occurrence: 0 }], toIndex: 2 },
+      { type: "moveTracks", listId: "set", entries: [{ trackId: "a", occurrence: 0 }, { trackId: "c", occurrence: 0 }], toIndex: 4 },
     ]);
     expect(moveTrackOps("set", ["a", "c", "a", "d"], [3], 0)).toEqual([
       { type: "moveTracks", listId: "set", entries: [{ trackId: "d", occurrence: 0 }], toIndex: 0 },
@@ -157,4 +157,74 @@ describe("add to… targets", () => {
   it("searches the path", () => {
     expect(addTargets(nodes, [], "SPAT").map((t) => t.id)).toEqual(["set"]);
   });
+});
+
+describe("optimistic apply", () => {
+  const view: PlView = { nodes, tracks: {}, pending: 0, conflicts: [], recentlyDeleted: [] };
+  const get = (v: PlView, id: string) => v.nodes.find((x) => x.id === id);
+  const ids = (v: PlView, parent: string) => childrenOf(v.nodes, parent).map((x) => x.id);
+  it("moves rows to a gap as the engine does, and marks the list changed", () => {
+    const v = applyOps(view, moveTrackOps("set", ["a", "c", "a", "d"], [0, 1], 4));
+    expect(get(v, "set")).toMatchObject({ trackIds: ["a", "d", "a", "c"], pending: true });
+    expect(v.pending).toBe(1);
+    expect(get(view, "set")!.trackIds).toEqual(["a", "c", "a", "d"]);
+  });
+  it("adds, ⌥-moves and removes tracks across lists", () => {
+    const v = applyOps(view, [...crossMoveOps("set", ["a", "c", "a", "d"], [2], "warmup", 1), ...addOps("inbox", ["z"], 0)]);
+    expect(get(v, "warmup")!.trackIds).toEqual(["d", "a", "e"]);
+    expect(get(v, "set")!.trackIds).toEqual(["a", "c", "d"]);
+    expect(get(v, "inbox")!.trackIds).toEqual(["z", "a", "b"]);
+  });
+  it("creates, renames, moves and deletes nodes in place", () => {
+    let v = applyOps(view, [createOp("list", "tmp:n", "New", { parentId: "gigs", index: 1 }), renameOp("warmup", "Warm")]);
+    expect(ids(v, "gigs")).toEqual(["spatkauf", "tmp:n", "warmup"]);
+    expect(get(v, "warmup")!.name).toBe("Warm");
+    v = applyOps(v, [nodeDrop(v.nodes, "inbox", "gigs", "inside")!, { type: "deleteNode", id: "spatkauf" }]);
+    expect(ids(v, "root")).toEqual(["gigs", "crates", "smart"]);
+    expect(ids(v, "gigs")).toEqual(["tmp:n", "warmup", "inbox"]);
+    expect(get(v, "set")).toBeUndefined();
+  });
+  it("duplicates a subtree with the engine's derived ids, and freezes a sort", () => {
+    const v = applyOps(view, [duplicateOp(nodes, "spatkauf", "tmp:d"), { type: "setOrder", listId: "warmup", trackIds: ["e", "d"] }]);
+    expect(ids(v, "gigs")).toEqual(["spatkauf", "tmp:d", "warmup"]);
+    expect(get(v, "tmp:d")!.name).toBe("spatkauf copy");
+    expect(get(v, "tmp:d/set")).toMatchObject({ parentId: "tmp:d", trackIds: ["a", "c", "a", "d"] });
+    expect(get(v, "warmup")!.trackIds).toEqual(["e", "d"]);
+  });
+});
+
+describe("edit queue", () => {
+  const view: PlView = { nodes, tracks: {}, pending: 0, conflicts: [], recentlyDeleted: [] };
+  const later = () => {
+    let done!: (a: Answer) => void;
+    return { promise: new Promise<Answer>((r) => (done = r)), done };
+  };
+  it("shows edits at once, takes the engine's view as it answers and rolls back a refused edit", async () => {
+    const shown: PlView[] = [];
+    const q = editQueue((v) => v && shown.push(v));
+    q.reset(view);
+    const [first, second] = [later(), later()];
+    const sent: Op[][] = [];
+    const a = q.apply([renameOp("set", "A")], (ops) => (sent.push(ops), first.promise));
+    const b = q.apply([renameOp("warmup", "B")], (ops) => (sent.push(ops), second.promise));
+    expect(shown.at(-1)!.nodes.filter((x) => x.pending).map((x) => x.name)).toEqual(["A", "B"]);
+    await Promise.resolve();
+    expect(sent).toHaveLength(1); // the second waits for the first: the engine applies them in order
+    const server = applyOps(view, [renameOp("set", "A (server)")]);
+    first.done({ ok: true, view: server });
+    await a;
+    expect(get(shown.at(-1)!, "set")!.name).toBe("A (server)");
+    expect(get(shown.at(-1)!, "warmup")!.name).toBe("B");
+    second.done({ ok: false, error: "nope" });
+    expect((await b).ok).toBe(false);
+    expect(get(shown.at(-1)!, "warmup")!.name).toBe("warmup");
+    expect(get(shown.at(-1)!, "set")!.name).toBe("A (server)");
+  });
+  it("rolls back when the request itself fails", async () => {
+    const q = editQueue(() => {});
+    q.reset(view);
+    expect((await q.apply([renameOp("set", "A")], () => Promise.reject(new Error("offline")))).ok).toBe(false);
+    expect(get(q.current()!, "set")!.name).toBe("set");
+  });
+  const get = (v: PlView, id: string) => v.nodes.find((x) => x.id === id);
 });

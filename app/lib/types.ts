@@ -168,7 +168,7 @@ export type BandcampIndex = {
 };
 export type BandcampList = { syncedAt: string | null; fan: string | null; items: BandcampItem[] };
 
-export type JobType = "scan" | "index" | "apply" | "lookup" | "research" | "rekordbox" | "playlist" | "wantlist" | "vinyl" | "bandcamp" | "bandcampDownload" | "rbwrite" | "setExport" | "analyze" | "dupes" | "map" | "gigparse" | "playlistWrite";
+export type JobType = "scan" | "index" | "apply" | "lookup" | "research" | "rekordbox" | "playlist" | "wantlist" | "vinyl" | "bandcamp" | "bandcampDownload" | "rbwrite" | "analyze" | "dupes" | "map" | "gigparse" | "playlistWrite";
 export type Job = {
   id: string;
   type: JobType;

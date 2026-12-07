@@ -1,13 +1,10 @@
-import fcntl
 import json
 import shutil
-import threading
-import time
 from pathlib import Path
 
 import pytest
 
-from crate import rekordbox, sets, settings
+from crate import rekordbox
 from crate import rekordbox_write as rw
 from crate.cli import main
 
@@ -49,116 +46,23 @@ def cfg(tmp_path, monkeypatch):
     return path
 
 
-def body(**over):
-    return {
-        "name": "Paradiso",
-        "date": "2026-12-12",
-        "description": "",
-        "tracks": [{"id": "a", "section": "opener"}],
-        **over,
-    }
+# --- view lists ----------------------------------------------------------------------------------------------------
 
 
-# --- the sets store ------------------------------------------------------------------------------------------------
-
-
-def test_set_save_creates_and_updates_a_set(cfg, capsys, monkeypatch, tmp_path):
-    code, out = run(capsys, monkeypatch, "set-save", "--settings", cfg, stdin=json.dumps(body()))
-    assert code == 0 and out["ok"]
-    sid = out["id"]
-    saved = json.loads((tmp_path / "crate" / "sets.json").read_text())["sets"][sid]
-    assert saved["name"] == "Paradiso" and saved["date"] == "2026-12-12"
-    assert saved["tracks"] == [{"id": "a", "section": "opener", "note": ""}]
-    assert saved["createdAt"] == saved["updatedAt"]
-    tracks = [{"id": "b", "section": "start", "note": "long blend"}, {"id": "a", "section": "close"}]
-    code, out = run(capsys, monkeypatch, "set-save", "--settings", cfg, stdin=json.dumps(body(id=sid, tracks=tracks)))
-    assert code == 0 and out == {"ok": True, "id": sid}
-    again = json.loads((tmp_path / "crate" / "sets.json").read_text())["sets"][sid]
-    assert [t["id"] for t in again["tracks"]] == ["b", "a"] and again["tracks"][0]["note"] == "long blend"
-    assert again["createdAt"] == saved["createdAt"]
-
-
-def test_set_save_keeps_constraints_and_the_planner_fields(cfg, capsys, monkeypatch, tmp_path):
-    planned = [{"id": "a", "section": "opener", "locked": True, "why": "124 BPM", "alts": [{"id": "b", "why": "x"}]}]
-    out = run(capsys, monkeypatch, "set-save", "--settings", cfg,
-              stdin=json.dumps(body(constraints={"durationMin": 60}, tracks=planned)))[1]  # fmt: skip
-    saved = json.loads((tmp_path / "crate" / "sets.json").read_text())["sets"][out["id"]]
-    assert saved["constraints"] == {"durationMin": 60} and saved["tracks"] == [{**planned[0], "note": ""}]
-    run(capsys, monkeypatch, "set-save", "--settings", cfg, stdin=json.dumps(body(id=out["id"])))
-    again = json.loads((tmp_path / "crate" / "sets.json").read_text())["sets"][out["id"]]
-    assert again["constraints"] == {"durationMin": 60} and again["tracks"] == [
-        {"id": "a", "section": "opener", "note": ""}
-    ]
-
-
-@pytest.mark.parametrize(
-    "bad",
-    [
-        {"name": ""},
-        {"constraints": []},
-        {"tracks": [{"id": "a", "section": "start", "locked": "yes"}]},
-        {"tracks": [{"id": "a", "section": "start", "alts": [{"id": 1}]}]},
-        {"date": "12-12-2026"},
-        {"date": "2026-02-30"},
-        {"tracks": [{"id": "a", "section": "warmup"}]},
-        {"tracks": [{"id": "vinyl:1:A1", "section": "start"}]},  # digital library tracks only
-        {"tracks": "a"},
-        {"id": "../x"},
-    ],
-)
-def test_set_save_rejects_bad_sets(cfg, capsys, monkeypatch, bad):
-    code, out = run(capsys, monkeypatch, "set-save", "--settings", cfg, stdin=json.dumps(body(**bad)))
-    assert code == 1 and "error" in out
-
-
-def test_set_delete_removes_a_set(cfg, capsys, monkeypatch, tmp_path):
-    sid = run(capsys, monkeypatch, "set-save", "--settings", cfg, stdin=json.dumps(body()))[1]["id"]
-    assert run(capsys, monkeypatch, "set-delete", "--settings", cfg, "--id", sid) == (0, {"ok": True})
-    assert json.loads((tmp_path / "crate" / "sets.json").read_text())["sets"] == {}
-
-
-def test_set_save_waits_for_the_lock(cfg, tmp_path):
-    c = settings.load(cfg)
-    path = sets.path(c)
-    done = []
-    with open(f"{path}.lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        t = threading.Thread(target=lambda: done.append(sets.save_set(c, body())))
-        t.start()
-        time.sleep(0.3)
-        assert done == []
-    t.join(5)
-    assert done[0]["ok"] and done[0]["id"] in json.loads(path.read_text())["sets"]
-
-
-# --- planning the gig and view lists -------------------------------------------------------------------------------
-
-
-def test_gig_lists_follow_section_order_and_set_order():
-    s = {
-        "name": "Paradiso",
-        "date": "2026-12-12",
-        "tracks": [
-            {"id": "c", "section": "middle"},
-            {"id": "a", "section": "opener"},
-            {"id": "x", "section": "middle"},
-            {"id": "b", "section": "middle"},
-            {"id": "d", "section": "close"},
-        ],
-    }
+def test_view_lists_follow_view_order_and_list_missing_tracks():
     views = {
         "v1": {"name": "Peak", "trackIds": ["b", "y"], "exportToRekordbox": True},
         "v2": {"name": "Off", "trackIds": ["a"], "exportToRekordbox": False},
     }
-    cid = {"a": "1", "b": "2", "c": "3", "d": "4"}
-    lists, missing = rw.gig_lists({"s1": s}, ["s1"], views, cid)
-    assert lists == [
-        {"path": ["02 Gigs", "2026-12-12 Paradiso"], "name": "opener", "ids": ["1"]},
-        {"path": ["02 Gigs", "2026-12-12 Paradiso"], "name": "middle", "ids": ["3", "2"]},
-        {"path": ["02 Gigs", "2026-12-12 Paradiso"], "name": "close", "ids": ["4"]},
-        {"path": ["04 Crates"], "name": "Peak", "ids": ["2"]},
-    ]
-    assert missing == ["x", "y"]
+    lists, missing = rw.view_lists(views, {"a": "1", "b": "2"})
+    assert lists == [{"path": ["04 Crates"], "name": "Peak", "ids": ["2"]}]
+    assert missing == ["y"]
+
+
+def test_set_commands_are_gone(cfg, capsys, monkeypatch):
+    for cmd in ("set-save", "set-delete", "set-export"):
+        with pytest.raises(SystemExit):
+            main([cmd, "--settings", str(cfg)])
 
 
 # --- export on a copy of the real library --------------------------------------------------------------------------
@@ -201,83 +105,6 @@ def tree(db_path):
 
 def child(t, parent, name):
     return next((pid for pid, p in t.items() if p["parent"] == parent and p["name"] == name), None)
-
-
-def save(cfg, **over):
-    return sets.save_set(settings.load(cfg), body(**over))["id"]
-
-
-SET_TRACKS = [
-    {"id": "l0", "section": "opener"},
-    {"id": "l3", "section": "middle"},
-    {"id": "gone", "section": "middle"},
-    {"id": "l1", "section": "middle"},
-    {"id": "l2", "section": "close"},
-]
-
-
-@needs_snapshot
-def test_set_export_writes_an_owned_gig_folder_in_section_and_set_order(copy, cfg, capsys, monkeypatch, tmp_path):
-    db, cid = copy
-    before = tree(db)
-    sid = save(cfg, name="Test gig", date="2026-12-31", tracks=SET_TRACKS)
-    code, out = run(capsys, monkeypatch, "set-export", "--settings", cfg, "--id", sid)
-    assert code == 0, out
-    assert out["notInRekordbox"] == [{"id": "gone", "artist": "Nobody", "title": "Gone"}]
-    assert (tmp_path / "backups" / out["backup"] / "master.db").exists()
-    after = tree(db)
-    owned = set(json.loads((tmp_path / "crate" / "rekordbox-owned.json").read_text())["ids"])
-    gigs = child(after, "root", "02 Gigs")
-    folder = child(after, gigs, "2026-12-31 Test gig")
-    assert folder in owned and after[folder]["folder"]
-    lists = [(p["name"], p["ids"]) for pid, p in after.items() if p["parent"] == folder]
-    assert lists == [("opener", [cid["l0"]]), ("middle", [cid["l3"], cid["l1"]]), ("close", [cid["l2"]])]
-    assert all(pid in owned for pid, p in after.items() if p["parent"] == folder)
-    for pid, p in before.items():  # every playlist that was there survives unchanged (the user's 02 Gigs included)
-        assert after[pid]["name"] == p["name"] and after[pid]["ids"] == p["ids"]
-    # Only this set's folder is written: no genre lists, tags, colours or other playlists.
-    new = {pid for pid in after if pid not in before}
-    assert new - {gigs} == {folder} | {pid for pid, p in after.items() if p["parent"] == folder}
-    assert "tags" not in out and "colors" not in out and out["folder"] == "02 Gigs/2026-12-31 Test gig"
-
-    # A re-export replaces Crate's own copy; a later write keeps exporting the set.
-    sets.save_set(settings.load(cfg), body(id=sid, name="Test gig", date="2026-12-31", tracks=SET_TRACKS[:2]))
-    code, out = run(capsys, monkeypatch, "rekordbox-write", "--settings", cfg)
-    assert code == 0, out
-    again = tree(db)
-    folders = [pid for pid, p in again.items() if p["parent"] == gigs and p["name"] == "2026-12-31 Test gig"]
-    assert len(folders) == 1 and folders[0] != folder
-    assert [(p["name"], p["ids"]) for p in again.values() if p["parent"] == folders[0]] == [
-        ("opener", [cid["l0"]]),
-        ("middle", [cid["l3"]]),
-    ]
-
-
-def test_set_export_checks_the_set_and_rekordbox_before_a_backup(cfg, capsys, monkeypatch, tmp_path):
-    (tmp_path / "pioneer" / "master.db").write_text("")
-    assert run(capsys, monkeypatch, "set-export", "--settings", cfg, "--id", "nope") == (
-        1,
-        {"error": "Unknown set: nope"},
-    )
-    monkeypatch.setattr(rw, "running", lambda src: ["rekordbox"])
-    code, out = run(capsys, monkeypatch, "set-export", "--settings", cfg, "--id", save(cfg))
-    assert code == 1 and out["error"].startswith("Close Rekordbox first")
-    assert not (tmp_path / "backups").exists()
-
-
-@needs_snapshot
-def test_set_export_refuses_a_folder_crate_does_not_own(copy, cfg, capsys, monkeypatch, tmp_path):
-    db, _ = copy
-    t = tree(db)
-    gigs = child(t, "root", "02 Gigs")
-    mine = next((p["name"] for p in t.values() if p["parent"] == gigs and p["folder"]), None) if gigs else None
-    if not mine:
-        pytest.skip("the snapshot has no folder of its own in 02 Gigs")
-    date, name = mine.split(" ", 1)
-    sid = save(cfg, name=name, date=date, tracks=SET_TRACKS)
-    code, out = run(capsys, monkeypatch, "set-export", "--settings", cfg, "--id", sid)
-    assert code == 1 and out["error"].startswith(f'Rekordbox already has a "02 Gigs/{mine}" that Crate did not make')
-    assert tree(db) == t
 
 
 @needs_snapshot

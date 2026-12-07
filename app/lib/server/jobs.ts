@@ -12,10 +12,10 @@ const side = (t: JobType): t is Side => t === "research" || t === "gigparse";
 
 const CRATE_CMDS: Record<Exclude<JobType, Side>, string> = {
   scan: "scan", index: "index", apply: "apply-approved", lookup: "lookup", rekordbox: "rekordbox-sync", playlist: "rekordbox-playlist",
-  wantlist: "discogs-wants", vinyl: "discogs-collection", bandcamp: "bandcamp-sync", bandcampDownload: "bandcamp-download", rbwrite: "rekordbox-write", setExport: "set-export", playlistWrite: "playlist-write",
+  wantlist: "discogs-wants", vinyl: "discogs-collection", bandcamp: "bandcamp-sync", bandcampDownload: "bandcamp-download", rbwrite: "rekordbox-write", playlistWrite: "playlist-write",
   analyze: "analyze", dupes: "dupes", map: "map",
 };
-export const JOB_TYPES = ["scan", "index", "apply", "lookup", "research", "rekordbox", "playlist", "wantlist", "vinyl", "bandcamp", "bandcampDownload", "rbwrite", "setExport", "analyze", "dupes", "map", "gigparse", "playlistWrite"] as const;
+export const JOB_TYPES = ["scan", "index", "apply", "lookup", "research", "rekordbox", "playlist", "wantlist", "vinyl", "bandcamp", "bandcampDownload", "rbwrite", "analyze", "dupes", "map", "gigparse", "playlistWrite"] as const;
 
 // shortcut: in-memory registry, lost on restart and never pruned; fine for one local user.
 const g = globalThis as unknown as { crateJobs?: Map<string, Job> };

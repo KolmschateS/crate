@@ -6,5 +6,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
-  return json({ ...queryLibrary(await readIndex(), new URL(req.url).searchParams, await readRekordbox(), await readQueue()), compass: await readCompass() });
+  const page = queryLibrary(await readIndex(), new URL(req.url).searchParams, await readRekordbox(), await readQueue());
+  delete page.all;
+  return json({ ...page, compass: await readCompass() });
 }

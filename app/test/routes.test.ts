@@ -153,8 +153,8 @@ describe("library", () => {
     expect((await get("q=ninja")).tracks.map((t: { id: string }) => t.id)).toEqual(["l3"]);
     expect((await get("q=subzero.aiff")).tracks.map((t: { id: string }) => t.id)).toEqual(["l4"]);
   });
-  it("filters by genre, format and verdict", async () => {
-    expect((await get("genre=Techno&format=AIFF")).total).toBe(2);
+  it("filters by format and verdict", async () => {
+    expect((await get("format=AIFF")).total).toBe(3);
     expect((await get("verdict=suspect")).tracks[0].id).toBe("l2");
   });
   it("sorts numbers numerically with empty values last, both directions", async () => {

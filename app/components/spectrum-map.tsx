@@ -13,26 +13,35 @@ import { FamilyDot, TagChips } from "@/components/tag-editor";
 import { Detail as VinylDetail } from "@/components/vinyl";
 import { plural, send, useJson } from "@/lib/client";
 import { DEFAULT_TAG_SETS, toggleTag, withTag } from "@/lib/rekordbox";
-import { GREY, bpmScale, colourBy, colourOf, inBox, inBpm, pointInfo, nearest, toScreen, zoomAt, type View } from "@/lib/spectrum";
+import { GREY, bpmScale, colourBy, colourOf, inBox, inBpm, pick, pointInfo, nearest, project, projectAll, setLine, toScreen, zOf, zTicks, zoomAt, type Cam, type View, type ZBy } from "@/lib/spectrum";
+import type { SetsPage } from "@/lib/sets";
 import type { LibraryPage, LibraryTrack, QueueEntry, SpectrumMap, SpectrumPoint, Vinyl } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const HOME: View = { k: 1, x: 0, y: 0 };
+const CAM: Cam = { yaw: -0.6, pitch: 1, k: 1 };
+const HEIGHTS = { [ALL]: "Height: BPM", energy: "Height: energy", rating: "Height: rating" };
 const MODES = [["sound", "By sound"], ["tags", "By tags"]] as const;
 const KINDS = [["digital", "Digital"], ["vinyl", "Vinyl"], ["", "Both"]] as const;
 // Colour-by values that are not tags.
 const BY_BPM = "__bpm", BY_ENERGY = "__energy";
 type Corner = [number, number];
 
-/** The map itself: dots on a retina canvas; wheel zooms, drag pans, shift+drag box-selects, click opens, hover names. */
+/** The map itself: dots on a retina canvas; wheel zooms, drag pans, shift+drag box-selects, click opens, hover names.
+ * With a camera (3D) drag turns and tilts, height comes from `z`, and box-select is off. A set's line runs on top. */
 function MapCanvas({
-  points, colour, selected, view, setView, onOpen, onSelect,
+  points, colour, selected, view, setView, cam, setCam, z, ticks, line, onOpen, onSelect,
 }: {
   points: SpectrumPoint[];
   colour: (p: SpectrumPoint) => [string, number];
   selected: Set<string>;
   view: View;
   setView: React.Dispatch<React.SetStateAction<View>>;
+  cam: Cam | null;
+  setCam: React.Dispatch<React.SetStateAction<Cam | null>>;
+  z: (p: SpectrumPoint) => number | null;
+  ticks: [number, string][];
+  line: { n: number; p: SpectrumPoint }[];
   onOpen: (p: SpectrumPoint) => void;
   onSelect: (ids: string[]) => void;
 }) {
@@ -40,7 +49,16 @@ function MapCanvas({
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [hover, setHover] = useState<{ p: SpectrumPoint; x: number; y: number } | null>(null);
   const [box, setBox] = useState<[Corner, Corner] | null>(null);
-  const drag = useRef<{ start: Corner; pan: Corner; moved: boolean; shift: boolean } | null>(null);
+  const drag = useRef<{ start: Corner; pan: Corner; moved: boolean; shift: boolean; cam: Cam | null } | null>(null);
+  const is3d = !!cam;
+  const projected = useMemo(() => (cam && size.w ? projectAll(points, z, cam, size.w, size.h) : []), [points, z, cam, size]);
+  const stops = useMemo(
+    () => line.map(({ n, p }) => {
+      const [x, y] = cam ? project(p, z(p) ?? 0, cam, size.w, size.h) : toScreen(p, view, size.w, size.h);
+      return { n, p, x, y };
+    }),
+    [line, z, cam, view, size],
+  );
 
   useEffect(() => {
     const c = ref.current!;
@@ -49,14 +67,16 @@ function MapCanvas({
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const r = c.getBoundingClientRect();
-      setView((v) => zoomAt(v, e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.002)));
+      const f = Math.exp(-e.deltaY * 0.002);
+      if (is3d) setCam((v) => v && { ...v, k: Math.min(8, Math.max(0.5, v.k * f)) });
+      else setView((v) => zoomAt(v, e.clientX - r.left, e.clientY - r.top, f));
     };
     c.addEventListener("wheel", onWheel, { passive: false });
     return () => {
       ro.disconnect();
       c.removeEventListener("wheel", onWheel);
     };
-  }, [setView]);
+  }, [setView, setCam, is3d]);
 
   useEffect(() => {
     const c = ref.current;
@@ -67,42 +87,108 @@ function MapCanvas({
     const ctx = c.getContext("2d")!;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, size.w, size.h);
-    const r = Math.min(4.5, 2.25 + Math.log2(view.k) * 0.5);
-    // Faint dots first, so the coloured ones sit on top.
-    const drawn = points.map((p) => [p, ...colour(p)] as const).sort((a, b) => a[2] - b[2]);
-    for (const [p, col, alpha] of drawn) {
-      const [x, y] = toScreen(p, view, size.w, size.h);
-      if (x < -r || y < -r || x > size.w + r || y > size.h + r) continue;
+    const fg = getComputedStyle(c).color;
+    const dot = (x: number, y: number, r: number, col: string, alpha: number, sel: boolean) => {
+      if (x < -r || y < -r || x > size.w + r || y > size.h + r) return;
       ctx.globalAlpha = alpha;
       ctx.fillStyle = col;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, 2 * Math.PI);
       ctx.fill();
-      if (selected.has(p.id)) {
+      if (sel) {
         ctx.globalAlpha = 1;
-        ctx.strokeStyle = getComputedStyle(c).color;
+        ctx.strokeStyle = fg;
         ctx.lineWidth = 1.25;
         ctx.stroke();
       }
+    };
+    if (cam) {
+      // Floor grid and the height axis with its labels, faint.
+      const seg = (a: [number, number, number], b: [number, number, number]) => {
+        const [x0, y0] = project({ x: a[0], y: a[1] }, a[2], cam, size.w, size.h);
+        const [x1, y1] = project({ x: b[0], y: b[1] }, b[2], cam, size.w, size.h);
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+      };
+      ctx.globalAlpha = 0.12;
+      ctx.strokeStyle = fg;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+        seg([t, 0, 0], [t, 1, 0]);
+        seg([0, t, 0], [1, t, 0]);
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 0.35;
+      ctx.beginPath();
+      seg([0, 0, 0], [0, 0, 1]);
+      ctx.stroke();
+      ctx.globalAlpha = 0.6;
+      ctx.fillStyle = fg;
+      ctx.font = "10px ui-sans-serif, system-ui, sans-serif";
+      ctx.textBaseline = "middle";
+      for (const [t, label] of ticks) {
+        const [x, y] = project({ x: 0, y: 0 }, t, cam, size.w, size.h);
+        ctx.fillRect(x - 2, y, 4, 1);
+        ctx.fillText(label, x + 5, y);
+      }
+      // Far to near; nearer dots larger and stronger, tracks without a height grey on the floor.
+      const [d0, d1] = [projected[0]?.d ?? 0, projected.at(-1)?.d ?? 0];
+      const r = Math.min(4.5, 2.25 + Math.log2(cam.k) * 0.5);
+      for (const { p, x, y, d, f } of projected) {
+        const [col, alpha] = z(p) == null ? [GREY, 0.15] : colour(p);
+        dot(x, y, Math.max(1, r * f), col, alpha * (0.4 + (0.6 * (d - d0)) / (d1 - d0 || 1)), selected.has(p.id));
+      }
+    } else {
+      const r = Math.min(4.5, 2.25 + Math.log2(view.k) * 0.5);
+      // Faint dots first, so the coloured ones sit on top.
+      const drawn = points.map((p) => [p, ...colour(p)] as const).sort((a, b) => a[2] - b[2]);
+      for (const [p, col, alpha] of drawn) {
+        const [x, y] = toScreen(p, view, size.w, size.h);
+        dot(x, y, r, col, alpha, selected.has(p.id));
+      }
     }
-  }, [points, colour, selected, view, size]);
+    if (stops.length) {
+      ctx.globalAlpha = 0.55;
+      ctx.strokeStyle = fg;
+      ctx.lineWidth = 1.5;
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      stops.forEach(({ x, y }, i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.font = "600 10px ui-sans-serif, system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const bg = getComputedStyle(document.body).backgroundColor;
+      for (const { n, x, y } of stops) {
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.arc(x, y, 8, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.fillStyle = bg;
+        ctx.fillText(String(n), x, y + 0.5);
+      }
+    }
+  }, [points, colour, selected, view, size, cam, projected, z, ticks, stops]);
 
   const at = (e: React.PointerEvent): Corner => {
     const r = ref.current!.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
   };
-  const find = ([x, y]: Corner) => nearest(points, x, y, view, size.w, size.h);
+  // A set's numbers first, then the dot under the cursor.
+  const find = ([x, y]: Corner) => pick(stops, x, y, 9)?.p ?? (cam ? (pick(projected, x, y)?.p ?? null) : nearest(points, x, y, view, size.w, size.h));
 
   return (
     <div className="relative min-h-0 flex-1 overflow-hidden rounded-xl border">
       <canvas
         ref={ref}
         role="img"
-        aria-label={`Map of ${plural(points.length, "track")}; scroll to zoom, drag to pan, shift-drag to select`}
+        aria-label={`Map of ${plural(points.length, "track")}; ${cam ? "scroll to zoom, drag to turn" : "scroll to zoom, drag to pan, shift-drag to select"}`}
         className={cn("absolute inset-0 size-full touch-none text-foreground", hover ? "cursor-pointer" : "cursor-grab")}
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
-          drag.current = { start: at(e), pan: [view.x, view.y], moved: false, shift: e.shiftKey };
+          drag.current = { start: at(e), pan: [view.x, view.y], moved: false, shift: e.shiftKey && !cam, cam };
         }}
         onPointerMove={(e) => {
           const [x, y] = at(e);
@@ -114,7 +200,10 @@ function MapCanvas({
           d.moved ||= Math.hypot(x - d.start[0], y - d.start[1]) > 3;
           if (!d.moved) return;
           setHover(null);
-          if (d.shift) setBox([d.start, [x, y]]);
+          if (d.cam) {
+            const { yaw, pitch } = d.cam;
+            setCam({ ...d.cam, yaw: yaw + (x - d.start[0]) * 0.01, pitch: Math.min(Math.PI / 2, Math.max(0, pitch - (y - d.start[1]) * 0.01)) });
+          } else if (d.shift) setBox([d.start, [x, y]]);
           else setView((v) => ({ ...v, x: d.pan[0] + x - d.start[0], y: d.pan[1] + y - d.start[1] }));
         }}
         onPointerUp={(e) => {
@@ -160,6 +249,9 @@ export function SpectrumView() {
   const [bpmMin, setBpmMin] = useState("");
   const [bpmMax, setBpmMax] = useState("");
   const [view, setView] = useState<View>(HOME);
+  const [cam, setCam] = useState<Cam | null>(null);
+  const [zBy, setZBy] = useState<ZBy>("bpm");
+  const [setId, setSetId] = useState("");
   const [ids, setIds] = useState<string[]>([]);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -167,6 +259,7 @@ export function SpectrumView() {
   const [release, setRelease] = useState<string | null>(null);
   const map = useJson<SpectrumMap>(`/api/sound/map?mode=${mode}`, 0, [finished]);
   const vinyl = useJson<Vinyl>("/api/vinyl", 0, [finished]);
+  const sets = useJson<SetsPage>("/api/sets");
   const data = map.data?.mode === mode ? map.data : null;
 
   // Lay out each mode once per visit; the engine only recomputes when its inputs changed.
@@ -186,6 +279,10 @@ export function SpectrumView() {
     () => (p: SpectrumPoint) => (highlight === BY_BPM ? colourBy(p, "bpm", [lo, hi]) : highlight === BY_ENERGY ? colourBy(p, "energy") : colourOf(p, families, highlight || null)),
     [families, highlight, lo, hi],
   );
+  const z = useMemo(() => (p: SpectrumPoint) => zOf(p, zBy, [lo, hi]), [zBy, lo, hi]);
+  const ticks = useMemo(() => zTicks(zBy, [lo, hi]), [zBy, lo, hi]);
+  const gig = sets.data?.sets[setId];
+  const line = useMemo(() => (gig ? setLine(gig.tracks, points) : { stops: [], skipped: [] }), [gig, points]);
   const selectedIds = useMemo(() => new Set(ids), [ids]);
   const selected = useMemo(() => points.filter((p) => selectedIds.has(p.id)), [points, selectedIds]);
   const allTags = Object.values(data?.tags ?? {}).flat();
@@ -262,8 +359,14 @@ export function SpectrumView() {
           –
           <Input type="number" inputMode="decimal" min={60} max={200} aria-label="Highest BPM" placeholder="BPM" className="h-8 w-20" value={bpmMax} onChange={(e) => setBpmMax(e.target.value)} />
         </div>
-        <Button variant="ghost" size="sm" className="ml-auto" disabled={view === HOME} onClick={() => setView(HOME)}>
-          <RotateCcw /> Reset zoom
+        <FilterSelect label="Show set" value={setId} onChange={setSetId} items={{ [ALL]: "No set", ...Object.fromEntries(Object.entries(sets.data?.sets ?? {}).map(([id, s]) => [id, s.name])) }} />
+        <div role="group" aria-label="View" className="ml-auto flex gap-1">
+          <Button size="sm" variant={cam ? "ghost" : "secondary"} aria-pressed={!cam} onClick={() => setCam(null)}>2D</Button>
+          <Button size="sm" variant={cam ? "secondary" : "ghost"} aria-pressed={!!cam} onClick={() => setCam((c) => c ?? CAM)}>3D</Button>
+        </div>
+        {cam && <FilterSelect label="Height" value={zBy === "bpm" ? "" : zBy} onChange={(v) => setZBy((v || "bpm") as ZBy)} items={HEIGHTS} />}
+        <Button variant="ghost" size="sm" disabled={cam ? cam === CAM : view === HOME} onClick={() => (cam ? setCam(CAM) : setView(HOME))}>
+          <RotateCcw /> {cam ? "Reset view" : "Reset zoom"}
         </Button>
       </div>
 
@@ -285,7 +388,7 @@ export function SpectrumView() {
           )}
         </div>
       ) : (
-        <MapCanvas points={points} colour={colour} selected={selectedIds} view={view} setView={setView} onOpen={open} onSelect={(s) => { setIds(s); setAdding(false); }} />
+        <MapCanvas points={points} colour={colour} selected={selectedIds} view={view} setView={setView} cam={cam} setCam={setCam} z={z} ticks={ticks} line={line.stops} onOpen={open} onSelect={(s) => { setIds(s); setAdding(false); }} />
       )}
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -305,8 +408,17 @@ export function SpectrumView() {
             </span>
           </>
         )}
-        <span className="ml-auto max-sm:hidden">Scroll to zoom · drag to pan · shift-drag to select</span>
+        <span className="ml-auto max-sm:hidden">{cam ? "Scroll to zoom · drag to turn · select in 2D" : "Scroll to zoom · drag to pan · shift-drag to select"}</span>
       </div>
+      {line.skipped.length > 0 && (
+        <p className="text-xs text-muted-foreground">
+          Not on the map:{" "}
+          {line.skipped.map(({ n, id }) => {
+            const t = sets.data?.tracks[id];
+            return `${n} ${[t?.artist, t?.title].filter(Boolean).join(" – ") || id}`;
+          }).join(" · ")}
+        </p>
+      )}
 
       {selected.length > 0 && (
         <div className="fixed inset-x-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-30 mx-auto max-w-xl space-y-2 rounded-xl border bg-background/95 p-3 shadow-lg backdrop-blur md:bottom-6">

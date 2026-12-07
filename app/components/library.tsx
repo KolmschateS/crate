@@ -1,61 +1,37 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowDown, ArrowUp, FolderSearch, MoreHorizontal, PanelLeft, RefreshCw, Search } from "lucide-react";
+import { toast } from "sonner";
+import { AudioLines, Bookmark, CalendarDays, Folder, FolderSearch, ListMusic, ListPlus, Lock, MoreHorizontal, Orbit, PanelLeft, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Section, TrackSheet, VerdictBadge } from "@/components/track-sheet";
+import { Section, TrackSheet } from "@/components/track-sheet";
 import { useJobs } from "@/components/jobs";
 import { SimilarSection, trackHref } from "@/components/similar";
 import { usePlayer } from "@/components/player";
-import { FamilyDot, TagEditor } from "@/components/tag-editor";
-import { Cover } from "@/components/cover";
-import { Fingerprint, FingerprintLegend, TrackFingerprint } from "@/components/fingerprint";
+import { TagEditor } from "@/components/tag-editor";
+import { Fingerprint, FingerprintLegend } from "@/components/fingerprint";
 import { ActiveChips, FacetPanel, SortMenu } from "@/components/facets";
-import { FolderTree, pathTo, ViewList } from "@/components/folder-tree";
-import { plural, send, useJson } from "@/lib/client";
-import { activeFilters, browseParams, parseBrowse, type Filters, type Sort } from "@/lib/browse";
+import { pathTo, ViewList } from "@/components/folder-tree";
+import { PlaylistTree } from "@/components/playlist-tree";
+import { AddToDialog, ChangesPanel, usePlaylists, warnSkipped, type Playlists } from "@/components/playlists";
+import { ColumnMenu, fmtDuration, rbIds, TrackTable, type Ctx, type Row } from "@/components/track-table";
+import { isTyping, plural, send, useJson } from "@/lib/client";
+import { activeFilters, browseParams, parseBrowse, SORTS, type Filters, type Sort } from "@/lib/browse";
 import { describeGlyph, trackGlyph, type Compass } from "@/lib/fingerprint";
-import { COLOR_HEX, DEFAULT_TAG_SETS, effectiveTags, familyOf } from "@/lib/rekordbox";
+import { folderTrackIds, removeOps, type PlNode, type PlView } from "@/lib/playlists";
+import { DEFAULT_TAG_SETS, effectiveTags } from "@/lib/rekordbox";
 import type { Families, LibraryPage, LibraryTrack, QueueEntry, RekordboxMissing, RekordboxWriteStatus, SimilarResult, TagSets, Views } from "@/lib/types";
+import { closePane, keyAction, loadWorkspace, noSelection, openIn, sortRows, STORE, type KeyAction, type Pane, type PaneSource, type Selection, type Workspace } from "@/lib/workspace";
 import { cn } from "@/lib/utils";
 
 const PAGE = 200;
-const ROW = 44;
-// Columns shown per list width (container queries, so the sidebar can take room); the grid template must list the same columns.
-const COLS = [
-  { key: "artist", label: "Artist", cls: "" },
-  { key: "title", label: "Title", cls: "" },
-  { key: "tags", label: "Tags", cls: "@max-2xl:hidden" },
-  { key: "label", label: "Label", cls: "@max-4xl:hidden" },
-  { key: "year", label: "Year", cls: "@max-3xl:hidden", num: true },
-  { key: "bpm", label: "BPM", cls: "@max-lg:hidden", num: true },
-  { key: "key", label: "Key", cls: "@max-lg:hidden" },
-  { key: "format", label: "Format", cls: "@max-3xl:hidden" },
-  { key: "cutoff", label: "Cutoff", cls: "@max-2xl:hidden", num: true },
-  { key: "added", label: "Added", cls: "@max-lg:hidden" },
-] as const;
-const GRID =
-  "grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_52px_44px] @2xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_52px_44px_96px] @3xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_52px_52px_44px_80px_96px] @4xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_52px_52px_44px_80px_96px]";
-
-// GRID plus the Added column, shown while sorting by added.
-const GRID_ADDED =
-  "grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_52px_44px_88px] @2xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_52px_44px_96px_88px] @3xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_52px_52px_44px_80px_96px_88px] @4xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_52px_52px_44px_80px_96px_88px]";
-
 export const ALL = "__all";
-
-function cell(t: LibraryTrack, key: (typeof COLS)[number]["key"]) {
-  if (key === "cutoff") return t.cutoffKhz;
-  if (key === "tags") return null;
-  if (key === "added") return t.added ? new Date(t.added).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : null;
-  return t[key];
-}
 
 const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 export function ago(iso: string) {
@@ -64,8 +40,6 @@ export function ago(iso: string) {
   if (Math.abs(min) < 1440) return rtf.format(Math.round(min / 60), "hour");
   return rtf.format(Math.round(min / 1440), "day");
 }
-
-const fmtDuration = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : undefined);
 
 export function FilterSelect({ label, value, onChange, items }: { label: string; value: string; onChange: (v: string) => void; items: Record<string, string> }) {
   return (
@@ -104,6 +78,159 @@ function SaveView({ onSave }: { onSave: (name: string) => Promise<void> }) {
   );
 }
 
+type Env = {
+  pl: Playlists; ctx: Ctx; preview: boolean; togglePreview: () => void;
+  addTo: (rows: Row[]) => void; openTrack: (t: Row) => void; openPane: (s: PaneSource, newPane: boolean) => void; play: (t: Row) => void;
+};
+
+/** One pane's rows with its selection, keyboard actions, selection bar and (for a list) drops, reorder and removal. */
+function PaneBody({ env, rows, list, numbered, cols, sort, sortable, onSort, focused, onFocus, resetKey, onEnd, empty }: {
+  env: Env; rows: Row[]; list?: PlNode; numbered: boolean; cols: string[]; sort: Sort | null; sortable: (k: string) => boolean; onSort: (k: string) => void;
+  focused: boolean; onFocus: () => void; resetKey: string; onEnd?: (last: number) => void; empty?: React.ReactNode;
+}) {
+  const [sel, setSel] = useState<Selection>(noSelection);
+  const [key, setKey] = useState(resetKey);
+  if (key !== resetKey) {
+    // Other rows: the positions no longer point at the same tracks.
+    setKey(resetKey);
+    setSel(noSelection);
+  }
+  const picked = sel.rows.map((i) => rows[i]).filter(Boolean);
+  const onSel = (s: Selection) => {
+    setSel(s);
+    if (env.preview && s.rows.length === 1 && rows[s.rows[0]]) env.play(rows[s.rows[0]]);
+  };
+  const remove = () => list && picked.length && env.pl.apply(removeOps(list.id, list.trackIds, picked.map((r) => r.pos!)));
+  const onAction = (a: KeyAction) => {
+    if (a === "add" && picked.length) env.addTo(picked);
+    if (a === "remove") remove();
+    if (a === "preview") env.togglePreview();
+  };
+  return (
+    <>
+      <TrackTable
+        rows={rows} cols={cols} numbered={numbered} sort={sort} sortable={sortable} onSort={onSort} sel={sel} onSel={onSel} focused={focused} onFocus={onFocus}
+        onAction={onAction} onOpen={env.openTrack} onPlay={env.play} listId={list?.id} reorder={!!list && !sort} onEnd={onEnd} ctx={env.ctx} empty={empty}
+        onDrop={list ? (d, gap, alt) => env.pl.drop(list.id, d, gap == null ? undefined : gap < rows.length ? rows[gap].pos : list.trackIds.length, alt) : undefined}
+      />
+      {picked.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1 border-t pt-2 text-sm">
+          <span className="mr-1 text-muted-foreground tabular-nums">{picked.length} selected</span>
+          <Button size="xs" variant="ghost" onClick={() => env.addTo(picked)}><ListPlus /> Add to…</Button>
+          {list && <Button size="xs" variant="ghost" onClick={remove}><Trash2 /> Remove</Button>}
+          {picked.length === 1 && (
+            <>
+              <Button size="xs" variant="ghost" onClick={() => env.openTrack(picked[0])}>Details</Button>
+              <Button size="xs" variant="ghost" onClick={() => env.openPane({ type: "similar", id: picked[0].id, label: picked[0].title }, true)}>Similar</Button>
+            </>
+          )}
+          <Button size="xs" variant="ghost" className="ml-auto" onClick={() => setSel(noSelection)}>Clear</Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The tracks of a pane's source; a list's rows carry their position in it. A list track the DJ folder index does not
+ * have is shown from Rekordbox's own info (no cover, no audio). */
+function useSourceRows(source: PaneSource, pl: PlView | null, saved: Views["views"], sort: Sort | null, reload: number) {
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const nodes = pl?.nodes ?? [];
+  const node = nodes.find((n) => n.id === source.id);
+  const contentIds = source.type === "playlist" ? node?.trackIds : source.type === "folder" && node ? folderTrackIds(nodes, node.id) : undefined;
+  const listIds = contentIds ?? (source.type === "spectrum" || source.type === "gig" ? source.trackIds ?? [] : undefined);
+  const view = source.type === "view" ? saved[source.id] : undefined;
+  const query = view ? browseParams(view.filters, sort ?? view.sort).toString() : null;
+  const idsKey = listIds?.join(",");
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      let ids = listIds;
+      if (contentIds) {
+        const r = await send<{ tracks: LibraryTrack[] }>("/api/library", { rbIds: [...new Set(contentIds)] });
+        const by = new Map((r.data.tracks ?? []).map((t) => [t.rbId!, t]));
+        const rb = (cid: string): LibraryTrack => {
+          const t = pl?.tracks[cid];
+          return { id: `rb:${cid}`, rbId: cid, artist: t?.artist ?? undefined, title: t?.title ?? undefined, bpm: t?.bpm, key: t?.key, genre: t?.genre ?? undefined, rating: t?.rating, myTags: t?.myTags, added: t?.added };
+        };
+        if (live) setRows(contentIds.map((cid, i) => ({ ...(by.get(cid) ?? rb(cid)), pos: i })));
+        return;
+      }
+      if (source.type === "view") {
+        if (query == null) return;
+        // shortcut: a saved view in a side pane shows its first 1000 tracks; page like the collection if views get bigger.
+        const d = (await (await fetch(`/api/library?${query}&limit=1000`, { cache: "no-store" })).json()) as LibraryPage;
+        if (live) setRows(d.tracks);
+        return;
+      }
+      if (source.type === "similar") {
+        const r = await fetch(`/api/sound/similar?id=${encodeURIComponent(source.id)}&mode=sound&k=50`, { cache: "no-store" });
+        const d = (await r.json()) as { results?: SimilarResult[]; error?: string };
+        if (!r.ok) return live && setError(d.error ?? "No similar tracks");
+        ids = (d.results ?? []).filter((x) => x.scope === "library").map((x) => x.id);
+      }
+      if (!ids) return;
+      const r = await send<{ tracks: LibraryTrack[] }>("/api/library", { ids: [...new Set(ids)] });
+      const by = new Map((r.data.tracks ?? []).map((t) => [t.id, t]));
+      if (live) setRows(ids.flatMap((id, i) => (by.has(id) ? [{ ...by.get(id)!, pos: i }] : [])));
+    })();
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source.type, source.id, idsKey, query, reload]);
+  return { rows, error, node, view };
+}
+
+const SOURCE_ICON = { playlist: ListMusic, folder: Folder, view: Bookmark, similar: AudioLines, spectrum: Orbit, gig: CalendarDays } as const;
+
+/** A pane beside the collection: a playlist, folder, saved view, similar tracks, a Spectrum selection or a gig-maker result. */
+function SourcePane({ pane, env, saved, focused, onFocus, onChange, onClose, reload }: {
+  pane: Pane; env: Env; saved: Views["views"]; focused: boolean; onFocus: () => void; onChange: (p: Pane) => void; onClose: () => void; reload: number;
+}) {
+  const nodes = env.pl.view?.nodes ?? [];
+  const { rows, error, node, view } = useSourceRows(pane.source, env.pl.view, saved, pane.sort, reload);
+  const list = pane.source.type === "playlist" && node?.kind === "list" ? node : undefined;
+  const shown = useMemo(() => sortRows(rows ?? [], pane.source.type === "view" ? null : pane.sort, env.ctx.energy), [rows, pane.sort, pane.source.type, env.ctx.energy]);
+  const Icon = SOURCE_ICON[pane.source.type];
+  const title =
+    node?.name ?? view?.name ??
+    (pane.source.type === "similar" ? `Similar to ${pane.source.label ?? "track"}` : pane.source.type === "spectrum" ? "Spectrum selection" : pane.source.type === "gig" ? `Gig: ${pane.source.label ?? pane.source.id}` : "Gone");
+  const path = node ? pathTo(nodes, node.id).slice(0, -1).map((p) => p.name).join(" › ") : "";
+  const clientSort = pane.source.type !== "view";
+  const onSort = (k: string) =>
+    onChange({ ...pane, sort: k === "#" ? null : { key: k, dir: pane.sort?.key === k && pane.sort.dir === "asc" ? "desc" : "asc" } });
+  return (
+    <>
+      <div className="flex min-h-9 items-center gap-1.5">
+        <Icon className="size-4 shrink-0 text-muted-foreground" />
+        <div className="min-w-0 flex-1">
+          {path && <p className="truncate text-xs text-muted-foreground">{path}</p>}
+          <h2 className="flex items-center gap-1.5 truncate text-sm font-medium">
+            <span className="truncate">{title}</span>
+            {node?.locked && <Lock aria-label="Built by Crate" className="size-3 shrink-0 text-muted-foreground" />}
+            {rows && <span className="shrink-0 font-normal text-muted-foreground tabular-nums">{rows.length}</span>}
+          </h2>
+        </div>
+        {list && pane.sort && (
+          <Button size="xs" variant="outline" onClick={async () => { if (await env.pl.apply([{ type: "setOrder", listId: list.id, trackIds: shown.map((r) => r.id) }])) onChange({ ...pane, sort: null }); }}>
+            Keep this order
+          </Button>
+        )}
+        <ColumnMenu cols={pane.cols} onChange={(cols) => onChange({ ...pane, cols })} />
+        <button aria-label={`Close ${title}`} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={onClose}>
+          <X className="size-4" />
+        </button>
+      </div>
+      <PaneBody
+        env={env} rows={shown} list={list} numbered={pane.source.type === "playlist"} cols={pane.cols} sort={pane.sort}
+        sortable={(k) => (clientSort ? k !== "cover" && k !== "tags" : SORTS.includes(k))} onSort={onSort} focused={focused} onFocus={onFocus}
+        resetKey={`${pane.source.type}:${pane.source.id}:${JSON.stringify(pane.sort)}:${rows?.map((r) => r.id).join()}`}
+        empty={<p className="px-2 py-10 text-center text-sm text-muted-foreground">{error ?? (rows ? (list ? "Drop tracks here." : "No tracks.") : "Loading…")}</p>}
+      />
+    </>
+  );
+}
+
 export function LibraryView() {
   const { jobs, start, finished } = useJobs();
   const router = useRouter();
@@ -119,7 +246,20 @@ export function LibraryView() {
   const [side, setSide] = useState<boolean | null>(null);
   const [sheet, setSheet] = useState(false);
   const loading = useRef(false);
-  const parent = useRef<HTMLDivElement>(null);
+  const player = usePlayer();
+  const pl = usePlaylists();
+  const [ws, setWs] = useState<Workspace>(() => loadWorkspace(null));
+  const [loaded, setLoaded] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const [adding, setAdding] = useState<string[] | null>(null);
+  const paneRow = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    // The panes are remembered in this browser; localStorage only exists after the first render.
+    setWs(loadWorkspace(localStorage.getItem(STORE))); // eslint-disable-line react-hooks/set-state-in-effect
+    setLoaded(true);
+  }, []);
+  useEffect(() => { if (loaded) localStorage.setItem(STORE, JSON.stringify(ws)); }, [ws, loaded]);
 
   /** Filters, sort and folder live in the URL: back/forward and links work. `replace` for typing. */
   const go = (f: Filters, s: Sort = sort, replace = false, view = "") => {
@@ -133,7 +273,7 @@ export function LibraryView() {
 
   useEffect(() => {
     // The URL changed (back/forward, a chip): the search box follows it.
-    setQ(filters.q);
+    setQ(filters.q); // eslint-disable-line react-hooks/set-state-in-effect
   }, [filters.q]);
   useEffect(() => {
     if (q === filters.q) return;
@@ -158,26 +298,19 @@ export function LibraryView() {
       setPage(d);
       setRows(d.tracks);
       setSelected((s) => (s && d.tracks.find((t) => t.id === s.id)) || s);
-      parent.current?.scrollTo({ top: 0 });
     });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base, finished]);
 
-  // No React Compiler in this app, so the virtualizer's unmemoizable functions are fine.
-  // eslint-disable-next-line react-hooks/incompatible-library
-  const v = useVirtualizer({ count: rows.length, getScrollElement: () => parent.current, estimateSize: () => ROW, overscan: 12 });
-  const items = v.getVirtualItems();
-  const lastIndex = items.length ? items[items.length - 1].index : 0;
-  useEffect(() => {
-    if (!page || loading.current || rows.length >= page.total || lastIndex < rows.length - 40) return;
+  const onEnd = (last: number) => {
+    if (!page || loading.current || rows.length >= page.total || last < rows.length - 40) return;
     loading.current = true;
     fetchPage(rows.length).then((d) => {
       setRows((r) => [...r, ...d.tracks]);
       loading.current = false;
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastIndex, rows.length, page]);
+  };
 
   const active = activeFilters(filters);
   const folderOnly = parseBrowse(new URLSearchParams(filters.playlist ? { playlist: filters.playlist } : {})).filters;
@@ -187,7 +320,7 @@ export function LibraryView() {
     // No result: what removing each active filter would show. A filtered folder: its unfiltered size.
     let live = true;
     const total = async (f: Filters) => ((await (await fetch(`/api/library?${browseParams(f, sort)}&limit=0`, { cache: "no-store" })).json()) as LibraryPage).total;
-    setLoosen([]);
+    setLoosen([]); // eslint-disable-line react-hooks/set-state-in-effect
     setInFolder(null);
     if (page?.total === 0 && active.length)
       Promise.all(active.map(async (a) => ({ ...a, n: await total(a.without) }))).then((r) => live && setLoosen(r.filter((a) => a.n > 0).sort((a, b) => b.n - a.n)));
@@ -196,17 +329,25 @@ export function LibraryView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page]);
 
+  useEffect(() => {
+    // ⌘Z / ⇧⌘Z undo and redo playlist edits anywhere on the page but in a text field.
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e) || (e.target as HTMLElement | null)?.closest?.("[role=dialog],[role=alertdialog]")) return;
+      const a = keyAction(e, false);
+      if (a !== "undo" && a !== "redo") return;
+      e.preventDefault();
+      if (a === "undo") pl.undo(); else pl.redo();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pl]);
+
   const indexing = jobs.index?.status === "running";
-  const cols = COLS.filter((c) => c.key !== "added" || sort.key === "added");
-  const grid = sort.key === "added" ? GRID_ADDED : GRID;
-  const toggleSort =(key: string) => go(filters, { key, dir: sort.key === key && sort.dir === "asc" ? "desc" : "asc" });
   const updated = page?.updatedAt ? new Date(page.updatedAt) : null;
   const sync = page?.rekordbox;
   const playlist = jobs.playlist?.status === "done" ? (jobs.playlist.result as { path?: string | null }).path : null;
   const rbs = useJson<RekordboxWriteStatus>(sync ? "/api/rekordbox/status" : null, 0, [finished]);
   const families = sync?.families ?? {};
-  const tagsOf = (t: LibraryTrack) => effectiveTags(t.myTags ?? [], t.pending);
-  const family = (t: LibraryTrack) => familyOf(tagsOf(t), families);
   const compass = page?.compass;
   /** Opens a library track's sheet by id (?track= on arrival, a Similar title). */
   const openTrack = async (id: string) => {
@@ -217,11 +358,13 @@ export function LibraryView() {
   };
   useEffect(() => {
     const id = new URLSearchParams(location.search).get("track");
-    if (id) openTrack(id);
+    if (id) openTrack(id); // eslint-disable-line react-hooks/set-state-in-effect
   }, []);
+  const [reload, setReload] = useState(0);
   const onPending = (id: string, pending: QueueEntry | undefined) => {
     setRows((rs) => rs.map((r) => (r.id === id ? { ...r, pending } : r)));
     setSelected((s) => (s?.id === id ? { ...s, pending } : s));
+    setReload((n) => n + 1);
     rbs.reload();
   };
 
@@ -232,16 +375,52 @@ export function LibraryView() {
     views.reload();
     return r.ok ? r.data.id : null;
   };
-  const openView = (id: string) => {
-    const view = saved[id];
-    go(view.filters, view.sort, false, id);
+  const openPane = (source: PaneSource, newPane: boolean) => {
+    setWs((w) => openIn(w, source, newPane));
     setSheet(false);
+  };
+  const openView = (id: string, newPane: boolean) => {
+    const view = saved[id];
+    if (ws.focus !== "collection" || newPane) openPane({ type: "view", id }, newPane);
+    else {
+      go(view.filters, view.sort, false, id);
+      setSheet(false);
+    }
     // An exported view's track snapshot follows the library each time it is opened.
     if (view.exportToRekordbox) putView(id, view.name, view.filters, view.sort, true);
   };
   const lists = page?.playlists ?? [];
   const crumbs = filters.playlist ? pathTo(lists, filters.playlist) : [];
   const toggleSide = () => (matchMedia("(min-width: 1024px)").matches ? setSide(!(side ?? matchMedia("(min-width: 1280px)").matches)) : setSheet(true));
+  const focusedPane = ws.panes.find((p) => p.id === ws.focus);
+
+  const env: Env = {
+    pl, preview, togglePreview: () => { toast(preview ? "Preview on select off" : "Preview on select on"); setPreview(!preview); },
+    addTo: (picked) => {
+      const { trackIds, skipped } = rbIds(picked);
+      warnSkipped(skipped);
+      if (trackIds.length) setAdding(trackIds);
+    },
+    // A list row outside the DJ folder index (rb:<content id>) has no sheet or audio here.
+    openTrack: (t) => { if (!t.id.startsWith("rb:")) { setSelected(t); setOpen(true); } }, openPane,
+    play: (t) => !t.id.startsWith("rb:") && (player.isCurrent(t) ? player.toggle() : player.play({ id: t.id, scope: "library", artist: t.artist, title: t.title })),
+    ctx: { families, styles: sync?.tags.style ?? [], energy: (sync?.tagSets ?? DEFAULT_TAG_SETS).energy?.tags ?? [], compass },
+  };
+
+  /** Drags the border between pane `i` and the next: their widths trade places, the rest stay. */
+  const resize = (i: number) => (e: React.PointerEvent) => {
+    const widths = [ws.collection.width, ...ws.panes.map((p) => p.width)];
+    const unit = paneRow.current!.clientWidth / widths.reduce((a, b) => a + b, 0);
+    const x0 = e.clientX;
+    const move = (m: PointerEvent) => {
+      const d = Math.max(-widths[i] + 0.3, Math.min(widths[i + 1] - 0.3, (m.clientX - x0) / unit));
+      const w = widths.map((x, k) => (k === i ? x + d : k === i + 1 ? x - d : x));
+      setWs((s) => ({ ...s, collection: { ...s.collection, width: w[0] }, panes: s.panes.map((p, k) => ({ ...p, width: w[k + 1] })) }));
+    };
+    const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); };
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", up);
+  };
 
   if (page && !page.indexed) {
     return (
@@ -264,20 +443,15 @@ export function LibraryView() {
       <section className="space-y-1">
         <h2 className="px-1.5 text-xs font-medium text-muted-foreground">Views</h2>
         <ViewList
-          views={saved} active={viewId} onOpen={openView}
+          views={saved} active={focusedPane?.source.type === "view" ? focusedPane.source.id : ws.focus === "collection" ? viewId : ""} onOpen={openView}
           onExport={(id, on) => putView(id, saved[id].name, saved[id].filters, saved[id].sort, on)}
           onDelete={async (id) => { await send("/api/views", { id }, "DELETE"); views.reload(); if (viewId === id) go(filters); }}
         />
       </section>
-      {lists.length > 0 && (
-        <section className="space-y-1">
-          <h2 className="px-1.5 text-xs font-medium text-muted-foreground">Rekordbox folders</h2>
-          <FolderTree lists={lists} counts={page?.facets?.playlists ?? {}} active={filters.playlist} onSelect={(id) => { setFilters({ ...filters, playlist: id }); if (id) setSheet(false); }} />
-        </section>
-      )}
+      <PlaylistTree pl={pl} active={focusedPane?.source.id ?? null} onOpen={(n, newPane) => openPane({ type: n.kind === "folder" ? "folder" : "playlist", id: n.id }, newPane)} />
       {page?.facets && (
         <section>
-          <h2 className="px-1.5 text-xs font-medium text-muted-foreground">Filters</h2>
+          <h2 className="px-1.5 text-xs font-medium text-muted-foreground">Filters <span className="font-normal">· collection</span></h2>
           <div className="px-1.5">
             <FacetPanel facets={page.facets} filters={filters} families={families} rekordbox={!!sync} missing={sync?.missing} onChange={setFilters} />
           </div>
@@ -286,8 +460,12 @@ export function LibraryView() {
     </div>
   );
 
+  const collectionFocused = ws.focus === "collection";
+  const paneClass = (focused: boolean) =>
+    cn("flex min-w-0 flex-col gap-2 rounded-lg sm:min-w-72", ws.panes.length > 0 && "border p-2", focused && ws.panes.length > 0 && "border-ring/50", !focused && "max-sm:hidden");
+
   return (
-    <div className="mx-auto flex h-[calc(100dvh-48px)] max-w-7xl gap-6 px-4 py-6 max-md:h-[calc(100dvh-104px-env(safe-area-inset-bottom))] md:px-10 md:py-8">
+    <div className="flex h-[calc(100dvh-48px)] gap-4 px-4 py-4 max-md:h-[calc(100dvh-104px-env(safe-area-inset-bottom))] md:px-6">
       <aside aria-label="Folders, views and filters" className={cn("w-64 shrink-0 overflow-y-auto pr-1 max-lg:hidden", side === null ? "max-xl:hidden" : !side && "hidden")}>
         {sidebar}
       </aside>
@@ -300,17 +478,24 @@ export function LibraryView() {
         </SheetContent>
       </Sheet>
 
-      <div className="flex min-w-0 flex-1 flex-col gap-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1">
-            <h1 className="text-2xl font-semibold tracking-tight">Library</h1>
-            <p className="text-sm text-muted-foreground tabular-nums">
-              {updated && !isNaN(+updated) ? `Indexed ${updated.toLocaleString()}` : page ? "" : "Loading…"}
-              {sync && ` · ${sync.tagged.toLocaleString("en")} tagged of ${sync.inRekordbox.toLocaleString("en")} in Rekordbox`}
-            </p>
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <Button variant="ghost" size="icon" aria-label="Folders, views and filters" onClick={toggleSide}>
+              <PanelLeft />
+            </Button>
+            <div className="min-w-0">
+              <h1 className="text-xl font-semibold tracking-tight">Library</h1>
+              <p className="truncate text-xs text-muted-foreground tabular-nums">
+                {updated && !isNaN(+updated) ? `Indexed ${updated.toLocaleString()}` : page ? "" : "Loading…"}
+                {sync && ` · ${sync.tagged.toLocaleString("en")} tagged of ${sync.inRekordbox.toLocaleString("en")} in Rekordbox`}
+              </p>
+            </div>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="secondary" disabled={indexing} onClick={() => start("index")}>
+            {preview && <span className="text-xs text-muted-foreground">Preview on select</span>}
+            <ChangesPanel pl={pl} />
+            <Button variant="secondary" size="sm" disabled={indexing} onClick={() => start("index")}>
               <RefreshCw className={cn(indexing && "animate-spin")} /> Reindex
             </Button>
             <DropdownMenu onOpenChange={(o) => o && rbs.reload()}>
@@ -341,154 +526,104 @@ export function LibraryView() {
             <p className="text-muted-foreground">In Rekordbox: Preferences › Advanced › Database › rekordbox xml, pick this file, then import the playlist.</p>
           </div>
         )}
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="ghost" size="icon" aria-label="Folders, views and filters" onClick={toggleSide}>
-            <PanelLeft />
-          </Button>
-          <div className="relative min-w-40 flex-1 sm:max-w-72">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input type="search" aria-label="Search library" placeholder="Search artist, title, label, genre, key, file" className="border-transparent bg-muted/50 pl-8 shadow-none" value={q} onChange={(e) => setQ(e.target.value)} />
-          </div>
-          <div className="ml-auto flex items-center gap-1">
-            <SortMenu sort={sort} onChange={(s) => go(filters, s)} />
-            <SaveView onSave={async (name) => { const id = await putView(undefined, name, filters, sort, false); if (id) go(filters, sort, true, id); }} />
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <nav aria-label="Location" className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-sm">
-            <button className={cn("hover:text-foreground", crumbs.length || saved[viewId] ? "text-muted-foreground" : "font-medium")} onClick={() => go({ ...filters, playlist: "" })}>
-              All tracks
-            </button>
-            {saved[viewId] && !crumbs.length && <><span className="text-muted-foreground">›</span><span className="font-medium">{saved[viewId].name}</span></>}
-            {crumbs.map((c, i) => (
-              <span key={c.id} className="inline-flex items-baseline gap-1.5">
-                <span className="text-muted-foreground">›</span>
-                {i < crumbs.length - 1 ? (
-                  <button className="text-muted-foreground hover:text-foreground" onClick={() => go({ ...filters, playlist: c.id })}>{c.name}</button>
-                ) : <span className="font-medium">{c.name}</span>}
-              </span>
+        {ws.panes.length > 0 && (
+          <nav aria-label="Panes" className="flex gap-1 overflow-x-auto sm:hidden">
+            {[{ id: "collection", name: "Collection" }, ...ws.panes.map((p) => ({ id: p.id, name: pl.view?.nodes.find((n) => n.id === p.source.id)?.name ?? saved[p.source.id]?.name ?? p.source.label ?? p.source.type }))].map((p) => (
+              <button key={p.id} aria-current={ws.focus === p.id ? "true" : undefined} className="h-7 shrink-0 rounded-md px-2 text-sm text-muted-foreground aria-[current=true]:bg-muted aria-[current=true]:text-foreground"
+                onClick={() => setWs((w) => ({ ...w, focus: p.id }))}>{p.name}</button>
             ))}
-            {inFolder != null && crumbs.length ? (
-              <>
-                <span className="ml-1 text-muted-foreground tabular-nums">· filtered: {page?.total.toLocaleString("en")} of {inFolder.toLocaleString("en")}</span>
-                <button className="ml-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => go(folderOnly)}>Show all in folder</button>
-              </>
-            ) : (
-              <span className="ml-1 text-muted-foreground tabular-nums">{page ? plural(page.total, "track") : ""}</span>
-            )}
           </nav>
-          <ActiveChips filters={filters} onChange={setFilters} />
-        </div>
+        )}
 
-        {filters.rekordbox === "missing" ? (
-          <ul className="min-h-0 flex-1 overflow-y-auto">
-            {missing?.length === 0 && <li className="py-10 text-center text-sm text-muted-foreground">No missing files.</li>}
-            {missing?.map((m) => (
-              <li key={m.id} className="border-b border-border/40 px-1 py-2 text-sm">
-                <p className="truncate">{[m.artist, m.title].filter(Boolean).join(" – ") || "–"}</p>
-                <p className="truncate text-xs text-muted-foreground" title={m.path}>{m.path}</p>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <div className="@container flex min-h-0 flex-1 flex-col overflow-hidden">
-            <div role="row" className={cn(grid, "gap-3 border-b border-border/60 px-1 text-xs text-muted-foreground")}>
-              {cols.map((c) => c.key === "tags" ? (
-                <span key={c.key} role="columnheader" className={cn("flex h-9 min-w-0 items-center", c.cls)}>{c.label}</span>
-              ) : (
-                <button
-                  key={c.key}
-                  role="columnheader"
-                  aria-sort={sort.key === c.key ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
-                  onClick={() => toggleSort(c.key)}
-                  className={cn("flex h-9 min-w-0 items-center gap-1 text-left hover:text-foreground", c.cls, "num" in c && "justify-end", sort.key === c.key && "text-foreground")}
-                >
-                  <span className="truncate">{c.label}</span>
-                  {sort.key === c.key && (sort.dir === "asc" ? <ArrowUp className="size-3 shrink-0" /> : <ArrowDown className="size-3 shrink-0" />)}
-                </button>
-              ))}
-            </div>
-            <div ref={parent} className="min-h-0 flex-1 overflow-y-auto" role="rowgroup">
-              {rows.length === 0 && page && (
-                <p className="flex flex-wrap items-baseline justify-center gap-x-1.5 gap-y-1 px-2 py-10 text-center text-sm text-muted-foreground">
-                  No tracks match
-                  {loosen.map((a) => (
-                    <span key={a.label}>
-                      ·{" "}
-                      <button className="text-foreground underline-offset-2 hover:underline" onClick={() => setFilters(a.without)}>remove {a.label}</button>{" "}
-                      <span className="tabular-nums">(would show {a.n.toLocaleString("en")})</span>
-                    </span>
-                  ))}
-                </p>
-              )}
-              <div style={{ height: v.getTotalSize(), position: "relative" }}>
-                {items.map((it) => {
-                  const t = rows[it.index];
-                  return (
-                    <div
-                      key={t.id}
-                      role="row"
-                      tabIndex={0}
-                      onClick={() => { setSelected(t); setOpen(true); }}
-                      onKeyDown={(e) => { if (e.key === "Enter") { setSelected(t); setOpen(true); } }}
-                      className={cn(grid, "absolute inset-x-0 cursor-pointer items-center gap-3 border-b border-border/40 px-1 text-sm outline-none hover:bg-muted/50 focus-visible:bg-muted", selected?.id === t.id && open && "bg-muted")}
-                      style={{ height: ROW, transform: `translateY(${it.start}px)` }}
-                    >
-                      {cols.map((c) => {
-                        const val = cell(t, c.key);
-                        return (
-                          <div key={c.key} role="cell" className={cn("min-w-0 truncate", c.cls, "num" in c && "text-right tabular-nums", c.key !== "artist" && c.key !== "title" && "text-muted-foreground", c.key === "title" && "font-medium")}>
-                            {c.key === "tags" ? (
-                              <CrateTags tags={tagsOf(t)} families={families} styles={sync?.tags.style ?? []} />
-                            ) : c.key === "cutoff" ? (
-                              <span className="inline-flex items-center gap-1.5">
-                                {t.verdict && t.verdict !== "ok" && <VerdictBadge verdict={t.verdict} />}
-                                {val != null ? `${val}` : "–"}
-                              </span>
-                            ) : c.key === "title" ? (
-                              <span className="flex min-w-0 items-center gap-1.5">
-                                <Cover scope="library" id={t.id} size={32} fallback={<TrackFingerprint tags={tagsOf(t)} bpm={t.bpm} compass={compass} size={20} />} />
-                                {family(t) && <FamilyDot color={families[family(t)!].color} label={family(t)!} />}
-                                <span className="min-w-12 truncate">{val != null && val !== "" ? String(val) : "–"}</span>
-                                {t.inRekordbox === false && (
-                                  <span className="inline-flex h-5 min-w-0 items-center truncate rounded-md border px-1.5 text-xs font-normal text-muted-foreground">Not in Rekordbox</span>
-                                )}
-                              </span>
-                            ) : val != null && val !== "" ? String(val) : "–"}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
+        <div ref={paneRow} className="flex min-h-0 flex-1 gap-1 overflow-x-auto">
+          <section aria-label="Collection" className={paneClass(collectionFocused)} style={{ flex: `${ws.collection.width} 1 0` }}>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-40 flex-1 sm:max-w-72">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input type="search" aria-label="Search library" placeholder="Search artist, title, label, genre, key, file" className="h-8 border-transparent bg-muted/50 pl-8 shadow-none" value={q} onChange={(e) => setQ(e.target.value)} />
+              </div>
+              <div className="ml-auto flex items-center gap-1">
+                <SortMenu sort={sort} onChange={(s) => go(filters, s)} />
+                <SaveView onSave={async (name) => { const id = await putView(undefined, name, filters, sort, false); if (id) go(filters, sort, true, id); }} />
+                <ColumnMenu cols={ws.collection.cols} onChange={(cols) => setWs((w) => ({ ...w, collection: { ...w.collection, cols } }))} />
               </div>
             </div>
-          </div>
-        )}
+            <div className="space-y-2">
+              <nav aria-label="Location" className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-sm">
+                <button className={cn("hover:text-foreground", crumbs.length || saved[viewId] ? "text-muted-foreground" : "font-medium")} onClick={() => go({ ...filters, playlist: "" })}>
+                  All tracks
+                </button>
+                {saved[viewId] && !crumbs.length && <><span className="text-muted-foreground">›</span><span className="font-medium">{saved[viewId].name}</span></>}
+                {crumbs.map((c, i) => (
+                  <span key={c.id} className="inline-flex items-baseline gap-1.5">
+                    <span className="text-muted-foreground">›</span>
+                    {i < crumbs.length - 1 ? (
+                      <button className="text-muted-foreground hover:text-foreground" onClick={() => go({ ...filters, playlist: c.id })}>{c.name}</button>
+                    ) : <span className="font-medium">{c.name}</span>}
+                  </span>
+                ))}
+                {inFolder != null && crumbs.length ? (
+                  <>
+                    <span className="ml-1 text-muted-foreground tabular-nums">· filtered: {page?.total.toLocaleString("en")} of {inFolder.toLocaleString("en")}</span>
+                    <button className="ml-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => go(folderOnly)}>Show all in folder</button>
+                  </>
+                ) : (
+                  <span className="ml-1 text-muted-foreground tabular-nums">{page ? plural(page.total, "track") : ""}</span>
+                )}
+              </nav>
+              <ActiveChips filters={filters} onChange={setFilters} />
+            </div>
+            {filters.rekordbox === "missing" ? (
+              <ul className="min-h-0 flex-1 overflow-y-auto">
+                {missing?.length === 0 && <li className="py-10 text-center text-sm text-muted-foreground">No missing files.</li>}
+                {missing?.map((m) => (
+                  <li key={m.id} className="border-b border-border/40 px-1 py-2 text-sm">
+                    <p className="truncate">{[m.artist, m.title].filter(Boolean).join(" – ") || "–"}</p>
+                    <p className="truncate text-xs text-muted-foreground" title={m.path}>{m.path}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <PaneBody
+                key={base} env={env} rows={rows} numbered={false} cols={ws.collection.cols} sort={sort} sortable={(k) => SORTS.includes(k)}
+                onSort={(key) => go(filters, { key, dir: sort.key === key && sort.dir === "asc" ? "desc" : "asc" })}
+                focused={collectionFocused} onFocus={() => !collectionFocused && setWs((w) => ({ ...w, focus: "collection" }))} resetKey={base} onEnd={onEnd}
+                empty={page && (
+                  <p className="flex flex-wrap items-baseline justify-center gap-x-1.5 gap-y-1 px-2 py-10 text-center text-sm text-muted-foreground">
+                    No tracks match
+                    {loosen.map((a) => (
+                      <span key={a.label}>
+                        ·{" "}
+                        <button className="text-foreground underline-offset-2 hover:underline" onClick={() => setFilters(a.without)}>remove {a.label}</button>{" "}
+                        <span className="tabular-nums">(would show {a.n.toLocaleString("en")})</span>
+                      </span>
+                    ))}
+                  </p>
+                )}
+              />
+            )}
+          </section>
+          {ws.panes.map((p, i) => (
+            <Fragment key={p.id}>
+              <div role="separator" aria-orientation="vertical" aria-label="Resize panes" onPointerDown={resize(i)}
+                className="w-1.5 shrink-0 cursor-col-resize rounded-full hover:bg-border max-sm:hidden" />
+              <section aria-label={`Pane ${i + 1}`} className={paneClass(ws.focus === p.id)} style={{ flex: `${p.width} 1 0` }}>
+                <SourcePane
+                  pane={p} env={env} saved={saved} focused={ws.focus === p.id} reload={reload + finished}
+                  onFocus={() => ws.focus !== p.id && setWs((w) => ({ ...w, focus: p.id }))}
+                  onChange={(next) => setWs((w) => ({ ...w, panes: w.panes.map((x) => (x.id === p.id ? next : x)) }))}
+                  onClose={() => setWs((w) => closePane(w, p.id))}
+                />
+              </section>
+            </Fragment>
+          ))}
+        </div>
       </div>
 
       <LibraryTrackSheet track={selected} open={open} onOpenChange={setOpen} tags={sync?.tags ?? null} tagSets={sync?.tagSets ?? DEFAULT_TAG_SETS} families={families} onPending={onPending} compass={compass ?? null}
         onOpen={(r) => (r.scope === "library" ? openTrack(r.id) : router.push(trackHref(r)))} />
+      <AddToDialog pl={pl} trackIds={adding ?? []} open={!!adding} onOpenChange={(o) => !o && setAdding(null)} />
     </div>
-  );
-}
-
-/** A track's Crate tags in the list: its family symbols in their colour, then up to 2 style tags (one that does not fit wraps out of sight). */
-function CrateTags({ tags, families, styles }: { tags: string[]; families: Families; styles: string[] }) {
-  const fams = Object.keys(families).filter((f) => tags.includes(f));
-  const style = tags.filter((t) => styles.includes(t)).slice(0, 2);
-  if (!fams.length && !style.length) return "–";
-  return (
-    <span className="flex h-5 min-w-0 flex-wrap items-center gap-x-1 overflow-hidden">
-      {fams.map((f) => (
-        <span key={f} title={f} aria-label={f} className="shrink-0 text-sm" style={{ color: COLOR_HEX[families[f].color] }}>{families[f].symbol}</span>
-      ))}
-      {style.map((t) => (
-        <span key={t} className="inline-flex h-5 shrink-0 items-center rounded-full bg-muted px-1.5 text-xs">{t}</span>
-      ))}
-    </span>
   );
 }
 

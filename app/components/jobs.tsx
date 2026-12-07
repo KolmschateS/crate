@@ -24,6 +24,7 @@ export const JOB_LABEL: Record<JobType, string> = {
   dupes: "Finding duplicates",
   map: "Mapping tracks",
   gigparse: "Reading the gig description",
+  playlistWrite: "Writing playlist changes",
 };
 
 type ApplyResult = { results?: { id: string; action: string; status: string; error?: string }[]; deleted?: number; freedBytes?: number };

@@ -149,3 +149,20 @@ describe("saved views", () => {
     expect(calls()).toEqual([]);
   });
 });
+
+describe("library tracks by id", () => {
+  const post = (body: unknown) => library.POST(postJson("/api/library", body));
+  it("returns the tracks in the order asked, a repeated id twice, unknown ids left out", async () => {
+    const d = await (await post({ ids: ["l4", "nope", "l1", "l4"] })).json();
+    expect(d.tracks.map((t: { id: string }) => t.id)).toEqual(["l4", "l1", "l4"]);
+    expect(d.tracks[0].rbId).toBe("r4");
+    expect(d.tracks[0].pending).toEqual({ myTags: { add: ["e3"], remove: ["e2"] } });
+  });
+  it("finds tracks by Rekordbox content id, in that order", async () => {
+    const d = await (await post({ rbIds: ["r4", "r9", "r1"] })).json();
+    expect(d.tracks.map((t: { id: string }) => t.id)).toEqual(["l4", "l1"]);
+  });
+  it("rejects a body without a list of ids", async () => {
+    for (const b of [{}, { ids: "l1" }, { ids: [1] }, { ids: Array(20001).fill("l1") }, { rbIds: [2] }]) expect((await post(b)).status).toBe(400);
+  });
+});

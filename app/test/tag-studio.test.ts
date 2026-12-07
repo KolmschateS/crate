@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { setTags } from "@/lib/rekordbox";
+import { DEFAULT_TAG_SETS, setTags } from "@/lib/rekordbox";
 import { addTags, adoptTags, bumpToday, playheadLeft, keyAction, neighbourSuggestions, parseVinylId, smartLists, step, withTrackTags } from "@/lib/tag-studio";
 import type { Families, LibraryTrack, Vinyl } from "@/lib/types";
 
 const families: Families = { house: { color: "Yellow", symbol: "▲" }, techno: { color: "Blue", symbol: "●" }, electro: { color: "Purple", symbol: "■" } };
 const t = (id: string, over: Partial<LibraryTrack> = {}): LibraryTrack => ({ id, rbId: id.replace(/\D/g, ""), myTags: [], rating: 0, ...over });
 const vinyl = (notes: Record<string, string[]>): Vinyl => ({
-  updatedAt: "2026-12-01", compass: null, tags: {}, families: [{ name: "house", symbol: "▲", color: "#eab308" }],
+  updatedAt: "2026-12-01", compass: null, tags: {}, tagSets: DEFAULT_TAG_SETS, families: [{ name: "house", symbol: "▲", color: "#eab308" }],
   items: [{
     id: "9", artist: "Moodymann", title: "Black Mahogani", label: null, catno: null, year: null, formats: [], styles: ["Deep House"], thumb: null, uri: "", families: {},
     note: { tracks: Object.fromEntries(Object.entries(notes).map(([p, tags]) => [p, { tags }])) },
@@ -66,8 +66,8 @@ describe("keyAction", () => {
     expect(k("1", "Digit1")).toEqual({ type: "family", index: 0 });
     expect(k("7", "Digit7")).toEqual({ type: "family", index: 6 });
     expect(k("8", "Digit8")).toBeNull();
-    expect(k("!", "Digit1", true)).toEqual({ type: "energy", tag: "e1" });
-    expect(k("%", "Digit5", true)).toEqual({ type: "energy", tag: "e5" });
+    expect(k("!", "Digit1", true)).toEqual({ type: "energy", index: 0 });
+    expect(k("%", "Digit5", true)).toEqual({ type: "energy", index: 4 });
     expect(k("^", "Digit6", true)).toBeNull();
   });
   it("maps Enter and the arrows", () => {
@@ -80,11 +80,11 @@ describe("keyAction", () => {
 
 describe("tags overnemen", () => {
   const vocab = { family: ["house", "techno"], style: ["deep", "acid"], energy: ["e1", "e2"], mood: ["dark", "bright"], mix: ["tool"] };
-  it("copies family, style and mix tags, replacing the family and keeping energy and mood", () => {
-    expect(adoptTags(["techno", "acid", "e2", "dark"], ["house", "deep", "tool", "e1", "bright"], vocab)).toEqual(["acid", "e2", "dark", "house", "deep", "tool"]);
+  it("copies family, style and mix tags, replacing the family and keeping the one-of sets (energy, mood)", () => {
+    expect(adoptTags(["techno", "acid", "e2", "dark"], ["house", "deep", "tool", "e1", "bright"], vocab, DEFAULT_TAG_SETS)).toEqual(["acid", "e2", "dark", "house", "deep", "tool"]);
   });
   it("keeps the family when the other track has none", () => {
-    expect(adoptTags(["techno"], ["deep"], vocab)).toEqual(["techno", "deep"]);
+    expect(adoptTags(["techno"], ["deep"], vocab, DEFAULT_TAG_SETS)).toEqual(["techno", "deep"]);
   });
   it("setTags queues the difference against the synced tags", () => {
     const synced = { myTags: ["techno", "acid"], rating: 0 };
@@ -98,8 +98,14 @@ describe("tags overnemen", () => {
 
 describe("addTags (accept suggestions)", () => {
   it("adds each tag once, one energy and one mood", () => {
-    const vocab = { family: ["house"], style: ["deep"], energy: ["e1", "e2"], mood: ["dark", "bright"] };
-    expect(addTags(["e1", "dark", "deep"], ["house", "e2", "deep", "bright"], vocab)).toEqual(["deep", "house", "e2", "bright"]);
+    expect(addTags(["e1", "dark", "deep"], ["house", "e2", "deep", "bright"], DEFAULT_TAG_SETS)).toEqual(["deep", "house", "e2", "bright"]);
+  });
+  it("queues a suggested energy chip as a swap, never a second energy (Lijkt op)", () => {
+    const tr = { myTags: ["house", "e2"], rating: 0 };
+    expect(setTags(tr, undefined, addTags(tr.myTags, ["e4"], DEFAULT_TAG_SETS)).send).toEqual({ myTags: { add: ["e4"], remove: ["e2"] } });
+  });
+  it("lets mix tags stack", () => {
+    expect(addTags(["tool"], ["long intro"], DEFAULT_TAG_SETS)).toEqual(["tool", "long intro"]);
   });
 });
 
@@ -127,11 +133,13 @@ describe("vinyl save path", () => {
   it("parses a vinyl track id", () => {
     expect(parseVinylId("vinyl:9:A1")).toEqual({ rid: "9", pos: "A1" });
     expect(parseVinylId("l1")).toBeNull();
+    expect(parseVinylId("vinyl:9:")).toEqual({ rid: "9", pos: "" }); // a Discogs track without a position
   });
   it("sets one track's tags in the record note, keeping the rest", () => {
     const note = { rpm: { A: 33 }, tracks: { A1: { bpm: "120", tags: ["deep"] }, B1: { tags: ["house"] } } };
     expect(withTrackTags(note, "A1", ["house", "deep"])).toEqual({ rpm: { A: 33 }, tracks: { A1: { bpm: "120", tags: ["house", "deep"] }, B1: { tags: ["house"] } } });
     expect(withTrackTags({}, "B2", ["e3"])).toEqual({ tracks: { B2: { tags: ["e3"] } } });
+    expect(withTrackTags({}, parseVinylId("vinyl:9:")!.pos, ["e3"])).toEqual({ tracks: { "": { tags: ["e3"] } } });
   });
 });
 

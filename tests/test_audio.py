@@ -148,6 +148,20 @@ def test_pool_survives_a_worker_crash_and_fails_only_that_job():
     assert out == [("a", "aa"), ("b", "bb"), ("bad", None), ("c", "cc")]
 
 
+def double_or_hang(job):
+    if job == "hang":
+        import time
+
+        time.sleep(600)  # like a decoder stuck on a file
+    return double_or_crash(job)
+
+
+def test_pool_fails_a_hanging_job_after_its_timeout_and_a_crash_only_that_job():
+    jobs = ["a", "hang", "b", "bad", "c", "d", "e"]
+    out = sorted(audio.pooled(double_or_hang, jobs, 2, timeout=5), key=lambda r: r[0])
+    assert out == [("a", "aa"), ("b", "bb"), ("bad", None), ("c", "cc"), ("d", "dd"), ("e", "ee"), ("hang", None)]
+
+
 def test_analyze_without_models_says_make_audio(tmp_path, capsys, monkeypatch):
     path = build(tmp_path, [{"id": "a"}])
     code, out = run(capsys, monkeypatch, "analyze", "--settings", path)
@@ -317,6 +331,15 @@ def test_tagcheck_ignore_hides_an_item(tmp_path, capsys, monkeypatch, embed):
     assert saved == {"ignored": [{"id": "odd", "kind": "outlier", "tag": "house"}]}
     _, out = run(capsys, monkeypatch, "tagcheck", "--settings", path)
     assert out["outliers"] == [] and out["missing"]
+
+
+def test_tagcheck_never_counts_a_track_as_its_own_neighbour(tmp_path, capsys, monkeypatch, embed):
+    path = build(
+        tmp_path, [{"id": "odd", "tags": ["house"]}, {"id": "x", "tags": ["techno"]}, {"id": "y", "tags": ["techno"]}]
+    )
+    analysed(capsys, monkeypatch, path, embed, {"odd": [1, 0], "x": [1, 0.1], "y": [1, 0.2]})
+    _, out = run(capsys, monkeypatch, "tagcheck", "--settings", path)
+    assert [(o["id"], o["share"]) for o in out["outliers"]] == [("odd", 0)]
 
 
 # --- dupes ---------------------------------------------------------------------------------------------------------

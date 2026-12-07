@@ -1,4 +1,4 @@
-import type { Families, QueueEntry } from "@/lib/types";
+import type { Families, QueueEntry, TagSets } from "@/lib/types";
 
 type Synced = { myTags: string[]; rating: number };
 /** What to POST for this track (null clears it from the queue) and the queue entry the page shows as pending. */
@@ -47,24 +47,23 @@ export function setTags(t: Synced, p: QueueEntry | undefined, tags: string[]): C
   return apply(t, p, { myTags: { add: tags.filter((x) => !have.includes(x)), remove: have.filter((x) => !tags.includes(x)) } });
 }
 
-/** My Tag groups the next rekordbox-write creates when missing (CRATE_GROUPS in crate/rekordbox_write.py). */
-export const CRATE_GROUPS: Record<string, string[]> = {
-  energy: ["e1", "e2", "e3", "e4", "e5"],
-  mood: ["dark", "neutral", "bright"],
-  mix: ["tool", "track", "long intro", "long outro"],
+/** Used until a Rekordbox sync wrote settings.json `tagSets`; the engine's defaults (crate/settings.py). Rekordbox
+ * allows 4 My Tag categories, so each set's tags live in an existing `category` (rekordbox-write adds missing ones). */
+export const DEFAULT_TAG_SETS: TagSets = {
+  energy: { category: "use", tags: ["e1", "e2", "e3", "e4", "e5"], oneOf: true },
+  mood: { category: "sound", tags: ["dark", "neutral", "bright"], oneOf: true },
+  mix: { category: "use", tags: ["tool", "track", "long intro", "long outro"], oneOf: false },
 };
-const ONE_OF = ["energy", "mood"];
 
-/** The synced My Tags plus Crate's groups' missing tags, like the write adds them (a name used elsewhere is skipped). */
-export function vocabulary(tags: Record<string, string[]>) {
-  const used = new Set(Object.values(tags).flat());
-  const out = { ...tags };
-  for (const [g, names] of Object.entries(CRATE_GROUPS)) out[g] = [...(tags[g] ?? []), ...names.filter((n) => !used.has(n))];
-  return out;
+/** The editor's rows: each synced category without the tag sets' tags, then one row per tag set. */
+export function vocabulary(tags: Record<string, string[]>, sets: TagSets) {
+  const inSet = new Set(Object.values(sets).flatMap((s) => s.tags));
+  const rows = Object.entries(tags).map(([g, names]) => [g, names.filter((n) => !inSet.has(n))]);
+  return { ...Object.fromEntries(rows), ...Object.fromEntries(Object.entries(sets).map(([k, s]) => [k, s.tags])) } as Record<string, string[]>;
 }
 
-/** The tags that exclude each other in `group`: all of a one-of group, none otherwise. */
-export const rivals = (vocab: Record<string, string[]>, group: string) => (ONE_OF.includes(group) ? vocab[group] ?? [] : []);
+/** The tags `tag` excludes: all of the one-of tag set it belongs to, none otherwise. */
+export const rivals = (sets: TagSets, tag: string) => Object.values(sets).find((s) => s.oneOf && s.tags.includes(tag))?.tags ?? [];
 
 /** A plain tag list (a vinyl track's) with `tag` on, its rivals off. */
 export const withTag = (tags: string[], tag: string, rivals: string[]) =>

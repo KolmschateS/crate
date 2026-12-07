@@ -1,7 +1,6 @@
 import { createReadStream } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
-import { Readable } from "node:stream";
 
 export const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
@@ -71,6 +70,27 @@ export async function sendFile(req: Request, file: string): Promise<Response> {
     headers["Content-Range"] = `bytes ${start}-${end}/${size}`;
   }
   headers["Content-Length"] = String(size ? end - start + 1 : 0);
-  const body = size ? (Readable.toWeb(createReadStream(file, { start, end })) as ReadableStream) : null;
-  return new Response(body, { status, headers });
+  return new Response(size ? fileStream(file, start, end, req.signal) : null, { status, headers });
+}
+
+/** The bytes start–end of `file`, read only as the client pulls. The file closes when the request aborts or the body
+ * is cancelled (the player aborts on every seek), so nothing is enqueued after close; Readable.toWeb did, crashing the
+ * server with ERR_INVALID_STATE. */
+function fileStream(file: string, start: number, end: number, signal: AbortSignal) {
+  const node = createReadStream(file, { start, end });
+  const chunks = node[Symbol.asyncIterator]();
+  const stop = () => void node.destroy();
+  signal.addEventListener("abort", stop, { once: true });
+  return new ReadableStream<Uint8Array>({
+    async pull(c) {
+      try {
+        const { done, value } = await chunks.next();
+        if (done) c.close();
+        else c.enqueue(value);
+      } catch (e) {
+        c.error(e); // a read error, or the abort's premature close
+      }
+    },
+    cancel: stop,
+  });
 }

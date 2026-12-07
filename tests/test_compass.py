@@ -13,9 +13,8 @@ FAMILIES = {
 VOCAB = {
     "family": ["house", "techno", "electro", "trance", "ambient"],
     "style": ["deep", "dub", "minimal", "acid", "psy", "jungle"],
-    "sound": ["vocal"],
-    "use": ["opener"],
-    "energy": ["e1", "e4"],
+    "sound": ["vocal", "dark"],  # "dark" is the mood tag set's, energy lives in "use" (settings `tagSets`)
+    "use": ["opener", "e1", "e4"],
 }
 
 

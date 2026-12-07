@@ -64,9 +64,9 @@ def graded(row, fields):
 
 def migrate(notes, releases):
     """One time per note: an old record-wide `family`/`styles` becomes tags on every track of the record, once its
-    tracklist is cached; then the old fields are dropped."""
+    tracklist is cached with tracks; then the old fields are dropped."""
     for rid, n in notes.items():
-        if ("family" in n or "styles" in n) and rid in releases:
+        if ("family" in n or "styles" in n) and (releases.get(rid) or {}).get("tracks"):
             old = [x for x in [n.pop("family", None), *n.pop("styles", [])] if x]
             for t in releases[rid]["tracks"] if old else []:
                 tags = n.setdefault("tracks", {}).setdefault(t["position"], {}).setdefault("tags", [])

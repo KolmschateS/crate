@@ -6,7 +6,7 @@ import { Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { send } from "@/lib/client";
 import { COLOR_HEX, effectiveTags, isPendingTag, rivals, setRating, toggleTag, vocabulary, type Change } from "@/lib/rekordbox";
-import type { Families, LibraryTrack, QueueEntry } from "@/lib/types";
+import type { Families, LibraryTrack, QueueEntry, TagSets } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** Muted dot on a change that is queued but not written to Rekordbox yet. */
@@ -25,10 +25,11 @@ export function FamilyDot({ color, label }: { color?: string; label: string }) {
 
 /** My Tags as toggle chips per group plus a 0–5 star rating; every change is queued for rekordbox-write. */
 export function TagEditor({
-  track, tags, families, onPending,
+  track, tags, sets, families, onPending,
 }: {
   track: LibraryTrack;
   tags: Record<string, string[]>;
+  sets: TagSets;
   families: Families;
   onPending: (pending: QueueEntry | undefined) => void;
 }) {
@@ -67,7 +68,8 @@ export function TagEditor({
         {p?.rating !== undefined && p.rating !== synced.rating && <PendingDot />}
       </div>
       <TagChips
-        vocab={vocabulary(tags)}
+        vocab={vocabulary(tags, sets)}
+        sets={sets}
         on={on}
         families={families}
         disabled={busy}
@@ -78,11 +80,12 @@ export function TagEditor({
   );
 }
 
-/** Toggle chips per My Tag group; energy and mood pass their other tags as `rivals` (one-of). */
+/** Toggle chips per row; a tag of a one-of tag set (energy, mood) passes its set's tags as `rivals`. */
 export function TagChips({
-  vocab, on, families, onToggle, disabled, pending, compact,
+  vocab, sets, on, families, onToggle, disabled, pending, compact,
 }: {
   vocab: Record<string, string[]>;
+  sets: TagSets;
   on: string[];
   families: Families;
   onToggle: (tag: string, rivals: string[]) => void;
@@ -105,7 +108,7 @@ export function TagChips({
                   className="rounded-full"
                   disabled={disabled}
                   aria-pressed={on.includes(n)}
-                  onClick={() => onToggle(n, rivals(vocab, group))}
+                  onClick={() => onToggle(n, rivals(sets, n))}
                 >
                   {group === "family" && <FamilyDot color={families[n]?.color} label={n} />}
                   {n}

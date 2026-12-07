@@ -1,5 +1,5 @@
 import { effectiveTags, familyOf, rivals, withTag } from "@/lib/rekordbox";
-import type { Families, LibraryTrack, TagSuggestion, TrackNote, Vinyl, VinylNote } from "@/lib/types";
+import type { Families, LibraryTrack, TagSets, TagSuggestion, TrackNote, Vinyl, VinylNote } from "@/lib/types";
 
 export type CheckKind = "outlier" | "missing";
 type CheckItem = { id: string; kind: CheckKind; tag: string };
@@ -59,7 +59,7 @@ export function step(items: QueueItem[], key: string | null, dir: 1 | -1) {
 
 export type KeyAction =
   | { type: "play" } | { type: "jump"; at: number } | { type: "seek"; by: number } | { type: "family"; index: number }
-  | { type: "energy"; tag: string } | { type: "accept" } | { type: "next" } | { type: "prev" };
+  | { type: "energy"; index: number } | { type: "accept" } | { type: "next" } | { type: "prev" };
 
 const KEYS: Record<string, KeyAction> = {
   Space: { type: "play" }, KeyQ: { type: "jump", at: 0.25 }, KeyW: { type: "jump", at: 0.5 }, KeyE: { type: "jump", at: 0.75 },
@@ -69,22 +69,20 @@ const KEYS: Record<string, KeyAction> = {
 /** The Tag tab's shortcut for a key press (by physical key, so Shift+1 is Digit1), or null. */
 export function keyAction({ code, shiftKey }: { key: string; code: string; shiftKey: boolean }): KeyAction | null {
   const digit = /^Digit([1-7])$/.exec(code)?.[1];
-  if (digit) return shiftKey ? (+digit <= 5 ? { type: "energy", tag: `e${digit}` } : null) : { type: "family", index: +digit - 1 };
+  if (digit) return shiftKey ? (+digit <= 5 ? { type: "energy", index: +digit - 1 } : null) : { type: "family", index: +digit - 1 };
   return shiftKey ? null : KEYS[code] ?? null;
 }
 
-const KEEP = ["energy", "mood"];
-/** "Tags overnemen": `mine` plus `theirs`' tags of every group but energy and mood; their family replaces mine. */
-export function adoptTags(mine: string[], theirs: string[], vocab: Record<string, string[]>) {
-  const copy = Object.entries(vocab).filter(([g]) => !KEEP.includes(g)).flatMap(([, names]) => names).filter((t) => theirs.includes(t));
+/** "Tags overnemen": `mine` plus `theirs`' tags of every row but the one-of tag sets (energy, mood); their family replaces mine. */
+export function adoptTags(mine: string[], theirs: string[], vocab: Record<string, string[]>, sets: TagSets) {
+  const copy = Object.entries(vocab).filter(([g]) => !sets[g]?.oneOf).flatMap(([, names]) => names).filter((t) => theirs.includes(t));
   const fam = vocab.family ?? [];
   const keep = copy.some((t) => fam.includes(t)) ? mine.filter((t) => !fam.includes(t)) : mine;
   return [...keep, ...copy.filter((t) => !keep.includes(t))];
 }
 
-/** `tags` added to `mine` in order; an energy or mood tag replaces the one there. */
-export const addTags = (mine: string[], tags: string[], vocab: Record<string, string[]>) =>
-  tags.reduce((acc, t) => withTag(acc, t, rivals(vocab, Object.keys(vocab).find((g) => vocab[g].includes(t)) ?? "")), mine);
+/** `tags` added to `mine` in order; a tag of a one-of set (energy, mood) replaces the one there. */
+export const addTags = (mine: string[], tags: string[], sets: TagSets) => tags.reduce((acc, t) => withTag(acc, t, rivals(sets, t)), mine);
 
 /** Tags at least 4 in 10 of `neighbours` carry that `mine` lacks, most shared first. */
 export function neighbourSuggestions(neighbours: string[][], mine: string[]): TagSuggestion[] {
@@ -108,7 +106,7 @@ export function bumpToday(s: Today | null, id: string, now = new Date()): Today 
 export const todayCount = (s: Today | null, now = new Date()) => (s?.day === localDay(now) ? s.ids.length : 0);
 
 export const parseVinylId = (id: string) => {
-  const m = /^vinyl:(\d+):(.+)$/.exec(id);
+  const m = /^vinyl:(\d+):(.*)$/.exec(id); // Discogs leaves some positions empty
   return m ? { rid: m[1], pos: m[2] } : null;
 };
 

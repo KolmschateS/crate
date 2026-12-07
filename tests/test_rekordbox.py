@@ -130,6 +130,7 @@ def test_sync_writes_index_and_counts(tmp_path, capsys, monkeypatch):
     assert data["source"] == str(tmp_path / "pioneer")
     assert data["tags"] == tags
     assert data["families"]["techno"] == {"color": "Blue", "symbol": "●"}
+    assert data["tagSets"]["energy"] == {"category": "use", "tags": ["e1", "e2", "e3", "e4", "e5"], "oneOf": True}
     assert data["tracks"]["1"] == {
         "path": NFC,
         "title": "T",

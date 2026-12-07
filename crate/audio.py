@@ -8,8 +8,9 @@ import os
 import re
 import shutil
 import sys
+import time
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
 from importlib import metadata
 from multiprocessing import get_context
@@ -55,6 +56,7 @@ TOP_STYLES = 10
 MIN_STYLE = 0.1  # Discogs style probability below which a style suggests nothing
 NEIGHBOURS = 10
 WORKERS = 4
+FILE_TIMEOUT = 120  # seconds one file may take before its worker is killed
 EXCERPT = 30  # seconds; tracks longer than three excerpts are embedded from 25%, 50% and 75%
 
 
@@ -197,34 +199,57 @@ def _effnet_one(job):
         return k, None, str(e) or type(e).__name__
 
 
-def _pool(fn, jobs, workers, init, initargs):
-    broken = []
+def _pool(fn, jobs, workers, init, initargs, timeout):
+    """Runs `jobs` in a fresh pool, at most `workers` at a time; yields (job, result), or (job, None) for a job still
+    running after `timeout` seconds (its pool is then killed). Returns (jobs to run again, jobs that were running
+    when a worker died)."""
+    todo, running, lost = list(jobs)[::-1], {}, []
     # spawn, not fork: TensorFlow does not survive a fork
-    ctx = get_context("spawn")
-    with ProcessPoolExecutor(workers, mp_context=ctx, initializer=init, initargs=initargs) as pool:
-        futures = {pool.submit(fn, j): j for j in jobs}
-        for f in as_completed(futures):
-            try:
-                yield futures[f], f.result()
-            except BrokenProcessPool:
-                broken.append(futures[f])
-    return broken
+    pool = ProcessPoolExecutor(workers, mp_context=get_context("spawn"), initializer=init, initargs=initargs)
+    try:
+        while running or (todo and not lost):
+            while todo and not lost and len(running) < workers:
+                j = todo.pop()
+                running[pool.submit(fn, j)] = (j, time.monotonic())
+            done, _ = wait(running, timeout=1, return_when=FIRST_COMPLETED)
+            for f in done:
+                j, _ = running.pop(f)
+                if isinstance(f.exception(), BrokenProcessPool):
+                    lost.append(j)
+                else:
+                    yield j, f.result()
+            if late := [f for f, (_, t) in running.items() if time.monotonic() - t > timeout]:
+                for f in late:
+                    yield running.pop(f)[0], None
+                for p in list(pool._processes.values()):  # private: no public way to stop a hung worker
+                    p.kill()
+                return [*todo, *(j for j, _ in running.values())], lost
+        return todo, lost
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
-def pooled(fn, jobs, workers, init=None, initargs=()):
+def pooled(fn, jobs, workers, init=None, initargs=(), timeout=FILE_TIMEOUT):
     """Yields (job, fn(job)) per job from worker processes, in any order. A worker that dies (a decoder's native
-    crash) breaks the pool and its in-flight jobs; those are retried one per fresh process, and a job that kills its
-    process alone yields (job, None). (multiprocessing.Pool would instead wait for the lost result forever.)"""
-    broken = yield from _pool(fn, jobs, workers, init, initargs)
-    for job in broken:
-        if (yield from _pool(fn, [job], 1, init, initargs)):
-            yield job, None
+    crash) breaks the pool: the unfinished jobs go to a fresh pool of `workers`. A job that was running when two
+    pools broke then runs alone in its own process, and yields (job, None) if it kills that one too. A job running
+    longer than `timeout` seconds yields (job, None) and does not block the rest. (multiprocessing.Pool would instead
+    wait for a lost result forever.)"""
+    todo, struck = list(jobs), []
+    while todo:
+        todo, lost = yield from _pool(fn, todo, workers, init, initargs, timeout)
+        for j in lost:
+            if j not in struck:
+                struck.append(j)
+                todo.append(j)
+            elif (yield from _pool(fn, [j], 1, init, initargs, timeout))[1]:
+                yield j, None
 
 
 def _effnet_run(paths, models):
     classes = [c.split("---")[-1] for c in json.loads((models / CLASSES).read_text())["classes"]]
     for (k, _), r in pooled(_effnet_one, list(enumerate(paths)), WORKERS, _effnet_init, (models,)):
-        _, emb, p = r or (k, None, "the analyser crashed on this file")
+        _, emb, p = r or (k, None, "the analyser crashed or hung on this file")
         if emb is None:
             yield k, None, p
         else:
@@ -532,7 +557,7 @@ def tagcheck(cfg):
     np.fill_diagonal(sims, -np.inf)
     for r, i in enumerate(ids):
         tags = tracks[i]["myTags"]
-        nb = [tracks[ids[j]]["myTags"] for j in np.argsort(-sims[r], kind="stable")[:NEIGHBOURS]]
+        nb = [tracks[ids[j]]["myTags"] for j in np.argsort(-sims[r], kind="stable")[: min(NEIGHBOURS, len(ids) - 1)]]
         info = brief(tracks[i])
         if fam := [f for f in fams if f in tags]:
             share = sum(any(f in t for f in fam) for t in nb) / len(nb)

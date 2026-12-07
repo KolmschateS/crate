@@ -9,12 +9,13 @@ from datetime import UTC, datetime
 
 import numpy as np
 
-from crate import audio, rekordbox_write
+from crate import audio
 from crate.state import save
 
 VERSION = 1
-# The fingerprint draws these as their own layers (grain, inversion, bars, arrows), not as directions.
-LAYERS = {*rekordbox_write.CRATE_GROUPS, "use"}
+# The fingerprint draws the "use" category and the tag sets (settings `tagSets`) as their own layers (grain,
+# inversion, bars, arrows), not as directions.
+LAYERS = {"use"}
 MIN_GAP = 20  # degrees between two families
 
 
@@ -97,7 +98,8 @@ def build(cfg, rebuild=False):
         return {**audio.load_json(path), "frozen": True}
     groups = audio.load_json(cfg["rekordboxIndex"]).get("tags", {})
     families = list(dict.fromkeys([*cfg["families"], *groups.get("family", [])]))
-    vocab = [*families, *(t for g, ts in groups.items() if g not in LAYERS for t in ts)]
+    sets = {t for s in cfg["tagSets"].values() for t in s["tags"]}
+    vocab = [*families, *(t for g, ts in groups.items() if g not in LAYERS for t in ts if t not in sets)]
     vocab = list(dict.fromkeys(vocab))
     rb = audio.load_json(cfg["rekordboxIndex"]).get("tracks", {})
     lists = [t.get("myTags") or [] for t in rb.values()] + [t["myTags"] for t in audio.vinyl_tracks(cfg).values()]

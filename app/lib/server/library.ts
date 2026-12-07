@@ -1,4 +1,4 @@
-import { familyOf } from "@/lib/rekordbox";
+import { DEFAULT_TAG_SETS, familyOf } from "@/lib/rekordbox";
 import type { LibraryIndex, LibraryPage, LibraryTrack, QueueEntry, RekordboxIndex, RekordboxTrack } from "@/lib/types";
 
 const SORTS: Record<string, keyof LibraryTrack> = {
@@ -62,7 +62,7 @@ export function queryLibrary(
   const status = rekordbox
     ? {
         syncedAt: rekordbox.updatedAt, notImported: all.filter((t) => t.inRekordbox === false).length, missing: rbTracks.filter((r) => !r.exists).length,
-        tagged: inRekordbox - all.filter(untagged).length, inRekordbox, tags: rekordbox.tags ?? {}, families,
+        tagged: inRekordbox - all.filter(untagged).length, inRekordbox, tags: rekordbox.tags ?? {}, families, tagSets: rekordbox.tagSets ?? DEFAULT_TAG_SETS,
       }
     : null;
   return { total: list.length, tracks: list.slice(offset, offset + limit), genres, formats, indexed: true, updatedAt: index.updatedAt, rekordbox: status };

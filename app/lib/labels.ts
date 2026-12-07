@@ -50,6 +50,15 @@ export const mainFamily = (counts: Record<string, number>) =>
   Object.entries(counts).reduce<[string, number] | undefined>((best, e) => (!best || e[1] > best[1] ? e : best), undefined)?.[0];
 
 /** Every tag on any of the record's tracks, once, in track order. */
+/** The note without the old record-wide `family`/`styles` once the record has tracks: the engine has moved them onto
+ * every track then, so saving them again would bring them back. Kept while the tracklist is unknown or empty. */
+export function withoutLegacy(note: VinylNote, tracks: unknown[] | null) {
+  if (!tracks?.length) return note;
+  const rest = { ...note };
+  delete rest.family;
+  delete rest.styles;
+  return rest;
+}
 export const recordTags = (note: VinylNote) => [...new Set(Object.values(note.tracks ?? {}).flatMap((t) => t.tags ?? []))];
 
 /** A track's family symbols (in family order) and whether it carries the vocal tag. */

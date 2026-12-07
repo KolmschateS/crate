@@ -92,13 +92,15 @@ export type RekordboxTrack = {
   myTags?: string[]; color?: string | null; added?: string | null;
 };
 export type Families = Record<string, { color: string; symbol: string }>;
+/** settings.json `tagSets`: Crate's tag groups inside an existing My Tag category; `oneOf` keeps one tag per track. */
+export type TagSets = Record<string, { category: string; tags: string[]; oneOf: boolean }>;
 export type RekordboxIndex = {
-  updatedAt: string; source: string; tracks: Record<string, RekordboxTrack>; tags?: Record<string, string[]>; families?: Families;
+  updatedAt: string; source: string; tracks: Record<string, RekordboxTrack>; tags?: Record<string, string[]>; families?: Families; tagSets?: TagSets;
 };
 /** One track's queued edits in rekordbox-queue.json, keyed by Rekordbox content ID. */
 export type QueueEntry = { myTags?: { add: string[]; remove: string[] }; rating?: number };
 export type RekordboxStatus = {
-  syncedAt: string; notImported: number; missing: number; tagged: number; inRekordbox: number; tags: Record<string, string[]>; families: Families;
+  syncedAt: string; notImported: number; missing: number; tagged: number; inRekordbox: number; tags: Record<string, string[]>; families: Families; tagSets: TagSets;
 };
 export type RekordboxWriteStatus = { ok: true; running: boolean; queued: number; backups: { name: string; createdAt: string }[] };
 export type RekordboxMissing = { syncedAt: string | null; missing: { id: string; artist: string | null; title: string | null; path: string }[] };
@@ -125,7 +127,7 @@ export type VinylItem = RecordItem & {
   families: Record<string, number>;
 };
 export type Family = { name: string; symbol: string; color: string };
-export type Vinyl = { updatedAt: string | null; items: VinylItem[]; families: Family[]; tags: Record<string, string[]>; compass: Compass | null };
+export type Vinyl = { updatedAt: string | null; items: VinylItem[]; families: Family[]; tags: Record<string, string[]>; tagSets: TagSets; compass: Compass | null };
 
 export type BandcampStatus = "in_library" | "in_inbox" | "downloaded" | "missing";
 export type BandcampItem = {
@@ -162,4 +164,4 @@ export type SpectrumPoint = {
   /** Vinyl tracks. */
   release?: string; position?: string;
 };
-export type SpectrumMap = { mode: "sound" | "tags"; points: SpectrumPoint[]; families: Families; tags: Record<string, string[]> };
+export type SpectrumMap = { mode: "sound" | "tags"; points: SpectrumPoint[]; families: Families; tags: Record<string, string[]>; tagSets: TagSets };

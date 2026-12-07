@@ -10,7 +10,7 @@ import { useJobs } from "@/components/jobs";
 import { FamilyDot, TagChips } from "@/components/tag-editor";
 import { Detail as VinylDetail } from "@/components/vinyl";
 import { plural, send, useJson } from "@/lib/client";
-import { toggleTag, withTag } from "@/lib/rekordbox";
+import { DEFAULT_TAG_SETS, toggleTag, withTag } from "@/lib/rekordbox";
 import { GREY, colourOf, inBox, nearest, toScreen, zoomAt, type View } from "@/lib/spectrum";
 import type { LibraryPage, LibraryTrack, QueueEntry, SpectrumMap, SpectrumPoint, Vinyl } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -291,7 +291,7 @@ export function SpectrumView() {
               <X />
             </Button>
           </div>
-          {adding && <TagChips compact vocab={data?.tags ?? {}} on={[]} families={families} disabled={busy} onToggle={addTag} />}
+          {adding && <TagChips compact vocab={data?.tags ?? {}} sets={data?.tagSets ?? DEFAULT_TAG_SETS} on={[]} families={families} disabled={busy} onToggle={addTag} />}
         </div>
       )}
 
@@ -301,12 +301,13 @@ export function SpectrumView() {
         open={!!sheet}
         onOpenChange={(o) => !o && setSheet(null)}
         tags={data?.tags ?? null}
+        tagSets={data?.tagSets ?? DEFAULT_TAG_SETS}
         families={families}
         onPending={onPending}
       />
       <Sheet open={!!item} onOpenChange={(o) => !o && setRelease(null)}>
         <SheetContent side="right" className="gap-0 overflow-y-auto p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl" initialFocus={false}>
-          {item && <VinylDetail key={item.id} item={item} tags={vinyl.data?.tags ?? {}} reload={() => { vinyl.reload(); map.reload(); }} />}
+          {item && <VinylDetail key={item.id} item={item} tags={vinyl.data?.tags ?? {}} sets={vinyl.data?.tagSets ?? DEFAULT_TAG_SETS} reload={() => { vinyl.reload(); map.reload(); }} />}
         </SheetContent>
       </Sheet>
     </div>

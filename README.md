@@ -87,7 +87,7 @@ The app calls the engine; you can also run it yourself. Every command takes `--s
 
 Crate reads your Rekordbox 7 library, hands it new tracks, and writes My Tags, ratings, track colours and its own playlists back. Reading never opens, writes or locks anything in the Rekordbox folder; writing only happens when you ask for it, with Rekordbox closed, after a backup.
 
-- `uv run crate rekordbox-sync` copies `master.db` (with its `-wal` and `-shm` files) from `~/Library/Pioneer/rekordbox` into `~/Music/Crate/.crate/rekordbox-snapshot/` and reads only that copy. It writes every Rekordbox track (path, title, artist, BPM, key, genre, rating, My Tags, colour, date added, whether the file exists) and your My Tag groups to `~/Music/Crate/.crate/rekordbox.json`, and reports how many DJ-folder tracks Rekordbox does not have yet.
+- `uv run crate rekordbox-sync` copies `master.db` (with its `-wal` and `-shm` files) from `~/Library/Pioneer/rekordbox` into `~/Music/Crate/.crate/rekordbox-snapshot/` and reads only that copy. It writes every Rekordbox track (path, title, artist, BPM, key, genre, rating, My Tags, colour, date added, whether the file exists) and your My Tag groups (plus the `families` and `tagSets` from settings) to `~/Music/Crate/.crate/rekordbox.json`, and reports how many DJ-folder tracks Rekordbox does not have yet.
 - `uv run crate rekordbox-playlist [--name NAME]` writes those not-yet-imported tracks as a rekordbox XML playlist to `~/Music/Crate/Rekordbox/crate-<date-time>.xml`. Run `rekordbox-sync` first.
 
 To import the XML in Rekordbox 7:
@@ -100,11 +100,23 @@ The folders are the `rekordbox`, `rekordboxIndex`, `rekordboxExport` and `rekord
 
 ### Writing to Rekordbox
 
-In the Library, open a track and toggle its My Tags or set its 0–5 star rating. The groups are your own Rekordbox My Tag groups (family, style, sound, use) plus three Crate adds: `energy` (e1–e5), `mood` (dark, neutral, bright) and `mix` (tool, track, long intro, long outro). Energy and mood hold one tag per track (picking one drops the other); the other groups take several, so a track can have more than one family. Edits are queued in `rekordbox-queue.json` (a muted dot marks them) and written together with ⋯ › Write to Rekordbox. That item is disabled while Rekordbox runs.
+In the Library, open a track and toggle its My Tags or set its 0–5 star rating. The rows are your own Rekordbox My Tag categories (family, style, sound, use) plus three Crate tag sets: `energy` (e1–e5), `mood` (dark, neutral, bright) and `mix` (tool, track, long intro, long outro). Energy and mood hold one tag per track (picking one drops the other); the other rows take several, so a track can have more than one family.
+
+Rekordbox allows at most 4 My Tag categories and 128 tags in total, so Crate never adds a category: each tag set lives inside one of yours. The `tagSets` key in `settings.json` maps them, by default energy → `use`, mood → `sound`, mix → `use`, with `oneOf` for the sets that hold one tag per track:
+
+```json
+"tagSets": {
+  "energy": {"category": "use", "tags": ["e1", "e2", "e3", "e4", "e5"], "oneOf": true},
+  "mood": {"category": "sound", "tags": ["dark", "neutral", "bright"], "oneOf": true},
+  "mix": {"category": "use", "tags": ["tool", "track", "long intro", "long outro"], "oneOf": false}
+}
+```
+
+In Rekordbox the tags show under their category (e1–e5 under use); Crate's editor shows each set as its own row. A tag counts as a set's tag by its name, wherever it lives. Edits are queued in `rekordbox-queue.json` (a muted dot marks them) and written together with ⋯ › Write to Rekordbox. That item is disabled while Rekordbox runs.
 
 - `uv run crate rekordbox-queue` merges edits from stdin, keyed by Rekordbox content ID: `{"123": {"myTags": {"add": ["house"], "remove": ["deep"]}, "rating": 4}}`. `null` clears a track.
 - `uv run crate rekordbox-status` reports whether Rekordbox runs, the number of queued tracks and the backups.
-- `uv run crate rekordbox-write` refuses while Rekordbox runs (`{"error": "Close Rekordbox first"}`), backs up, creates the energy, mood and mix groups and tags that are missing (`newGroups`, `newTags`; your own tags are never changed, and a name you already use in another group is skipped), removes repeated My Tag rows on a track (`duplicates`), writes the queued tags and ratings, sets track colours, rebuilds Crate's playlists, commits, clears the queue and syncs again. The editor shows the three groups before the first write, so you can queue them right away.
+- `uv run crate rekordbox-write` refuses while Rekordbox runs (`{"error": "Close Rekordbox first"}`), backs up, adds the tag sets' tags that are missing inside their category (`newTags`; your own tags are never changed, a name you already use anywhere is skipped, and it stops with an error when a set's category does not exist or the tags would pass 128), removes repeated My Tag rows on a track (`duplicates`), writes the queued tags and ratings, sets track colours, rebuilds Crate's playlists, commits, clears the queue and syncs again. The editor shows the three sets before the first write, so you can queue them right away.
 
 A write sets the colour of every track with a family tag: house Yellow, techno Blue, electro Purple, trance Pink, break Orange, ambient Aqua, function Green (Red stays free). With several family tags the first in that order wins; tracks without one keep their colour. The mapping and a sticker symbol per family are the `families` key in `settings.json`.
 
@@ -184,7 +196,7 @@ This installs the `audio` extra (Essentia with TensorFlow, Python 3.12 wheels fo
 
 | Command | What it does |
 |---------|--------------|
-| `uv run crate analyze [--model effnet] [--limit N]` | Embed library and inbox tracks: Rekordbox ★5 tracks without a family first, then the `00 Inbox` rule, then the rest. Three 30 s excerpts per track on 4 worker processes: about 12 minutes for 2,000 tracks on an Apple-silicon Mac. A file that crashes the decoder fails alone; the run goes on. A track is analysed again only when its path, size or modification time changes; a stopped run resumes. |
+| `uv run crate analyze [--model effnet] [--limit N]` | Embed library and inbox tracks: Rekordbox ★5 tracks without a family first, then the `00 Inbox` rule, then the rest. Three 30 s excerpts per track on 4 worker processes: about 12 minutes for 2,000 tracks on an Apple-silicon Mac. A file that crashes the decoder, or takes longer than 120 s, fails alone; the run goes on. A track is analysed again only when its path, size or modification time changes; a stopped run resumes. |
 | `uv run crate similar --id ID [--mode sound\|mix\|tags] [--k 10]` | `sound`: cosine on the audio vectors. `mix`: sound neighbours within ±6 % BPM and a Camelot-compatible key (same, ±1, relative major/minor; Rekordbox BPM and key first, file tags otherwise). `tags`: cosine on My Tags, including vinyl tracks whose note has `tags`. |
 | `uv run crate suggest --id ID` | Tags the track lacks: shared by at least 4 of its 10 nearest tagged sound neighbours ("7/10 buren: deep"), or mapped from its Discogs styles with probability ≥ 0.1 ("Discogs: Deep House 0.41"). Never writes tags. |
 | `uv run crate tagcheck` | Family outliers (fewer than 20 % of the 10 nearest tagged neighbours share the family) and missing styles (6 or more of them share a non-family tag the track lacks). |
@@ -212,7 +224,7 @@ The **Tag** tab is a workspace for tagging one track after another. The left col
   - **Vinyl**: vinyl tracks without a family tag. Only records whose tracklist is cached appear here.
 
   Queued edits count. A list stays as it was when you picked it, so tagging a track does not shift the queue; pick the list again to refresh it.
-- **Current track.** Title, artist, BPM, key and format, the spectrogram with a playhead, the player, and buttons to jump to ¼, ½ and ¾ or 15 s back and forward. **Lijkt op** lists tracks that sound like or mix with this one. **Tags overnemen** copies that track's tags from every group except energy and mood (its family replaces yours), and you can adjust them afterwards.
+- **Current track.** Title, artist, BPM, key and format, the spectrogram with a playhead, the player, and buttons to jump to ¼, ½ and ¾ or 15 s back and forward. **Lijkt op** lists tracks that sound like or mix with this one. **Tags overnemen** copies that track's tags from every row except the one-of sets (energy and mood) (its family replaces yours), and you can adjust them afterwards.
 - **Tags.** Every tag group, with energy and mood one-of, and the rating. The suggestions from `crate suggest` show as dashed chips with their reason: a click adds one, **Neem suggesties over** adds all of them. For a tag check item, **Negeer** hides it for good (`tagcheck-ignore`).
 - **Vinyl tracks** have no player and no rating. Their suggestions come from tracks with the same tags (`similar --mode tags`), and the record's Discogs styles show as a hint. Edits are saved in the record's note (`tracks.<position>.tags`), the same as in the Vinyl tab.
 - **Saving.** Digital edits go through the Rekordbox queue, as in the Library, and reach Rekordbox only when you press **Write to Rekordbox**. That button is disabled while Rekordbox is running.
@@ -225,7 +237,7 @@ The **Tag** tab is a workspace for tagging one track after another. The left col
   | Q / W / E | Jump to ¼, ½ or ¾ |
   | J / K | 15 s back or forward |
   | 1–7 | Toggle the families in vocabulary order |
-  | Shift+1–5 | Set energy e1–e5 |
+  | Shift+1–5 | Set the first to fifth tag of the energy set (e1–e5) |
   | Enter | Accept all suggestions |
   | ← / → | Previous or next track |
 ## Spectrum

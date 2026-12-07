@@ -14,8 +14,8 @@ import { FamilyDot, TagEditor } from "@/components/tag-editor";
 import { Fingerprint, FingerprintLegend, TrackFingerprint } from "@/components/fingerprint";
 import { plural, useJson } from "@/lib/client";
 import { describeGlyph, trackGlyph, type Compass } from "@/lib/fingerprint";
-import { effectiveTags, familyOf } from "@/lib/rekordbox";
-import type { Families, LibraryPage, LibraryTrack, QueueEntry, RekordboxMissing, RekordboxWriteStatus, SimilarResult } from "@/lib/types";
+import { DEFAULT_TAG_SETS, effectiveTags, familyOf } from "@/lib/rekordbox";
+import type { Families, LibraryPage, LibraryTrack, QueueEntry, RekordboxMissing, RekordboxWriteStatus, SimilarResult, TagSets } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const PAGE = 200;
@@ -293,20 +293,21 @@ export function LibraryView() {
         </div>
       )}
 
-      <LibraryTrackSheet track={selected} open={open} onOpenChange={setOpen} tags={sync?.tags ?? null} families={families} onPending={onPending} compass={compass ?? null} />
+      <LibraryTrackSheet track={selected} open={open} onOpenChange={setOpen} tags={sync?.tags ?? null} tagSets={sync?.tagSets ?? DEFAULT_TAG_SETS} families={families} onPending={onPending} compass={compass ?? null} />
     </div>
   );
 }
 
 /** The Library's track panel: tags, Rekordbox My Tags and rating (once synced) and similar tracks. */
 export function LibraryTrackSheet({
-  track: selected, scope = "library", open, onOpenChange, tags, families, onPending, compass = null,
+  track: selected, scope = "library", open, onOpenChange, tags, tagSets, families, onPending, compass = null,
 }: {
   track: LibraryTrack | null;
   scope?: "library" | "inbox";
   open: boolean;
   onOpenChange: (o: boolean) => void;
   tags: Record<string, string[]> | null;
+  tagSets: TagSets;
   families: Families;
   onPending: (id: string, pending: QueueEntry | undefined) => void;
   compass?: Compass | null;
@@ -348,10 +349,10 @@ export function LibraryTrackSheet({
       )}
       {selected?.rbId && tags && (
         <Section title="Rekordbox">
-          <TagEditor track={selected} tags={tags} families={families} onPending={(p) => onPending(selected.id, p)} />
+          <TagEditor track={selected} tags={tags} sets={tagSets} families={families} onPending={(p) => onPending(selected.id, p)} />
         </Section>
       )}
-      {selected && <SimilarSection key={selected.id} track={selected} onPlay={play} onPending={(p) => onPending(selected.id, p)} />}
+      {selected && <SimilarSection key={selected.id} track={selected} sets={tagSets} onPlay={play} onPending={(p) => onPending(selected.id, p)} />}
     </TrackSheet>
   );
 }

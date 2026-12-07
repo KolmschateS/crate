@@ -53,5 +53,5 @@ export async function readMap(mode: SpectrumMap["mode"]): Promise<SpectrumMap> {
     }
   }
   const points = (cache?.points ?? []).filter((p) => info.has(p.id)).map((p) => ({ id: p.id, x: p.x, y: p.y, ...info.get(p.id)! }));
-  return { mode, points, families, tags: vinyl.tags };
+  return { mode, points, families, tags: vinyl.tags, tagSets: vinyl.tagSets };
 }

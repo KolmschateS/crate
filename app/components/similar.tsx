@@ -6,8 +6,9 @@ import { Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Section, trackName } from "@/components/track-sheet";
 import { send } from "@/lib/client";
-import { effectiveTags, toggleTag } from "@/lib/rekordbox";
-import type { LibraryTrack, QueueEntry, SimilarResult, TagSuggestion } from "@/lib/types";
+import { effectiveTags, setTags } from "@/lib/rekordbox";
+import { addTags } from "@/lib/tag-studio";
+import type { LibraryTrack, QueueEntry, SimilarResult, TagSets, TagSuggestion } from "@/lib/types";
 
 /** The route's JSON or its error message; null while `url` loads. */
 export function useRoute<T>(url: string | null) {
@@ -46,9 +47,10 @@ export function SuggestionChips({ suggestions, on, disabled, onAdd }: { suggesti
 /** Five tracks that sound like or mix with this one, and dashed tag suggestions that queue the tag when clicked.
  * `onAdopt` adds a "Tags overnemen" button per row; `suggest={false}` leaves the suggestions out. */
 export function SimilarSection({
-  track, onPlay, onPending, onAdopt, modes = MODES, suggest: withSuggest = true,
+  track, sets, onPlay, onPending, onAdopt, modes = MODES, suggest: withSuggest = true,
 }: {
   track: LibraryTrack;
+  sets: TagSets;
   onPlay: (r: SimilarResult) => void;
   onPending: (pending: QueueEntry | undefined) => void;
   onAdopt?: (r: SimilarResult) => void;
@@ -64,7 +66,7 @@ export function SimilarSection({
   const on = effectiveTags(synced.myTags, track.pending);
 
   const queue = async (tag: string) => {
-    const c = toggleTag(synced, track.pending, tag);
+    const c = setTags(synced, track.pending, addTags(on, [tag], sets)); // an energy or mood tag replaces the one there
     setBusy(true);
     const r = await send<{ error?: string }>("/api/rekordbox/queue", { [track.rbId!]: c.send });
     setBusy(false);
@@ -89,16 +91,16 @@ export function SimilarSection({
       ) : (
         <ul className="divide-y">
           {results.map((r) => (
-            <li key={r.id} className="flex items-center gap-2 py-1 text-sm">
+            <li key={r.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 py-1 text-sm">
               {r.scope !== "vinyl" && (
                 <Button variant="ghost" size="icon-sm" aria-label={`Play ${trackName(r)}`} onClick={() => onPlay(r)}>
                   <Play />
                 </Button>
               )}
-              <span className="min-w-0 flex-1 truncate">{trackName(r)}</span>
-              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{r.reason}</span>
+              <span className="min-w-0 flex-1 basis-40 truncate">{trackName(r)}</span>
+              <span className="max-w-full truncate text-xs text-muted-foreground tabular-nums">{r.reason}</span>
               {onAdopt && (
-                <Button variant="ghost" size="xs" onClick={() => onAdopt(r)}>Tags overnemen</Button>
+                <Button variant="ghost" size="xs" className="ml-auto shrink-0" onClick={() => onAdopt(r)}>Tags overnemen</Button>
               )}
             </li>
           ))}

@@ -16,20 +16,26 @@ import { plural, safeUrl, send, useJson } from "@/lib/client";
 import { TagChips } from "@/components/tag-editor";
 import { Fingerprint, FingerprintLegend } from "@/components/fingerprint";
 import { describeGlyph, type Compass } from "@/lib/fingerprint";
-import { recordTags, sides, vinylGlyph } from "@/lib/labels";
+import { recordTags, sides, vinylGlyph, withoutLegacy } from "@/lib/labels";
 import { usePrintQueue } from "@/lib/print-queue";
-import { toggleIn, withTag } from "@/lib/rekordbox";
-import type { TrackNote, Vinyl, VinylItem, VinylNote } from "@/lib/types";
+import { DEFAULT_TAG_SETS, toggleIn, withTag } from "@/lib/rekordbox";
+import type { TagSets, TrackNote, Vinyl, VinylItem, VinylNote } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const RPMS = [33, 45];
 
-export function Detail({ item, tags, compass = null, reload }: { item: VinylItem; tags: Record<string, string[]>; compass?: Compass | null; reload: () => void }) {
+export function Detail({ item, tags, sets, compass = null, reload }: { item: VinylItem; tags: Record<string, string[]>; sets: TagSets; compass?: Compass | null; reload: () => void }) {
   const [note, setNote] = useState<VinylNote>(item.note);
   const [openTrack, setOpenTrack] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
   const loading = useTracklist(item.id, !item.tracks, reload);
   const dirty = useRef(false);
+  // Once the tracklist arrives the engine has moved the old family/styles onto the tracks: take its track tags.
+  const [hadTracks, setHadTracks] = useState(!!item.tracks);
+  if (!hadTracks && item.tracks) {
+    setHadTracks(true);
+    setNote((n) => ({ ...withoutLegacy(n, item.tracks), tracks: item.note.tracks }));
+  }
 
   useEffect(() => {
     if (!dirty.current) return;
@@ -44,7 +50,7 @@ export function Detail({ item, tags, compass = null, reload }: { item: VinylItem
 
   const change = (patch: Partial<VinylNote>) => {
     dirty.current = true;
-    setNote((n) => ({ ...n, ...patch }));
+    setNote((n) => ({ ...withoutLegacy(n, item.tracks), ...patch }));
   };
   const setTrack = (pos: string, patch: Partial<TrackNote>) => change({ tracks: { ...note.tracks, [pos]: { ...note.tracks?.[pos], ...patch } } });
   const trackTags = (pos: string) => note.tracks?.[pos]?.tags ?? [];
@@ -119,7 +125,7 @@ export function Detail({ item, tags, compass = null, reload }: { item: VinylItem
               <Button variant="ghost" size="sm" aria-expanded={applying} onClick={() => setApplying(!applying)}>
                 <Tags /> Apply to all tracks
               </Button>
-              {applying && <TagChips compact vocab={tags} on={onAll} families={{}} onToggle={applyAll} />}
+              {applying && <TagChips compact vocab={tags} sets={sets} on={onAll} families={{}} onToggle={applyAll} />}
             </div>
           )}
           <ul className="space-y-1">
@@ -148,7 +154,7 @@ export function Detail({ item, tags, compass = null, reload }: { item: VinylItem
                   {mine.length > 0 && <p className="pl-10 text-xs text-muted-foreground">{mine.join(" · ")}</p>}
                   {openTrack === key && (
                     <div className="pb-2 pl-10">
-                      <TagChips compact vocab={tags} on={mine} families={{}} onToggle={(n, rv) => setTrack(t.position, { tags: toggleIn(mine, n, rv) })} />
+                      <TagChips compact vocab={tags} sets={sets} on={mine} families={{}} onToggle={(n, rv) => setTrack(t.position, { tags: toggleIn(mine, n, rv) })} />
                     </div>
                   )}
                 </li>
@@ -237,7 +243,7 @@ export function VinylView() {
       </ul>
       <Sheet open={!!selected} onOpenChange={(o) => !o && setOpenId(null)}>
         <SheetContent side="right" className="gap-0 overflow-y-auto p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl" initialFocus={false}>
-          {selected && <Detail key={selected.id} item={selected} tags={data?.tags ?? {}} compass={compass} reload={reload} />}
+          {selected && <Detail key={selected.id} item={selected} tags={data?.tags ?? {}} sets={data?.tagSets ?? DEFAULT_TAG_SETS} compass={compass} reload={reload} />}
         </SheetContent>
       </Sheet>
     </div>

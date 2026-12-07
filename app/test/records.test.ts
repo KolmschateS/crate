@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { soulseekQuery } from "@/lib/soulseek";
 import { haveIn, matchKey } from "@/lib/have";
-import { L7160, conditionText, familyBar, footerText, labelSlots, mainFamily, recordTags, rpmText, sides, trackMarks, vinylGlyph } from "@/lib/labels";
+import { L7160, conditionText, familyBar, footerText, labelSlots, mainFamily, recordTags, rpmText, sides, trackMarks, vinylGlyph, withoutLegacy } from "@/lib/labels";
 
 describe("soulseekQuery", () => {
   it("joins artist and album title", () => {
@@ -141,5 +141,16 @@ describe("L7160 labels", () => {
     expect(mainFamily({ house: 1, techno: 3 })).toBe("techno");
     expect(mainFamily({})).toBeUndefined();
     expect(recordTags({ tracks: { A1: { tags: ["house", "deep"] }, B1: { tags: ["deep", "acid"] }, B2: {} } })).toEqual(["house", "deep", "acid"]);
+  });
+});
+
+describe("withoutLegacy (vinyl note before a save)", () => {
+  const note = { family: "house", styles: ["deep"], rpm: { A: 33 }, tracks: { A1: { tags: ["house", "deep"] } } };
+  it("drops the old record-wide family and styles once the record has tracks", () => {
+    expect(withoutLegacy(note, [{ position: "A1" }])).toEqual({ rpm: { A: 33 }, tracks: { A1: { tags: ["house", "deep"] } } });
+  });
+  it("keeps them while the tracklist is unknown or empty (the engine has not moved them yet)", () => {
+    expect(withoutLegacy(note, null)).toEqual(note);
+    expect(withoutLegacy(note, [])).toEqual(note);
   });
 });

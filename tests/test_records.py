@@ -269,3 +269,11 @@ def test_note_replaces_one_release_note(capsys, monkeypatch, home):
 def test_like_and_note_reject_bad_bodies(capsys, monkeypatch, home, cmd):
     for bad in ("nope", "[]", '{"id": 1}', '{"id": "1", "liked": "yes", "note": 3}'):
         assert run(capsys, monkeypatch, home, cmd, stdin=bad)[0] == 1
+
+
+def test_migrate_keeps_family_and_styles_while_the_cached_tracklist_is_empty():
+    from crate.records import migrate
+
+    notes = {"5": {"family": "techno", "styles": ["dub"]}}
+    migrate(notes, {"5": {"tracks": []}})
+    assert notes["5"] == {"family": "techno", "styles": ["dub"]}

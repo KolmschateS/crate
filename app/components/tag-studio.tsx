@@ -9,7 +9,7 @@ import { SimilarSection, SuggestionChips, useRoute } from "@/components/similar"
 import { TagChips, TagEditor } from "@/components/tag-editor";
 import { Section, trackName } from "@/components/track-sheet";
 import { isTyping, send, useJson } from "@/lib/client";
-import { effectiveTags, rivals, setTags, toggleIn, vocabulary, withTag } from "@/lib/rekordbox";
+import { DEFAULT_TAG_SETS, effectiveTags, rivals, setTags, toggleIn, vocabulary, withTag } from "@/lib/rekordbox";
 import {
   LISTS, addTags, adoptTags, bumpToday, keyAction, neighbourSuggestions, parseVinylId, playheadLeft, smartLists, step, todayCount, withTrackTags,
   type KeyAction, type ListKey, type QueueItem, type TagCheck, type Today,
@@ -138,6 +138,7 @@ export function TagStudio() {
   const [currentKey, setCurrentKey] = useState<string | null>(null);
   const [vinylTags, setVinylTags] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false); // below xl the queue folds away above the track
   const audio = useRef<HTMLAudioElement>(null);
 
   const sync = page?.rekordbox;
@@ -154,7 +155,8 @@ export function TagStudio() {
   const vid = current ? parseVinylId(current.id) : null;
   const record = vid ? vinyl?.items.find((r) => r.id === vid.rid) : undefined;
   const track = current && !vid ? byId.get(current.id) : undefined;
-  const vocab = useMemo(() => vocabulary(sync?.tags ?? {}), [sync]);
+  const sets = sync?.tagSets ?? vinyl?.tagSets ?? DEFAULT_TAG_SETS;
+  const vocab = useMemo(() => vocabulary(sync?.tags ?? {}, sets), [sync, sets]);
   const vinylOf = (id: string) => {
     const v = parseVinylId(id);
     return vinylTags[id] ?? (v && vinyl?.items.find((r) => r.id === v.rid)?.note.tracks?.[v.pos]?.tags) ?? [];
@@ -204,9 +206,9 @@ export function TagStudio() {
   const adopt = (r: SimilarResult) => {
     const theirs = tagsOf(r.id);
     if (!theirs.length) return toast("Deze track heeft geen tags");
-    applyTags(adoptTags(on, theirs, vinyl && vid ? vinyl.tags : vocab));
+    applyTags(adoptTags(on, theirs, vinyl && vid ? vinyl.tags : vocab, sets));
   };
-  const acceptAll = () => applyTags(addTags(on, suggestions.map((s) => s.tag), vid ? vinyl?.tags ?? {} : vocab));
+  const acceptAll = () => applyTags(addTags(on, suggestions.map((s) => s.tag), sets));
   const ignore = async () => {
     if (!current?.check) return;
     const r = await send<{ error?: string }>("/api/sound/tagcheck", { id: current.id, ...current.check });
@@ -231,7 +233,8 @@ export function TagStudio() {
     if (a.type === "jump" && el && Number.isFinite(el.duration)) el.currentTime = el.duration * a.at;
     if (a.type === "seek" && el && Number.isFinite(el.duration)) el.currentTime = Math.min(el.duration, Math.max(0, el.currentTime + a.by));
     if (a.type === "family" && v.family?.[a.index]) applyTags(toggleIn(on, v.family[a.index], []));
-    if (a.type === "energy") applyTags(withTag(on, a.tag, rivals(v, "energy")));
+    const energy = a.type === "energy" ? sets.energy?.tags[a.index] : undefined;
+    if (energy) applyTags(withTag(on, energy, rivals(sets, energy)));
     if (a.type === "accept") acceptAll();
     if (a.type === "next" || a.type === "prev") setCurrentKey(step(items, current?.key ?? null, a.type === "next" ? 1 : -1));
   };
@@ -273,9 +276,10 @@ export function TagStudio() {
         </div>
       </div>
 
-      <div className="grid gap-8 lg:grid-cols-[15rem_minmax(0,1fr)_20rem]">
-        <nav aria-label="Queue" className="space-y-4 lg:sticky lg:top-16 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
-          <div className="flex flex-col gap-0.5">
+      {/* Three columns only from xl (1280 px): narrower, the middle column squeezed and its rows overlapped. */}
+      <div className="grid gap-8 md:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[15rem_minmax(0,1fr)_20rem]">
+        <nav aria-label="Queue" className="space-y-4 md:col-span-2 xl:sticky xl:top-16 xl:col-span-1 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto">
+          <div className="flex flex-col gap-0.5 max-xl:flex-row max-xl:flex-wrap">
             {LISTS.map((l) => (
               <button
                 key={l.key}
@@ -284,11 +288,14 @@ export function TagStudio() {
                 className={cn("flex h-8 items-center rounded-md px-2 text-left text-sm text-muted-foreground hover:bg-muted/50 hover:text-foreground", shown === l.key && "bg-muted font-medium text-foreground")}
               >
                 <span className="flex-1">{l.label}</span>
-                <span className="text-xs tabular-nums">{lists[l.key].length.toLocaleString("en")}</span>
+                <span className="text-xs tabular-nums max-xl:ml-2">{lists[l.key].length.toLocaleString("en")}</span>
               </button>
             ))}
+            <Button variant="ghost" size="sm" className="xl:hidden" aria-expanded={queueOpen} onClick={() => setQueueOpen(!queueOpen)}>
+              {queueOpen ? "Verberg lijst" : `Toon lijst (${items.length.toLocaleString("en")})`}
+            </Button>
           </div>
-          <ul className="border-t pt-2 max-lg:max-h-64 max-lg:overflow-y-auto">
+          <ul className={cn("border-t pt-2 max-xl:max-h-64 max-xl:overflow-y-auto", !queueOpen && "max-xl:hidden")}>
             {page && !items.length && <li className="px-2 py-6 text-center text-sm text-muted-foreground">Nothing to tag here.</li>}
             {items.map((i) => (
               <li key={i.key}>
@@ -323,6 +330,7 @@ export function TagStudio() {
               <SimilarSection
                 key={current.id}
                 track={track ?? { id: current.id }}
+                sets={sets}
                 onPlay={play}
                 onPending={() => {}}
                 onAdopt={adopt}
@@ -336,17 +344,17 @@ export function TagStudio() {
         <aside aria-label="Tags" className="min-w-0 space-y-6">
           {current && track?.rbId && sync && (
             <Section title="Tags">
-              <TagEditor key={track.id} track={track} tags={sync.tags} families={sync.families} onPending={(p) => onPending(track.id, p)} />
+              <TagEditor key={track.id} track={track} tags={sync.tags} sets={sets} families={sync.families} onPending={(p) => onPending(track.id, p)} />
             </Section>
           )}
           {current && vid && (
             <Section title="Tags">
-              <TagChips vocab={vinyl?.tags ?? {}} on={on} families={sync?.families ?? {}} disabled={busy} onToggle={(n, rv) => applyTags(toggleIn(on, n, rv))} />
+              <TagChips vocab={vinyl?.tags ?? {}} sets={sets} on={on} families={sync?.families ?? {}} disabled={busy} onToggle={(n, rv) => applyTags(toggleIn(on, n, rv))} />
             </Section>
           )}
           {current && (
             <Section title="Suggesties">
-              <SuggestionChips suggestions={suggestions} on={on} disabled={busy} onAdd={(t) => applyTags(addTags(on, [t], vid ? vinyl?.tags ?? {} : vocab))} />
+              <SuggestionChips suggestions={suggestions} on={on} disabled={busy} onAdd={(t) => applyTags(addTags(on, [t], sets))} />
               {vid && record?.styles.length ? <p className="text-xs text-muted-foreground">Discogs: {record.styles.join(" · ")}</p> : null}
               {suggestions.some((s) => !on.includes(s.tag)) ? (
                 <Button variant="secondary" size="sm" disabled={busy} onClick={acceptAll}>Neem suggesties over</Button>

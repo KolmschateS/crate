@@ -8,7 +8,7 @@ import * as vinyl from "@/app/api/vinyl/route";
 import * as note from "@/app/api/vinyl/note/route";
 import * as jobs from "@/app/api/jobs/route";
 import { DEFAULT_FAMILIES } from "@/lib/families";
-import { COLOR_HEX } from "@/lib/rekordbox";
+import { COLOR_HEX, DEFAULT_TAG_SETS } from "@/lib/rekordbox";
 
 let fx: ReturnType<typeof makeFixture>;
 beforeEach(() => {
@@ -114,6 +114,7 @@ describe("vinyl", () => {
     const d = await (await vinyl.GET()).json();
     expect(d.tags.family).toEqual(["house", "techno"]);
     expect(d.tags.energy).toEqual(["e1", "e2", "e3", "e4", "e5"]);
+    expect(d.tagSets).toEqual(DEFAULT_TAG_SETS);
     expect(d.items[0]).toMatchObject({ families: { house: 2, techno: 1 }, condition: { media: "Mint (M)", sleeve: null }, discogsNotes: "hi" });
   });
   it("passes the frozen compass for the fingerprints, null before crate compass ran", async () => {
@@ -140,6 +141,9 @@ describe("vinyl note", () => {
   });
   it("accepts an empty note", async () => {
     expect((await put({ id: "1", note: {} })).status).toBe(200);
+  });
+  it("accepts a track without a Discogs position (Tag tab id vinyl:<rid>:)", async () => {
+    expect((await put({ id: "1", note: { tracks: { "": { tags: ["house"] } } } })).status).toBe(200);
   });
   it("rejects bad fields without calling the engine", async () => {
     for (const n of [

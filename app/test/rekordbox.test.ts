@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { effectiveTags, familyOf, isPendingTag, rivals, setRating, toggleIn, toggleTag, vocabulary, withTag } from "@/lib/rekordbox";
+import { DEFAULT_TAG_SETS, effectiveTags, familyOf, isPendingTag, rivals, setRating, toggleIn, toggleTag, vocabulary, withTag } from "@/lib/rekordbox";
 
 const FAMILIES = { house: { color: "Yellow", symbol: "▲" }, techno: { color: "Blue", symbol: "●" } };
 const t = { myTags: ["house", "deep"], rating: 3 };
@@ -43,24 +43,37 @@ describe("tag editor data flow", () => {
 });
 
 describe("vocabulary", () => {
-  const synced = { family: ["house"], style: ["deep", "dark"] };
-  it("shows Crate's groups before the first write creates them, skipping names another group uses", () => {
-    const v = vocabulary(synced);
-    expect(Object.keys(v)).toEqual(["family", "style", "energy", "mood", "mix"]);
+  // Rekordbox allows 4 categories: the tag sets live in "use" and "sound" (settings `tagSets`).
+  const synced = { family: ["house"], style: ["deep"], sound: ["vocal", "dark"], use: ["opener", "e1"] };
+  it("shows each tag set as its own row, before the first write adds its tags", () => {
+    const v = vocabulary(synced, DEFAULT_TAG_SETS);
+    expect(Object.keys(v)).toEqual(["family", "style", "sound", "use", "energy", "mood", "mix"]);
     expect(v.energy).toEqual(["e1", "e2", "e3", "e4", "e5"]);
-    expect(v.mood).toEqual(["neutral", "bright"]);
+    expect(v.mood).toEqual(["dark", "neutral", "bright"]);
     expect(v.mix).toEqual(["tool", "track", "long intro", "long outro"]);
   });
-  it("uses the synced groups once they exist", () => {
-    const v = vocabulary({ ...synced, energy: ["e1", "e2", "e3", "e4", "e5"], mood: ["dark2"] });
-    expect(v.energy).toEqual(["e1", "e2", "e3", "e4", "e5"]);
-    expect(v.mood).toEqual(["dark2", "neutral", "bright"]);
+  it("leaves the set tags out of the category they live in", () => {
+    const v = vocabulary(synced, DEFAULT_TAG_SETS);
+    expect(v.sound).toEqual(["vocal"]);
+    expect(v.use).toEqual(["opener"]);
   });
-  it("makes energy and mood one-of, the other groups many-of", () => {
-    const v = vocabulary(synced);
-    expect(rivals(v, "energy")).toEqual(v.energy);
-    expect(rivals(v, "family")).toEqual([]);
-    expect(rivals(v, "mix")).toEqual([]);
+  it("is unchanged when applied twice", () => {
+    const v = vocabulary(synced, DEFAULT_TAG_SETS);
+    expect(vocabulary(v, DEFAULT_TAG_SETS)).toEqual(v);
+  });
+});
+
+describe("rivals per tag set", () => {
+  it("makes the tags of a one-of set rivals, other tags none", () => {
+    expect(rivals(DEFAULT_TAG_SETS, "e3")).toEqual(["e1", "e2", "e3", "e4", "e5"]);
+    expect(rivals(DEFAULT_TAG_SETS, "bright")).toEqual(["dark", "neutral", "bright"]);
+    expect(rivals(DEFAULT_TAG_SETS, "tool")).toEqual([]);
+    expect(rivals(DEFAULT_TAG_SETS, "house")).toEqual([]);
+  });
+  it("matches by set membership, not by the row or category a tag shows in", () => {
+    const sets = { ...DEFAULT_TAG_SETS, mood: { ...DEFAULT_TAG_SETS.mood, oneOf: false } };
+    expect(rivals(sets, "dark")).toEqual([]);
+    expect(rivals(DEFAULT_TAG_SETS, "vocal")).toEqual([]); // a user's own tag in "sound" stays many-of
   });
 });
 

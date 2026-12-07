@@ -12,9 +12,10 @@ from crate.cli import main
 VOCAB = {"family": ["house", "techno"], "style": ["deep", "dub", "hypnotic", "peak"], "sound": ["vocal"], "use": []}
 
 
-def home(tmp_path, tracks, sets=None, playlists=None, vectors=None):
-    """A crate home: tracks [{id, bpm, key, dur, tags}] in library.json and rekordbox.json, optional sets.json,
-    Rekordbox playlists and sound vectors {id: [..]}. Returns the loaded settings."""
+def home(tmp_path, tracks, sets=None, playlists=None, vectors=None, styles=None, **extra):
+    """A crate home: tracks [{id, bpm, key, dur, tags (default ["house"])}] in library.json and rekordbox.json,
+    optional sets.json, Rekordbox playlists, sound vectors {id: [..]} and Discogs styles {id: [[style, p]]}; `extra`
+    goes into settings.json. Returns the loaded settings."""
     crate = tmp_path / "crate"
     crate.mkdir()
     lib, rb = {}, {}
@@ -22,7 +23,7 @@ def home(tmp_path, tracks, sets=None, playlists=None, vectors=None):
         p = f"/m/{t['id']}.aiff"
         lib[t["id"]] = {"id": t["id"], "path": p, "artist": "A", "title": t["id"], "bpm": "", "key": "",
                         "duration": t.get("dur", 300)}  # fmt: skip
-        rb[f"r{t['id']}"] = {"path": p, "myTags": t.get("tags", []), "bpm": t.get("bpm"), "key": t.get("key")}
+        rb[f"r{t['id']}"] = {"path": p, "myTags": t.get("tags", ["house"]), "bpm": t.get("bpm"), "key": t.get("key")}
     (crate / "library.json").write_text(json.dumps({"tracks": lib}))
     (crate / "rekordbox.json").write_text(json.dumps({"tracks": rb, "tags": VOCAB, "playlists": playlists or []}))
     if sets:
@@ -34,9 +35,13 @@ def home(tmp_path, tracks, sets=None, playlists=None, vectors=None):
         v = np.array([vectors[i] for i in ids], np.float32)
         np.save(d / "vectors.npy", v / np.linalg.norm(v, axis=1, keepdims=True))
         (d / "index.json").write_text(json.dumps({i: {"row": n} for n, i in enumerate(ids)}))
+    if styles:
+        d = crate / "audio" / "effnet"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "styles.json").write_text(json.dumps(styles))
     s = {"sources": [], "library": str(tmp_path / "lib"), "quarantine": str(tmp_path / "q"),
          "state": str(crate / "state.json"), "libraryIndex": str(crate / "library.json"),
-         "cache": str(crate / "cache"), "rekordboxIndex": str(crate / "rekordbox.json")}  # fmt: skip
+         "cache": str(crate / "cache"), "rekordboxIndex": str(crate / "rekordbox.json"), **extra}  # fmt: skip
     (tmp_path / "settings.json").write_text(json.dumps(s))
     return settings.load(tmp_path / "settings.json")
 
@@ -73,8 +78,8 @@ def test_validate_clamps_and_drops_unknown_tags():
         {
             "name": " Opening ",
             "date": "2026-13-40",
-            "durationMin": 9999,
-            "bpm": {"start": 20, "end": 128, "curve": [[1.5, 128], [0, 122], "x", [0.5, 300]]},
+            "durationMin": 360,
+            "bpm": {"start": 122, "end": 128, "curve": [[1.5, 128], [0, 122], "x", [0.5, 300]]},
             "energy": {"curve": [[0, 0], [1, 9]]},
             "families": {"house": 2, "disco": 1},
             "styles": {"include": ["deep", "nope"], "avoid": ["peak"]},
@@ -86,13 +91,13 @@ def test_validate_clamps_and_drops_unknown_tags():
         {"house", "techno", "deep", "peak", "dark"},
     )
     assert err is None
-    assert c["name"] == "Opening" and "date" not in c and c["durationMin"] == 480
-    assert c["bpm"] == {"start": 60, "end": 128, "curve": [[0, 122], [0.5, 200], [1, 128]]}
+    assert c["name"] == "Opening" and "date" not in c and c["durationMin"] == 360
+    assert c["bpm"] == {"start": 122, "end": 128, "curve": [[0, 122], [0.5, 200], [1, 128]]}
     assert c["energy"] == {"curve": [[0, 1], [1, 5]]}
     assert c["families"] == {"house": 1}
     assert c["styles"] == {"include": ["deep"], "avoid": ["peak"]}
     assert "mood" not in c and c["avoidVocals"] is True and c["reference"] == "Spatkauf"
-    assert sum(c["sections"].values()) == 480 and c["sections"]["middle"] == 192
+    assert sum(c["sections"].values()) == 360 and c["sections"]["middle"] == 144
 
 
 def test_validate_fills_default_sections_and_rejects_missing_essentials():
@@ -109,7 +114,9 @@ def test_gig_check_cli_prints_constraints_or_error(tmp_path, capsys, monkeypatch
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"durationMin": 60, "bpm": {"start": 122, "end": 128},
                                                                 "styles": {"include": ["deep", "e3", "zz"]}})))  # fmt: skip
     assert main(["gig-check", "--settings", str(tmp_path / "settings.json")]) == 0
-    assert json.loads(capsys.readouterr().out)["constraints"]["styles"]["include"] == ["deep", "e3"]
+    out = json.loads(capsys.readouterr().out)
+    assert out["constraints"]["styles"]["include"] == ["deep", "e3"]
+    assert out["given"] == ["durationMin", "bpm", "styles"]
     monkeypatch.setattr("sys.stdin", io.StringIO("{}"))
     assert main(["gig-check", "--settings", str(tmp_path / "settings.json")]) == 1
     assert json.loads(capsys.readouterr().out) == {"error": "durationMin must be a number"}
@@ -153,7 +160,9 @@ def test_follows_the_bpm_curve(tmp_path):
 
 
 def test_follows_the_energy_curve_and_ignores_unknown_energy(tmp_path):
-    tracks = [{"id": f"e{e}{n}", "bpm": 124, "key": "8A", "tags": [f"e{e}"]} for e in range(1, 6) for n in range(3)]
+    tracks = [
+        {"id": f"e{e}{n}", "bpm": 124, "key": "8A", "tags": ["house", f"e{e}"]} for e in range(1, 6) for n in range(3)
+    ]
     cfg = home(tmp_path, tracks + [{"id": "plain", "bpm": 124, "key": "8A"}])
     _, s = built(cfg, con(durationMin=45, energy={"curve": [[0, 1], [1, 5]]}))
     es = [int(t["id"][1]) for t in s["tracks"] if t["id"] != "plain"]
@@ -169,7 +178,7 @@ def test_transitions_mix_by_camelot_and_bpm(tmp_path):
 
 
 def test_alternatives_and_why_per_slot(tmp_path):
-    cfg = home(tmp_path, [{"id": f"t{i}", "bpm": 124, "key": "8A", "tags": ["deep"]} for i in range(20)])
+    cfg = home(tmp_path, [{"id": f"t{i}", "bpm": 124, "key": "8A", "tags": ["house", "deep"]} for i in range(20)])
     _, s = built(cfg, con(durationMin=20, styles={"include": ["deep"], "avoid": []}))
     ids = {t["id"] for t in s["tracks"]}
     for t in s["tracks"]:
@@ -215,7 +224,7 @@ def test_avoids_tracks_from_the_last_three_gigs(tmp_path):
         {"id": "h", "name": "2026-07-01 club", "parentId": "g", "kind": "list", "trackIds": ["rr3"]},
     ]
     good = [{"id": f"f{i}", "bpm": 124, "key": "8A"} for i in range(4)]
-    worn = [{"id": i, "bpm": 124, "key": "8A", "tags": ["deep"]} for i in ("old", "r1", "r2", "r3")]
+    worn = [{"id": i, "bpm": 124, "key": "8A", "tags": ["house", "deep"]} for i in ("old", "r1", "r2", "r3")]
     cfg = home(tmp_path, good + worn, sets, playlists)
     _, s = built(cfg, con(durationMin=25, styles={"include": ["deep"], "avoid": []}))
     ids = [t["id"] for t in s["tracks"]]
@@ -268,3 +277,113 @@ def test_build_rejects_bad_constraints(tmp_path):
 def test_build_without_usable_tracks_errors(tmp_path, pool):
     cfg = home(tmp_path, pool)
     assert "BPM" in gig.build(cfg, {"constraints": con()})["error"]
+
+
+# --- sanity, style and partial plans -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("over", "message"),
+    [
+        ({"bpm": {"start": 122, "end": 12128}}, "BPM end 12128 looks wrong"),
+        ({"bpm": {"start": 20, "end": 124}}, "BPM start 20 looks wrong"),
+        ({"bpm": {"start": 100, "end": 160}}, "BPM 100 → 160 changes more than 40"),
+        ({"durationMin": 9999}, "Duration 9999 min looks wrong"),
+        ({"durationMin": 5}, "Duration 5 min looks wrong"),
+    ],
+)
+def test_validate_rejects_numbers_that_look_wrong(over, message):
+    c, err = gig.validate({"durationMin": 60, "bpm": {"start": 122, "end": 128}, **over}, set())
+    assert c is None and err.startswith(message), err
+
+
+def test_split_never_goes_negative_and_rounds_into_the_largest_section():
+    out = gig.split({"opener": 1, "start": 1, "end": 1}, 11)
+    assert sum(out.values()) == 11 and min(out.values()) >= 0 and out["middle"] == 0
+    assert gig.split(None, 60)["middle"] == 24
+
+
+def test_untagged_tracks_use_their_discogs_styles_and_unknown_genres_are_never_planned(tmp_path):
+    tracks = [{"id": f"{x}{i}", "bpm": 124, "key": "8A", "tags": []} for x in ("u", "pop", "none", "min", "weak")
+              for i in range(6)]  # fmt: skip
+    styles = {f"u{i}": [["Dub Techno", 0.6]] for i in range(6)} | {f"pop{i}": [["Pop Rock", 0.8]] for i in range(6)}
+    styles |= {f"min{i}": [["Techno", 0.5], ["Minimal", 0.4]] for i in range(6)}
+    styles |= {f"weak{i}": [["Techno", 0.2]] for i in range(6)}
+    cfg = home(tmp_path, tracks, styles=styles)
+    _, s = built(cfg, con(durationMin=30, styles={"include": ["dub"], "avoid": ["minimal"]}))
+    assert s["tracks"] and all(t["id"][0] == "u" for t in s["tracks"]), [t["id"] for t in s["tracks"]]
+    assert "dub" in s["tracks"][0]["why"]
+
+
+def test_only_the_asked_families_are_planned(tmp_path):
+    tracks = [{"id": f"h{i}", "bpm": 124, "key": "8A", "tags": ["house"]} for i in range(10)]
+    tracks += [{"id": f"t{i}", "bpm": 124, "key": "8A", "tags": []} for i in range(10)]
+    cfg = home(tmp_path, tracks, styles={f"t{i}": [["Deep Techno", 0.5]] for i in range(10)})
+    _, s = built(cfg, con(durationMin=30, families={"techno": 1}))
+    assert all(t["id"][0] == "t" for t in s["tracks"])
+
+
+def test_no_vocals_skips_own_inferred_and_vocal_style_tracks(tmp_path):
+    tracks = [{"id": f"c{i}", "bpm": 124, "key": "8A", "tags": ["techno"]} for i in range(6)]
+    tracks += [{"id": f"v{i}", "bpm": 124, "key": "8A", "tags": ["techno", "vocal"]} for i in range(6)]
+    tracks += [{"id": f"s{i}", "bpm": 124, "key": "8A", "tags": []} for i in range(6)]
+    tracks += [{"id": f"x{i}", "bpm": 124, "key": "8A", "tags": ["techno"]} for i in range(6)]
+    styles = {f"s{i}": [["Techno", 0.5], ["Vocal", 0.4]] for i in range(6)}
+    styles |= {f"x{i}": [["Techno", 0.6], ["Soul", 0.35]] for i in range(6)}
+    cfg = home(tmp_path, tracks, styles=styles)
+    _, s = built(cfg, con(durationMin=30, avoidVocals=True))
+    assert s["tracks"] and all(t["id"][0] == "c" for t in s["tracks"]), [t["id"] for t in s["tracks"]]
+
+
+def test_include_styles_win_over_a_closer_bpm(tmp_path):
+    tracks = [{"id": f"d{i}", "bpm": 127, "key": "8A", "tags": ["house", "deep"]} for i in range(8)]
+    tracks += [{"id": f"p{i}", "bpm": 124, "key": "8A", "tags": ["house"]} for i in range(8)]
+    cfg = home(tmp_path, tracks)
+    _, s = built(cfg, con(durationMin=20, styles={"include": ["deep"], "avoid": []}))
+    assert all(t["id"][0] == "d" for t in s["tracks"])
+
+
+def test_too_few_tracks_keep_the_best_partial_plan(tmp_path):
+    cfg = home(tmp_path, [{"id": f"t{i}", "bpm": 124, "key": "8A"} for i in range(3)])
+    out, s = built(cfg, con(durationMin=60))
+    assert sorted(t["id"] for t in s["tracks"]) == ["t0", "t1", "t2"] and out["tracks"] == 3
+
+
+def test_a_plan_without_tracks_errors_and_keeps_the_set(tmp_path):
+    cfg = home(tmp_path, [{"id": f"t{i}", "bpm": 124, "key": "8A"} for i in range(12)])
+    out, first = built(cfg, con(durationMin=20))
+    first["tracks"][0]["locked"] = True
+    from crate import sets
+
+    sets.save_set(cfg, {"id": out["id"], **{k: first[k] for k in ("name", "date", "tracks")}})
+    before = (cfg["state"].parent / "sets.json").read_text()
+    err = gig.build(cfg, {"constraints": con(durationMin=20, families={"techno": 1}), "id": out["id"]})
+    assert err["error"].startswith("No library tracks fit"), err
+    assert (cfg["state"].parent / "sets.json").read_text() == before
+
+
+def test_regenerate_skips_the_tracks_swapped_out_of_the_set(tmp_path):
+    cfg = home(tmp_path, [{"id": f"t{i}", "bpm": 124, "key": "8A"} for i in range(20)])
+    out, first = built(cfg, con(durationMin=20))
+    gone = [t["id"] for t in first["tracks"]]
+    from crate import sets
+
+    sets.save_set(cfg, {"id": out["id"], **{k: first[k] for k in ("name", "date", "tracks")}, "excluded": gone})
+    _, again = built(cfg, con(durationMin=20), id=out["id"])
+    assert not {t["id"] for t in again["tracks"]} & set(gone) and again["excluded"] == gone
+
+
+def test_gigs_lists_an_exported_set_once(tmp_path):
+    sets = {"s1": {"name": "Paradiso", "date": "2026-10-03", "tracks": []}}
+    playlists = [
+        {"id": "g", "name": "02 Gigs", "parentId": "root", "kind": "folder", "trackIds": []},
+        {"id": "h", "name": "2026-10-03 Paradiso", "parentId": "g", "kind": "folder", "trackIds": []},
+    ]
+    cfg = home(tmp_path, [{"id": "a", "bpm": 124}], sets, playlists)
+    assert [(g["name"], g.get("set")) for g in gig.gigs(cfg)] == [("Paradiso", "s1")]
+
+
+def test_plans_without_an_energy_tag_set(tmp_path):
+    mood = {"category": "sound", "tags": ["dark"], "oneOf": True}
+    cfg = home(tmp_path, [{"id": f"t{i}", "bpm": 124, "key": "8A"} for i in range(12)], tagSets={"mood": mood})
+    assert built(cfg, con(durationMin=20))[1]["tracks"]

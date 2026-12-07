@@ -235,6 +235,10 @@ def test_set_export_writes_an_owned_gig_folder_in_section_and_set_order(copy, cf
     assert all(pid in owned for pid, p in after.items() if p["parent"] == folder)
     for pid, p in before.items():  # every playlist that was there survives unchanged (the user's 02 Gigs included)
         assert after[pid]["name"] == p["name"] and after[pid]["ids"] == p["ids"]
+    # Only this set's folder is written: no genre lists, tags, colours or other playlists.
+    new = {pid for pid in after if pid not in before}
+    assert new - {gigs} == {folder} | {pid for pid, p in after.items() if p["parent"] == folder}
+    assert "tags" not in out and "colors" not in out and out["folder"] == "02 Gigs/2026-12-31 Test gig"
 
     # A re-export replaces Crate's own copy; a later write keeps exporting the set.
     sets.save_set(settings.load(cfg), body(id=sid, name="Test gig", date="2026-12-31", tracks=SET_TRACKS[:2]))
@@ -247,6 +251,18 @@ def test_set_export_writes_an_owned_gig_folder_in_section_and_set_order(copy, cf
         ("opener", [cid["l0"]]),
         ("middle", [cid["l3"]]),
     ]
+
+
+def test_set_export_checks_the_set_and_rekordbox_before_a_backup(cfg, capsys, monkeypatch, tmp_path):
+    (tmp_path / "pioneer" / "master.db").write_text("")
+    assert run(capsys, monkeypatch, "set-export", "--settings", cfg, "--id", "nope") == (
+        1,
+        {"error": "Unknown set: nope"},
+    )
+    monkeypatch.setattr(rw, "running", lambda src: ["rekordbox"])
+    code, out = run(capsys, monkeypatch, "set-export", "--settings", cfg, "--id", save(cfg))
+    assert code == 1 and out["error"].startswith("Close Rekordbox first")
+    assert not (tmp_path / "backups").exists()
 
 
 @needs_snapshot

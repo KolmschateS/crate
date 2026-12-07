@@ -506,6 +506,14 @@ def rebuild(db, wanted, state):
     for pid in deletable(existing, owned):
         db.delete_playlist(db.get_playlist(ID=pid))
     owned &= {p.ID for p in db.get_playlist().all()}
+    created = create(db, wanted, owned)
+    state["ids"] = sorted(owned)
+    return created
+
+
+def create(db, wanted, owned):
+    """Create `wanted` (as plan() returns it) as playlists Crate owns (`owned` is updated); a name a user's list has
+    is skipped. Returns how many were created."""
     content = {str(c.ID): c for c in db.get_content().all()}
     created = 0
     for p in wanted:
@@ -519,7 +527,6 @@ def rebuild(db, wanted, state):
         for cid in p["ids"]:
             db.add_to_playlist(pl, content[cid])
         created += 1
-    state["ids"] = sorted(owned)
     return created
 
 
@@ -554,9 +561,8 @@ def write(cfg, export=None):
         genres, new_genres = apply_genres(db, content, cfg["families"]) if cfg["writeGenre"] else (0, [])
         tracks = {str(r["ID"]): rekordbox.track(r) for r in content}
         wanted = plan(tracks, rekordbox.vocabulary(db), cfg["families"], cfg["library"])
-        by_path = {rekordbox.nfc(t["path"]): cid for cid, t in tracks.items() if t["path"]}
         library = rekordbox.library_tracks(cfg)
-        cid_of = {i: by_path[p] for i, t in library.items() if (p := rekordbox.nfc(t.get("path") or "")) in by_path}
+        cid_of = content_ids(tracks, library)
         gigs, missing = gig_lists(sets, state["sets"], views, cid_of)
         folders = [f"{sets[i]['date']} {sets[i]['name']}" for i in state["sets"]]
         if foreign := foreign_folder(db, folders, set(state.get("ids", []))):
@@ -592,5 +598,71 @@ def write(cfg, export=None):
         "duplicates": duplicates,
         "sets": len(state["sets"]),
         "waitingForImport": waiting(cfg),
-        "notInRekordbox": [{"id": i, **{k: library.get(i, {}).get(k) for k in ("artist", "title")}} for i in missing],
+        "notInRekordbox": not_in_rekordbox(missing, library),
+    }
+
+
+def content_ids(tracks, library):
+    """Library id -> Rekordbox content id, by path (tracks: content id -> rekordbox.track())."""
+    by_path = {rekordbox.nfc(t["path"]): cid for cid, t in tracks.items() if t["path"]}
+    return {i: by_path[p] for i, t in library.items() if (p := rekordbox.nfc(t.get("path") or "")) in by_path}
+
+
+def not_in_rekordbox(missing, library):
+    return [{"id": i, **{k: library.get(i, {}).get(k) for k in ("artist", "title")}} for i in missing]
+
+
+def export_set(cfg, sid):
+    """Writes only set `sid` as `02 Gigs/<date> <name>`, replacing Crate's earlier copy of that folder, and keeps
+    exporting it on later writes: no tags, ratings, colours, genres or other playlists. Same checks as write()."""
+    src = cfg["rekordbox"]
+    if names := running(src):
+        return not_closed(names)
+    if not (src / "master.db").exists():
+        return {"error": f"Rekordbox library not found: {src / 'master.db'}"}
+    sets = load(sets_path(cfg)).get("sets", {})
+    if sid not in sets:
+        return {"error": f"Unknown set: {sid}"}
+    _, owned_file = files(cfg)
+    state, before = load(owned_file), load(owned_file)
+    state["sets"] = [i for i in dict.fromkeys([*state.get("sets", []), sid]) if i in sets]
+    folder = f"{sets[sid]['date']} {sets[sid]['name']}"
+    name = backup(src, cfg["rekordboxBackups"], owned_file)
+    db = rekordbox.open_db(src / "master.db")
+    try:
+        owned = set(state.get("ids", []))
+        if foreign_folder(db, [folder], owned):
+            return {"error": f'Rekordbox already has a "{GIGS}/{folder}" that Crate did not make; rename it or the set'}
+        gigs = db.get_playlist(ParentID="root", Name=GIGS, Attribute=1).first()
+        existing = [{"ID": p.ID, "ParentID": p.ParentID, "Attribute": p.Attribute} for p in db.get_playlist().all()]
+        todo = [p.ID for p in db.get_playlist(ParentID=gigs.ID, Name=folder).all()] if gigs else []
+        below = set(todo)
+        while todo:
+            kids = [p["ID"] for p in existing if p["ParentID"] == todo.pop()]
+            below.update(kids)
+            todo += kids
+        for pid in deletable(existing, owned):
+            if pid in below:
+                db.delete_playlist(db.get_playlist(ID=pid))
+        owned &= {p.ID for p in db.get_playlist().all()}
+        library = rekordbox.library_tracks(cfg)
+        tracks = {str(r["ID"]): rekordbox.track(r) for r in rekordbox.rows(db)}
+        lists, missing = gig_lists(sets, [sid], {}, content_ids(tracks, library))
+        playlists = create(db, lists, owned)
+        state["ids"] = sorted(owned)
+        save(owned_file, state)  # before the commit, as in write()
+        try:
+            db.commit()
+        except BaseException:
+            save(owned_file, before)
+            raise
+    finally:
+        db.close()
+    rekordbox.sync(cfg)
+    return {
+        "ok": True,
+        "backup": name,
+        "folder": f"{GIGS}/{folder}",
+        "playlists": playlists,
+        "notInRekordbox": not_in_rekordbox(missing, library),
     }

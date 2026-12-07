@@ -133,7 +133,7 @@ export type LibraryPage = {
   total: number; tracks: LibraryTrack[]; genres: string[]; formats: string[]; indexed: boolean; updatedAt?: string; rekordbox?: RekordboxStatus | null; compass?: Compass | null;
   facets?: Facets; playlists?: PlaylistNode[];
 };
-/** views.json: saved Library views; `trackIds` (Rekordbox content ids) is the snapshot the 04 Crates export writes. */
+/** views.json: saved Library views; `trackIds` (library ids of tracks Rekordbox has) is the snapshot the 04 Crates export writes. */
 export type SavedView = { name: string; filters: Filters; sort: Sort; exportToRekordbox: boolean; trackIds: string[]; updatedAt: string };
 export type Views = { views: Record<string, SavedView> };
 

@@ -128,7 +128,9 @@ def main(argv=None):
         "set-save", help="create or update a gig set from stdin ({id?, name, date, description, tracks})"
     )
     sd = sub.add_parser("set-delete", help="remove a gig set")
-    se = sub.add_parser("set-export", help="back up master.db, then write as rekordbox-write does, with this set too")
+    se = sub.add_parser(
+        "set-export", help="back up master.db, then write only this set (02 Gigs/<date> <name>); later writes keep it"
+    )
     for p in (sd, se):
         p.add_argument("--id", required=True)
     gc = sub.add_parser("gig-context", help="what Claude sees to read a gig description: tag names, BPM range, gigs")
@@ -172,7 +174,7 @@ def main(argv=None):
     set_commands = {
         "set-save": lambda cfg: sets.save_set(cfg, read_json_stdin()),
         "set-delete": lambda cfg: sets.delete_set(cfg, args.id),
-        "set-export": lambda cfg: rekordbox_write.write(cfg, args.id),
+        "set-export": lambda cfg: rekordbox_write.export_set(cfg, args.id),
         "views-export": rekordbox_write.write,
         "gig-context": gig.context,
         "gig-check": lambda cfg: gig.check(cfg, read_json_stdin()),

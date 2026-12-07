@@ -3,7 +3,8 @@
 `context` is all Claude sees of the library: tag names, the BPM range and past gig names and dates. `build` fills the
 duration slot by slot with a beam search over the library, following the BPM and energy curves, mixing by Camelot key,
 preferring the asked-for tags (and the sound of a reference gig, when tracks are analysed), and skipping the tracks of
-the last three gigs."""
+the last three gigs and those swapped out of the set. Only tracks of an asked-for family are planned (any family when
+none is asked): a track's own My Tags, or for a track without a family tag the tags its Discogs styles map to."""
 
 import re
 from datetime import date
@@ -15,14 +16,24 @@ from crate.audio import camelot, load_json
 
 SECTIONS = sets.SECTIONS
 SPLIT = (0.1, 0.2, 0.4, 0.2, 0.1)  # default share of the duration per section
-DURATION = (10, 480)  # minutes
+DURATION = (10, 360)  # minutes
 BPM = (60, 200)
+BPM_CHANGE = 40  # most the BPM may move from start to end
 GIGS_FOLDER = "02 Gigs"
 DATED = re.compile(r"(\d{4}-\d{2}-\d{2})\s+(.+)")
 RECENT = 3  # the last gigs whose tracks are skipped
 BEAM = 8
 ALTS = 5
 VOCAL = "vocal"
+INCLUDE = 3  # score per asked-for style a track has: beats a few BPM off
+MIN_STYLE = 0.3  # Discogs style probability a track's inferred tags need
+# Discogs styles that are mostly sung: a track with one counts as vocal.
+VOCAL_STYLES = {
+    "Vocal", "Ballad", "Chanson", "Schlager", "Volksmusik", "Europop", "Dance-pop", "Synth-pop", "K-pop", "J-pop",
+    "Indie Pop", "Pop Rock", "Soft Rock", "Brit Pop", "Soul", "Neo Soul", "Contemporary R&B", "RnB/Swing",
+    "Rhythm & Blues", "New Jack Swing", "Gospel", "Pop Rap", "Gangsta", "Cloud Rap", "Trap", "Conscious", "Boom Bap",
+    "Reggaeton", "Dancehall", "Ragga", "Country", "Folk", "Doo Wop",
+}  # fmt: skip
 
 
 def num(v):
@@ -55,13 +66,20 @@ def validate(body, vocab):
     b = body.get("bpm")
     if not (isinstance(b, dict) and num(b.get("start")) is not None and num(b.get("end")) is not None):
         return None, "bpm must have a start and end"
-    minutes = round(clamp(body["durationMin"], *DURATION))
+    for k in ("start", "end"):
+        if not BPM[0] <= b[k] <= BPM[1]:
+            return None, f"BPM {k} {b[k]:g} looks wrong (use {BPM[0]}–{BPM[1]})"
+    if abs(b["end"] - b["start"]) > BPM_CHANGE:
+        return None, f"BPM {b['start']:g} → {b['end']:g} changes more than {BPM_CHANGE} in one set"
+    if not DURATION[0] <= body["durationMin"] <= DURATION[1]:
+        return None, f"Duration {body['durationMin']:g} min looks wrong (use {DURATION[0]}–{DURATION[1]} minutes)"
+    minutes = round(body["durationMin"])
     name = body.get("name").strip()[:100] if isinstance(body.get("name"), str) else ""
     c = {"name": name or "Gig"}
     if isinstance(body.get("date"), str) and sets.valid_day(body["date"]):
         c["date"] = body["date"]
     c["durationMin"] = minutes
-    c["bpm"] = {"start": clamp(b["start"], *BPM), "end": clamp(b["end"], *BPM)}
+    c["bpm"] = {"start": b["start"], "end": b["end"]}
     if points := curve(b.get("curve"), *BPM):
         c["bpm"]["curve"] = points
     e = body.get("energy")
@@ -82,12 +100,12 @@ def validate(body, vocab):
 
 
 def split(given, minutes):
-    """Minutes per section summing to `minutes`: the given ones scaled, else SPLIT; rounding goes to the middle."""
+    """Minutes per section summing to `minutes`: the given ones scaled, else SPLIT; rounding goes to the largest."""
     given = given if isinstance(given, dict) else {}
     raw = [max(0, num(given.get(s)) or 0) for s in SECTIONS]
     shares = [r / sum(raw) for r in raw] if sum(raw) else SPLIT
     out = {s: round(minutes * f) for s, f in zip(SECTIONS, shares)}
-    out["middle"] += minutes - sum(out.values())
+    out[max(out, key=out.get)] += minutes - sum(out.values())  # the largest is >= 2 from 10 minutes: never negative
     return out
 
 
@@ -105,16 +123,18 @@ def vocabulary(cfg):
 
 def gigs(cfg, tracks=None):
     """Past gigs [{name, date, ids, set?}], newest first: the sets in sets.json and the dated children of Rekordbox's
-    "02 Gigs" folder (with the library ids of every list below them, when `tracks` (catalogue) is given)."""
+    "02 Gigs" folder (with the library ids of every list below them, when `tracks` (catalogue) is given); an exported
+    set's folder is that set, so it is listed once."""
     out = [
         {"name": s["name"], "date": s["date"], "ids": [t["id"] for t in s["tracks"]], "set": sid}
         for sid, s in load_json(sets.path(cfg)).get("sets", {}).items()
     ]
     lists = load_json(cfg["rekordboxIndex"]).get("playlists", [])
     by_rb = {t["rbId"]: i for i, t in (tracks or {}).items() if t.get("rbId")}
+    seen = {(g["date"], g["name"]) for g in out}
     for folder in (p for p in lists if p["name"] == GIGS_FOLDER):
         for child in (p for p in lists if p.get("parentId") == folder["id"]):
-            if m := DATED.fullmatch(child["name"]):
+            if (m := DATED.fullmatch(child["name"])) and (m[1], m[2]) not in seen:
                 below, todo = [], [child]
                 while todo:
                     p = todo.pop()
@@ -135,8 +155,9 @@ def context(cfg):
 
 
 def check(cfg, body):
+    """{constraints, given: the fields the body had (the rest are defaults)} or {error}."""
     c, err = validate(body, vocabulary(cfg))
-    return {"error": err} if err else {"constraints": c}
+    return {"error": err} if err else {"constraints": c, "given": [k for k in c if k in body]}
 
 
 # --- the planner ---------------------------------------------------------------------------------------------------
@@ -147,18 +168,35 @@ def at(points, f):
     return float(np.interp(f, xs, ys))
 
 
-class Pool:
-    """The usable library tracks as arrays, scored per slot in one go."""
+def track_tags(cfg, tracks, vocab):
+    """{id: tags} for the library tracks: their My Tags, plus for a track without a family tag the tags its Discogs
+    styles (>= MIN_STYLE) map to through styleMap; `vocal` too when one of those styles is a sung one."""
+    styles = load_json(audio.store_dir(cfg, "effnet") / "styles.json")
+    out = {}
+    for i, t in tracks.items():
+        if t["scope"] != "library":
+            continue
+        own, top = set(t["myTags"]), {s for s, p in styles.get(i, []) if p >= MIN_STYLE}
+        mapped = {x for s in top for x in cfg["styleMap"].get(s, []) if x in vocab}
+        out[i] = (own if own & set(cfg["families"]) else own | mapped) | ({VOCAL} if top & VOCAL_STYLES else set())
+    return out
 
-    def __init__(self, cfg, c, tracks, skip):
+
+class Pool:
+    """The usable library tracks as arrays, scored per slot in one go: only tracks of an asked-for family (any family
+    when none is asked) without an avoided style (or vocals, when asked)."""
+
+    def __init__(self, cfg, c, tracks, skip, vocab):
         lib = rekordbox.library_tracks(cfg)
-        energy = cfg["tagSets"]["energy"]["tags"]
+        energy = cfg["tagSets"].get("energy", {}).get("tags", [])
         avoid = set(c["styles"]["avoid"]) | ({VOCAL} if c["avoidVocals"] else set())
+        families = set(c["families"]) or set(cfg["families"])
+        tags = track_tags(cfg, tracks, vocab)
         self.ids = [
             i
             for i, t in tracks.items()
-            if t["scope"] == "library" and t["bpm"] and lib.get(i, {}).get("duration") and i not in skip
-            and not avoid & set(t["myTags"])
+            if i in tags and t["bpm"] and lib.get(i, {}).get("duration") and i not in skip
+            and tags[i] & families and not avoid & tags[i]
         ]  # fmt: skip
         ts = [tracks[i] for i in self.ids]
         self.t = ts
@@ -169,11 +207,9 @@ class Pool:
         self.key = keys
         self.knum = np.array([int(k[:-1]) if k else -1 for k in keys])
         self.kmaj = np.array([k[-1] == "B" if k else False for k in keys])
-        want = c["families"] | {s: 1 for s in c["styles"]["include"]} | ({c["mood"]: 0.5} if "mood" in c else {})
-        self.match = [[g for g in want if g in t["myTags"]] for t in ts]
+        want = c["families"] | {s: INCLUDE for s in c["styles"]["include"]} | ({c["mood"]: 0.5} if "mood" in c else {})
+        self.match = [[g for g in want if g in tags[i]] for i in self.ids]
         self.tags = np.array([sum(want[g] for g in m) for m in self.match], float)
-        if c["families"]:
-            self.tags -= np.array([0 if set(c["families"]) & set(t["myTags"]) else 2 for t in ts], float)
         self.sim = np.zeros(len(ts))
 
     def score(self, c, f, prev):
@@ -219,9 +255,10 @@ def sound(cfg, pool, ids):
 
 
 def plan(pool, c, locked):
-    """Track indices filling the duration: a beam search, one slot per step; `locked` {slot: index} is kept."""
+    """Track indices filling the duration: a beam search, one slot per step; `locked` {slot: index} is kept. When the
+    tracks run out first, the best plan that got furthest."""
     target = c["durationMin"] * 60
-    beams, done = [(0.0, [], 0.0)], []  # (score, indices, seconds)
+    beams, done, last = [(0.0, [], 0.0)], [], []  # (score, indices, seconds)
     last_lock = max(locked, default=-1)
     while beams:
         grown = []
@@ -238,9 +275,12 @@ def plan(pool, c, locked):
                 done.append(b)
             elif len(beams) < BEAM:
                 beams.append(b)
+        last = beams or last
         if len(done) >= BEAM:
             break
-    return max(done, key=lambda b: b[0] / len(b[1]))[1] if done else []
+    if done:
+        return max(done, key=lambda b: b[0] / len(b[1]))[1]
+    return max(last, key=lambda b: b[0])[1] if last else []
 
 
 def section(start, minutes, last):
@@ -252,7 +292,8 @@ def section(start, minutes, last):
 
 def build(cfg, body):
     """Plans a set from {constraints, id?, description?} and saves it: {ok, id, tracks, audio, note} or {error}."""
-    c, err = validate((body or {}).get("constraints") if isinstance(body, dict) else None, vocabulary(cfg))
+    vocab = vocabulary(cfg)
+    c, err = validate((body or {}).get("constraints") if isinstance(body, dict) else None, vocab)
     if err:
         return {"error": err}
     sid = body.get("id")
@@ -265,9 +306,10 @@ def build(cfg, body):
     ref = next((g for g in past if g["name"].lower() == c.get("reference", "").lower()), None)
     locked = {n: t for n, t in enumerate(old.get("tracks", [])) if t.get("locked")}
     skip = {i for g in past[:RECENT] for i in g["ids"]} | {i for g in [ref] if g for i in g["ids"]}
-    pool = Pool(cfg, c, tracks, skip - {t["id"] for t in locked.values()})
+    skip |= set(old.get("excluded", []))
+    pool = Pool(cfg, c, tracks, skip - {t["id"] for t in locked.values()}, vocab)
     if not pool.ids:
-        return {"error": "No library tracks with a BPM and length to plan with"}
+        return {"error": "No library tracks fit the families and styles asked for, with a BPM and length to plan with"}
     note = ""
     sims = sound(cfg, pool, ref["ids"]) if ref else None
     if sims is not None:
@@ -277,6 +319,8 @@ def build(cfg, body):
     where = {i: j for j, i in enumerate(pool.ids)}
     keep = {n: where[t["id"]] for n, t in locked.items() if t["id"] in where}
     seq = plan(pool, c, keep)
+    if not seq:
+        return {"error": "Could not plan any tracks; the set is unchanged"}
     used, rows, secs = set(seq), [], 0.0
     label = ref["name"] if sims is not None else None
     for n, j in enumerate(seq):

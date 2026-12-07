@@ -23,7 +23,8 @@ async function store(id: string, view: SavedView | null) {
 }
 
 /** Saves a view ({id?, name, filters, sort, exportToRekordbox}); filters are normalised through the URL form, and an
- * exported view gets a fresh snapshot of its tracks' Rekordbox content ids (POST it again to refresh). */
+ * exported view gets a fresh snapshot of the library ids of its tracks Rekordbox has (the engine maps them to content ids;
+ * POST it again to refresh). */
 export async function POST(req: Request) {
   const bad = guard(req);
   if (bad) return bad;
@@ -47,7 +48,7 @@ export async function POST(req: Request) {
   const { filters } = parseBrowse(sp);
   const exported = b.exportToRekordbox === true;
   sp.set("limit", "0");
-  const trackIds = exported ? (queryLibrary(await readIndex(), sp, await readRekordbox(), await readQueue()).all ?? []).flatMap((t) => (t.rbId ? [t.rbId] : [])) : [];
+  const trackIds = exported ? (queryLibrary(await readIndex(), sp, await readRekordbox(), await readQueue()).all ?? []).flatMap((t) => (t.rbId ? [t.id] : [])) : [];
   const view: SavedView = { name: b.name.trim(), filters, sort: { key: sort.key as string, dir: sort.dir as "asc" | "desc" }, exportToRekordbox: exported, trackIds, updatedAt: new Date().toISOString() };
   return store((b.id as string | undefined) ?? randomUUID().slice(0, 8), view);
 }

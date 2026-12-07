@@ -117,9 +117,20 @@ In Rekordbox the tags show under their category (e1–e5 under use); Crate's edi
 
 - `uv run crate rekordbox-queue` merges edits from stdin, keyed by Rekordbox content ID: `{"123": {"myTags": {"add": ["house"], "remove": ["deep"]}, "rating": 4}}`. `null` clears a track.
 - `uv run crate rekordbox-status` reports whether Rekordbox runs, the number of queued tracks and the backups.
-- `uv run crate rekordbox-write` refuses while Rekordbox runs (`{"error": "Close Rekordbox first"}`), backs up, adds the tag sets' tags that are missing inside their category (`newTags`; your own tags are never changed, a name you already use anywhere is skipped, and it stops with an error when a set's category does not exist or the tags would pass 128), removes repeated My Tag rows on a track (`duplicates`), writes the queued tags and ratings, sets track colours, rebuilds Crate's playlists, commits, clears the queue and syncs again. The editor shows the three sets before the first write, so you can queue them right away.
+- `uv run crate rekordbox-write` refuses while Rekordbox runs (`{"error": "Close Rekordbox first"}`), backs up, adds the tag sets' tags that are missing inside their category (`newTags`; your own tags are never changed, a name you already use anywhere is skipped, and it stops with an error when a set's category does not exist or the tags would pass 128), removes repeated My Tag rows on a track (`duplicates`), writes the queued tags and ratings, sets track colours and genres, rebuilds Crate's playlists, commits, clears the queue and syncs again. The editor shows the three sets before the first write, so you can queue them right away.
 
 A write sets the colour of every track with a family tag: house Yellow, techno Blue, electro Purple, trance Pink, break Orange, ambient Aqua, function Green (Red stays free). With several family tags the first in that order wins; tracks without one keep their colour. The mapping and a sticker symbol per family are the `families` key in `settings.json`.
+
+A write also sets the Genre of every track with a family tag to its families in that order, capitalised and joined: `House`, `House / Techno` (`genres` in its output; `newGenres` lists the genre names it had to add). Tracks without a family keep their genre. Crate changes only Rekordbox's database, never the file: Rekordbox's **Reload Tag** reads the file's genre tag again and undoes it. Set `"writeGenre": false` in `settings.json` to leave genres alone.
+
+### Inbox tagging
+
+In the Inbox, the **Tags** section of a track's sheet takes the same My Tags and 0–5 stars as the Library's editor, plus the tag suggestions from Audio (when the track is analysed). They are stored on the inbox track in `state.json` (`intake: {myTags, rating}`), not in Rekordbox yet:
+
+- **Apply** writes the track's families as the AIFF's genre tag (`House / Techno`); without a family it writes the genre you picked before. Files already in the DJ folder are never retagged.
+- Once Rekordbox has imported the applied file, every `rekordbox-sync` (also the one after a write) carries the tags and rating into `rekordbox-queue.json` and marks the track `carried`; the next write puts them in Rekordbox. Nothing you set in Rekordbox is overwritten: a tag the track has, a tag queued for removal, an energy or mood tag when the track has one of that set already, and a rating when it has one, are skipped. After that the tags are edited in the Library; the Inbox no longer changes them.
+- Until then the row shows **Waiting for Rekordbox import**, and a write reports how many tracks wait (`waitingForImport`). The **Applied** filter lists the applied tracks.
+- Each inbox track records when Crate first saw it (`downloadedAt`; for tracks from before this, the file's modification time), shown in its row.
 
 Crate builds normal playlists (not smart lists) from your tags, rebuilt on every write:
 

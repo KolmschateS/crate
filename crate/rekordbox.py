@@ -159,8 +159,11 @@ def sync(cfg):
     data = {"updatedAt": updated, "source": str(src), "tracks": tracks, "tags": tags, "playlists": lists}
     data.update(families=cfg["families"], tagSets=cfg["tagSets"])
     save(index, data)
+    from crate.rekordbox_write import carry  # rekordbox_write imports this module
+
     return {
         "ok": True,
+        "carried": carry(cfg, tracks),
         "tracks": len(tracks),
         "missing": sum(not t["exists"] for t in tracks.values()),
         "notImported": len(not_imported(library_tracks(cfg), tracks)),

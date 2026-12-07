@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Check, ChevronRight, ExternalLink, MoreHorizontal, Radar, Search, ShieldAlert, SkipForward, X } from "lucide-react";
+import { Check, ChevronRight, ExternalLink, MoreHorizontal, Radar, Search, ShieldAlert, SkipForward, Star } from "lucide-react";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
@@ -14,13 +14,17 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Section, TrackSheet, VerdictDot, trackName } from "@/components/track-sheet";
 import { useJobs } from "@/components/jobs";
 import { useOpener, usePlayer } from "@/components/player";
+import { SuggestionChips, useRoute } from "@/components/similar";
+import { TagChips } from "@/components/tag-editor";
 import { CONTROLS, isTyping, plural, safeUrl, send, useJson } from "@/lib/client";
 import {
-  ANSWER_LABEL, FILTERS, STATUS_LABEL, applyPrompt, approvedPairs, byOrder, isAnswered, isApproved, isDone, isDuplicate, isUnmatched, needsLookup, needsReview, nextId, releaseInfo,
+  ANSWER_LABEL, FILTERS, STATUS_LABEL, applyPrompt, approvedPairs, byOrder, downloadedDay, isAnswered, isApproved, isDone, isDuplicate, isUnmatched, isWaiting, needsLookup, needsReview, nextId,
+  releaseInfo,
   type Filter,
 } from "@/lib/inbox";
 import type { Settings } from "@/lib/server/config";
-import type { CrateState, InboxTrack, LibraryPage, Question } from "@/lib/types";
+import { DEFAULT_TAG_SETS, rivals, toggleIn, vocabulary, withTag } from "@/lib/rekordbox";
+import type { CrateState, InboxTrack, LibraryPage, Question, RekordboxStatus, TagSuggestion } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Bulk = "approve" | "quarantine" | "skip";
@@ -42,6 +46,7 @@ function StatusCell({ t }: { t: InboxTrack }) {
     <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
       {label && <span className={cn("shrink-0", t.error && "text-broken")}>{label}</span>}
       {t.chosenGenre && <Chip>{t.chosenGenre}</Chip>}
+      {isWaiting(t) && <Chip className="text-muted-foreground">Waiting for Rekordbox import</Chip>}
     </span>
   );
 }
@@ -178,73 +183,52 @@ function ReleaseBlock({ t }: { t: InboxTrack }) {
   );
 }
 
-function GenrePicker({ t, known, onSaved }: { t: InboxTrack; known: string[]; onSaved: () => void }) {
-  const [value, setValue] = useState("");
+/** The DJ's My Tags and rating for an inbox track, carried into Rekordbox once it imported the applied file. */
+function InboxIntake({ t, rb, onSaved }: { t: InboxTrack; rb?: RekordboxStatus | null; onSaved: () => void }) {
   const [busy, setBusy] = useState(false);
-  const chosen = t.chosenGenre ?? "";
-  const suggestions = (Array.isArray(t.genreSuggestions) ? t.genreSuggestions : []).slice(0, 3);
-  const done = isDone(t);
-  const save = async (genre: string) => {
+  const myTags = t.intake?.myTags ?? [];
+  const rating = t.intake?.rating ?? 0;
+  const carried = !!t.intake?.carried;
+  const sets = rb?.tagSets ?? DEFAULT_TAG_SETS;
+  const suggest = useRoute<{ suggestions: TagSuggestion[] }>(`/api/sound/suggest?id=${encodeURIComponent(t.id)}`);
+  const save = async (next: { myTags: string[]; rating: number }) => {
     setBusy(true);
-    if (await post({ kind: "genre", id: t.id, genre })) setValue("");
+    await post({ kind: "intake", id: t.id, ...next });
     setBusy(false);
     onSaved();
   };
   return (
     <div className="space-y-4">
-      <div className="flex min-h-9 items-center justify-between gap-3 rounded-lg bg-muted/40 px-3 py-2">
-        {chosen ? (
-          <p className="min-w-0 text-sm">
-            <span className="font-medium">{chosen}</span>
-            <span className="text-muted-foreground"> · written to the genre tag</span>
-          </p>
-        ) : (
-          <p className="text-sm">
-            <span className="font-medium">No genre</span>
-            <span className="text-muted-foreground"> · Genre tag stays empty</span>
-          </p>
-        )}
-        {chosen && !done && (
-          <Button variant="ghost" size="xs" disabled={busy} onClick={() => save("")}>
-            <X /> Clear
+      <div role="group" aria-label="Rating" className="flex items-center">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <Button
+            key={n}
+            variant="ghost"
+            size="icon-sm"
+            disabled={busy || carried}
+            aria-label={`${n} star${n === 1 ? "" : "s"}`}
+            aria-pressed={n === rating}
+            onClick={() => save({ myTags, rating: n === rating ? 0 : n })}
+          >
+            <Star className={cn(n <= rating ? "fill-foreground text-foreground" : "text-muted-foreground/40")} />
           </Button>
-        )}
+        ))}
       </div>
-      {suggestions.length > 0 && (
-        <div className="space-y-1.5">
-          <p className="text-xs text-muted-foreground">Suggested</p>
-          <div className="flex flex-wrap gap-1.5">
-            {suggestions.map((g) => (
-              <Button
-                key={g}
-                size="sm"
-                variant={g === chosen ? "default" : "outline"}
-                className="rounded-full"
-                disabled={busy || done}
-                aria-pressed={g === chosen}
-                onClick={() => save(g === chosen ? "" : g)}
-              >
-                {g === chosen && <Check />}
-                {g}
-              </Button>
-            ))}
-          </div>
-        </div>
-      )}
-      <form
-        className="flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (value.trim()) save(value.trim());
-        }}
-      >
-        <Label htmlFor={`genre-${t.id}`} className="sr-only">Other genre</Label>
-        <Input id={`genre-${t.id}`} list={`genres-${t.id}`} maxLength={60} placeholder="Other genre…" value={value} disabled={done} onChange={(e) => setValue(e.target.value)} />
-        <datalist id={`genres-${t.id}`}>
-          {known.map((g) => <option key={g} value={g} />)}
-        </datalist>
-        <Button type="submit" variant="secondary" disabled={busy || done || !value.trim()}>Set</Button>
-      </form>
+      <TagChips
+        vocab={vocabulary(rb?.tags ?? {}, sets)}
+        sets={sets}
+        on={myTags}
+        families={rb?.families ?? {}}
+        disabled={busy || carried}
+        onToggle={(n, r) => save({ myTags: toggleIn(myTags, n, r), rating })}
+      />
+      <SuggestionChips
+        suggestions={suggest?.data?.suggestions ?? []}
+        on={myTags}
+        disabled={busy || carried}
+        onAdd={(n) => save({ myTags: withTag(myTags, n, rivals(sets, n)), rating })}
+      />
+      {carried && <p className="text-xs text-muted-foreground">Carried to Rekordbox · edit them there</p>}
     </div>
   );
 }
@@ -278,8 +262,8 @@ function DuplicatePair({ t, twin, onDrop }: { t: InboxTrack; twin: InboxTrack; o
   );
 }
 
-function InboxDetail({ t, twin, known, onAnswer, onDrop, onSaved }: {
-  t: InboxTrack; twin?: InboxTrack; known: string[]; onAnswer: (a: Bulk) => void; onDrop: (drop: InboxTrack) => void; onSaved: () => void;
+function InboxDetail({ t, twin, rb, onAnswer, onDrop, onSaved }: {
+  t: InboxTrack; twin?: InboxTrack; rb?: RekordboxStatus | null; onAnswer: (a: Bulk) => void; onDrop: (drop: InboxTrack) => void; onSaved: () => void;
 }) {
   const done = isDone(t);
   return (
@@ -293,8 +277,8 @@ function InboxDetail({ t, twin, known, onAnswer, onDrop, onSaved }: {
         <ReleaseBlock t={t} />
         {t.error && <p className="text-sm text-broken">Apply failed: {t.error}</p>}
       </Section>
-      <Section title="Genre">
-        <GenrePicker t={t} known={known} onSaved={onSaved} />
+      <Section title="Tags">
+        <InboxIntake t={t} rb={rb} onSaved={onSaved} />
       </Section>
       <div className="sticky bottom-0 -mx-5 space-y-2 border-t bg-popover px-5 py-4">
         <div className="flex flex-wrap gap-2">
@@ -323,7 +307,7 @@ const StatusLine = ({ t }: { t: InboxTrack }) =>
 export function InboxView() {
   const { jobs, start, finished } = useJobs();
   const { data, reload } = useJson<CrateState>("/api/state", 3000, [finished]);
-  const libGenres = useJson<LibraryPage>("/api/library?limit=0", 0, [finished]).data?.genres;
+  const rb = useJson<LibraryPage>("/api/library?limit=0", 0, [finished]).data?.rekordbox;
   const libraryDir = useJson<Settings>("/api/settings").data?.library;
   const [confirmApply, setConfirmApply] = useState(false);
   const [filter, setFilterState] = useState<Filter>("review");
@@ -347,10 +331,6 @@ export function InboxView() {
 
   const tracks = useMemo(() => byOrder(data?.tracks) as InboxTrack[], [data]);
   const questions = useMemo(() => byOrder(data?.questions) as Question[], [data]);
-  const known = useMemo(
-    () => [...new Set([...(libGenres ?? []), ...tracks.map((t) => t.chosenGenre ?? "")].filter(Boolean))].sort((a, b) => a.localeCompare(b)),
-    [libGenres, tracks],
-  );
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const rank: Record<string, number> = { suspect: 0, broken: 1, ok: 2 };
@@ -548,7 +528,7 @@ export function InboxView() {
             </TableHeader>
             <TableBody>
               {list.map((t) => {
-                const sub = [t.sourceName, t.format].filter(Boolean).join(" · ");
+                const sub = [t.sourceName, t.format, downloadedDay(t)].filter(Boolean).join(" · ");
                 return (
                   <TableRow
                     key={t.id}
@@ -619,7 +599,7 @@ export function InboxView() {
       <TrackSheet track={current} scope="inbox" open={open} onOpenChange={setOpen}>
         {current && (
           <InboxDetail
-            key={current.id} t={current} twin={tracks.find((x) => x.id === current.duplicateId)} known={known}
+            key={current.id} t={current} twin={tracks.find((x) => x.id === current.duplicateId)} rb={rb}
             onAnswer={(a) => respond(current, a)} onDrop={(drop) => respond(drop, "skip")} onSaved={reload}
           />
         )}

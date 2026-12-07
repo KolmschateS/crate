@@ -12,10 +12,11 @@ from datetime import date, datetime
 from pathlib import Path
 from uuid import uuid4
 
-from crate import rekordbox
+from crate import rekordbox, state
 from crate.records import update
 from crate.sets import SECTIONS
 from crate.sets import path as sets_path
+from crate.sort import family_genre
 from crate.state import save
 
 BACKUP_FILES = (*rekordbox.DB_FILES, "masterPlaylists6.xml")
@@ -182,6 +183,69 @@ def queue(cfg, change):
 
     update(path, fn)
     return result
+
+
+# --- carrying the inbox's My Tags and rating ----------------------------------------------------------------------
+
+
+def open_intake(cfg):
+    """Applied inbox tracks with My Tags or a rating from the DJ that are not carried into the queue yet."""
+    return {
+        i: t
+        for i, t in state.load(cfg["state"])["tracks"].items()
+        if t.get("status") == "applied"
+        and (x := t.get("intake"))
+        and not x.get("carried")
+        and (x["myTags"] or x["rating"])
+    }
+
+
+def waiting(cfg):
+    """How many applied inbox tracks wait for Rekordbox to import them before their tags can be carried."""
+    return len(open_intake(cfg))
+
+
+def carry(cfg, rb):
+    """Queue the intake My Tags and rating of applied tracks Rekordbox has imported (rb: content id -> track), without
+    overwriting Rekordbox: skips tags it has, tags queued for removal, a one-of tag when the track has one of that set
+    and a rating it already has. Marks those tracks carried; returns how many."""
+    by_path = {rekordbox.nfc(t["path"]): cid for cid, t in rb.items() if t["path"]}
+    found = {
+        i: (by_path[p], t["intake"])
+        for i, t in open_intake(cfg).items()
+        if (p := rekordbox.nfc(t.get("path") or "")) in by_path
+    }
+    if not found:
+        return 0
+    one_of = [set(s["tags"]) for s in cfg["tagSets"].values() if s.get("oneOf")]
+    queue_file, _ = files(cfg)
+
+    def fn(queue):
+        change = {}
+        for cid, x in found.values():
+            q = queue.get(cid, {})
+            mine = q.get("myTags", {"add": [], "remove": []})
+            have = set(rb[cid]["myTags"]) - set(mine["remove"]) | set(mine["add"])
+            add = []
+            for n in x["myTags"]:
+                if n not in have and n not in mine["remove"] and not any(n in s and s & have for s in one_of):
+                    add.append(n)
+                    have.add(n)
+            change[cid] = {"myTags": {"add": add, "remove": []}}
+            if x["rating"] and not rb[cid]["rating"] and "rating" not in q:
+                change[cid]["rating"] = x["rating"]
+        out = merge_queue(queue, change)
+        queue.clear()
+        queue.update(out)
+
+    update(queue_file, fn)
+
+    def mark(data):
+        for i in found:
+            data["tracks"][i]["intake"]["carried"] = True
+
+    state.update(cfg["state"], mark)
+    return len(found)
 
 
 # --- pure planning -------------------------------------------------------------------------------------------------
@@ -384,6 +448,25 @@ def apply_colors(db, content, families):
     return n
 
 
+def apply_genres(db, content, families):
+    """Set the genre of each track with a family tag to its families ("House / Techno"), adding a genre row once per
+    new name; tracks without one keep theirs. Returns (tracks changed, genre names added)."""
+    by_id = {str(c.ID): c for c in db.get_content().all()}
+    genres, added, n = {}, [], 0
+    for r in content:
+        name = family_genre(r["MyTags"], families)
+        if not name or r["GenreName"] == name:
+            continue
+        if name not in genres:
+            genres[name] = db.get_genre(Name=name).first()
+            if genres[name] is None:
+                genres[name] = db.add_genre(name)
+                added.append(name)
+        by_id[str(r["ID"])].Genre = genres[name]
+        n += 1
+    return n, added
+
+
 def folder_at(db, path, owned):
     parent = "root"
     for name in path:
@@ -468,6 +551,7 @@ def write(cfg, export=None):
         tags, ratings = apply_queue(db, todo)
         content = rekordbox.rows(db)
         colors = apply_colors(db, content, cfg["families"])
+        genres, new_genres = apply_genres(db, content, cfg["families"]) if cfg["writeGenre"] else (0, [])
         tracks = {str(r["ID"]): rekordbox.track(r) for r in content}
         wanted = plan(tracks, rekordbox.vocabulary(db), cfg["families"], cfg["library"])
         by_path = {rekordbox.nfc(t["path"]): cid for cid, t in tracks.items() if t["path"]}
@@ -501,9 +585,12 @@ def write(cfg, export=None):
         "tags": tags,
         "ratings": ratings,
         "colors": colors,
+        "genres": genres,
+        "newGenres": new_genres,
         "playlists": playlists,
         "newTags": new_tags,
         "duplicates": duplicates,
         "sets": len(state["sets"]),
+        "waitingForImport": waiting(cfg),
         "notInRekordbox": [{"id": i, **{k: library.get(i, {}).get(k) for k in ("artist", "title")}} for i in missing],
     }

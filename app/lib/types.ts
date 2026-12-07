@@ -21,6 +21,10 @@ export type InboxTrack = {
   discogs?: Discogs;
   genreSuggestions?: string[];
   chosenGenre?: string;
+  /** The DJ's My Tags and rating; `carried` once queued for Rekordbox after it imported the applied file. */
+  intake?: { myTags: string[]; rating: number; carried?: boolean };
+  /** When Crate first saw the file (ISO). */
+  downloadedAt?: string;
   artist?: string;
   title?: string;
   format?: string;

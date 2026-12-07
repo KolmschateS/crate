@@ -445,6 +445,7 @@ def fake_write(cfg, tmp_path, monkeypatch):
     monkeypatch.setattr(rw, "dedupe", lambda db: 0)
     monkeypatch.setattr(rekordbox, "rows", lambda db: [])
     monkeypatch.setattr(rw, "apply_colors", lambda db, c, f: 0)
+    monkeypatch.setattr(rw, "apply_genres", lambda db, c, f: (0, []))
     monkeypatch.setattr(rekordbox, "vocabulary", lambda db: {})
     monkeypatch.setattr(rw, "plan", lambda *a: [])
     monkeypatch.setattr(rekordbox, "sync", lambda c: {"ok": True})

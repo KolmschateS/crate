@@ -37,6 +37,8 @@ DEFAULTS = {
         "mood": {"category": "sound", "tags": ["dark", "neutral", "bright"], "oneOf": True},
         "mix": {"category": "use", "tags": ["tool", "track", "long intro", "long outro"], "oneOf": False},
     },
+    # rekordbox-write sets each family-tagged track's Genre to its families, e.g. "House / Techno".
+    "writeGenre": True,
     # The audio model behind "sounds like", mix and tag suggestions (crate analyze).
     "audioModel": "effnet",
     # Discogs style (effnet's genre_discogs400 head) -> My Tags it suggests; tags missing from the vocabulary are skipped.
@@ -74,7 +76,7 @@ DEFAULTS = {
         "Experimental": ["experimental"],
     },
 }
-NOT_PATHS = ("sources", "bandcampFan", "families", "tagSets", "audioModel", "styleMap")
+NOT_PATHS = ("sources", "bandcampFan", "families", "tagSets", "audioModel", "styleMap", "writeGenre")
 
 
 def expand(p):
@@ -99,6 +101,7 @@ def load(path=DEFAULT_PATH):
     s["bandcampFan"] = data["bandcampFan"]
     s["audioModel"] = data["audioModel"]
     s["styleMap"] = data["styleMap"]
+    s["writeGenre"] = data["writeGenre"]
     s["tagSets"] = data["tagSets"]
     s["families"] = fams = data["families"]
     if not isinstance(fams, dict) or any(

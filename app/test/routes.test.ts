@@ -353,6 +353,19 @@ describe("answer", () => {
     expect((await answer.POST(postJson("/api/answer", { kind: "genre", genre: "Techno" }))).status).toBe(400);
     expect(calls()).toEqual([]);
   });
+  it("passes inbox tags and rating through with only their own fields", async () => {
+    const r = await answer.POST(postJson("/api/answer", { kind: "intake", id: "t1", myTags: ["house", "e3"], rating: 4, answer: "approve" }));
+    expect(await r.json()).toEqual({ ok: true });
+    expect(JSON.parse(calls()[0].stdin)).toEqual({ kind: "intake", id: "t1", myTags: ["house", "e3"], rating: 4 });
+  });
+  it("rejects inbox tags that are not a list of names or a rating outside 0–5", async () => {
+    const intake = (myTags: unknown, rating: unknown) => answer.POST(postJson("/api/answer", { kind: "intake", id: "t1", myTags, rating }));
+    expect((await intake("house", 0)).status).toBe(400);
+    expect((await intake([""], 0)).status).toBe(400);
+    expect((await intake(["house"], 6)).status).toBe(400);
+    expect((await intake(["house"], 2.5)).status).toBe(400);
+    expect(calls()).toEqual([]);
+  });
   it("passes a bulk answer through and returns the count", async () => {
     const r = await answer.POST(postJson("/api/answer", { kind: "bulk", ids: ["t1", "out"], answer: "quarantine", note: "x" }));
     expect(await r.json()).toEqual({ ok: true, count: 2 });

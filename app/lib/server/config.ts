@@ -13,6 +13,8 @@ export type Settings = {
   rekordboxIndex: string;
   families?: Families;
   bandcampFan?: string;
+  /** Where Import moves files to; written by the engine. */
+  imports?: string;
 };
 
 // Used only until the engine has written its own settings file.

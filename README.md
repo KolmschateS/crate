@@ -80,6 +80,7 @@ The app calls the engine; you can also run it yourself. Every command takes `--s
 | `uv run crate bandcamp-cookie --set \| --status \| --clear` | Store (from stdin), check or remove the Bandcamp cookie |
 | `uv run crate bandcamp-sync` | Read your Bandcamp collection and check which purchases are in your DJ folder |
 | `uv run crate bandcamp-download --key K \| --missing` | Download one purchase, or all missing ones, as AIFF |
+| `uv run crate import-list` / `import-move` | List audio and zips in Downloads; move the paths from stdin (`{"paths": [...]}`) into Imports |
 | `uv run crate compass [--rebuild]` | Fix the fingerprints' genre compass in `compass.json` (once; see Fingerprint) |
 
 `uv run crate --help` lists every command and flag.
@@ -197,6 +198,10 @@ The folder is the `bandcamp` key in `settings.json`. Settings from before this f
 ## Zips
 
 **Scan** first unpacks every zip in the Bandcamp folder and in `~/Music/Crate/Imports` (the `imports` key in `settings.json`; added once to your sources like the Bandcamp folder), including subfolders but not hidden ones. Each zip goes into a folder with its name next to it (`Album.zip` → `Album/`, or `Album (2)/` when that exists), flat: only audio (AIFF, FLAC, WAV, MP3, M4A, OGG, Opus) and JPG/PNG artwork come out, never `__MACOSX` or hidden files, and never outside the folder. The unpacked files keep the zip's date, so the same scan checks them. The zip then moves to the Trash. A zip that cannot be unpacked (corrupt, encrypted, over 4 GiB unpacked) stays where it is and the scan reports it. Zips in your other sources are left alone.
+
+## Import from Downloads
+
+**Import** in the Inbox lists the audio files and zips in `~/Downloads` (up to three folders deep, without hidden folders or apps), grouped by folder, newest first, with a search and the total size. Tick files or a whole folder and press **Move n items to Crate**: after you confirm, they move into `~/Music/Crate/Imports` (a file in a subfolder goes to `Imports/<that folder>/`; an existing name gets ` (2)`, nothing is overwritten) and a Scan starts, which unzips the zips. Crate only moves files whose real path is inside one of the import folders, so a link pointing elsewhere is refused. The folders to list are the `importFrom` key in `settings.json` (a list; default `["~/Downloads"]`).
 
 ## Audio
 

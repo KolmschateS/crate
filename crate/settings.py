@@ -19,6 +19,8 @@ DEFAULTS = {
     "rekordboxExport": "~/Music/Crate/Rekordbox",
     "bandcamp": "~/Music/Crate/Bandcamp",
     "imports": "~/Music/Crate/Imports",
+    # Folders the Inbox's Import lists audio and zips from, to move into `imports`.
+    "importFrom": ["~/Downloads"],
     "bandcampFan": "",
     "rekordboxBackups": "~/Music/Crate/Backups",
     # Family My Tag -> Rekordbox track colour and sticker symbol; the first family in this order wins.
@@ -77,7 +79,7 @@ DEFAULTS = {
         "Experimental": ["experimental"],
     },
 }
-NOT_PATHS = ("sources", "bandcampFan", "families", "tagSets", "audioModel", "styleMap", "writeGenre")
+NOT_PATHS = ("sources", "importFrom", "bandcampFan", "families", "tagSets", "audioModel", "styleMap", "writeGenre")
 
 
 def expand(p):
@@ -100,6 +102,7 @@ def load(path=DEFAULT_PATH):
     data = {**DEFAULTS, **saved}
     s = {k: expand(data[k]) for k in DEFAULTS if k not in NOT_PATHS}
     s["sources"] = [expand(p) for p in data["sources"]]
+    s["importFrom"] = [expand(p) for p in data["importFrom"]]
     s["bandcampFan"] = data["bandcampFan"]
     s["audioModel"] = data["audioModel"]
     s["styleMap"] = data["styleMap"]

@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Section, TrackSheet, VerdictDot, trackName } from "@/components/track-sheet";
+import { ImportSheet } from "@/components/import-sheet";
 import { useJobs } from "@/components/jobs";
 import { useOpener, usePlayer } from "@/components/player";
 import { SuggestionChips, useRoute } from "@/components/similar";
@@ -310,6 +311,7 @@ export function InboxView() {
   const rb = useJson<LibraryPage>("/api/library?limit=0", 0, [finished]).data?.rekordbox;
   const libraryDir = useJson<Settings>("/api/settings").data?.library;
   const [confirmApply, setConfirmApply] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [filter, setFilterState] = useState<Filter>("review");
   const [q, setQ] = useState("");
   const [selected, setCurrent] = useState<string | null>(null);
@@ -437,6 +439,7 @@ export function InboxView() {
           <Button variant="secondary" disabled={!approved || busy("apply")} onClick={() => setConfirmApply(true)}>
             Apply <span className="text-xs text-muted-foreground tabular-nums">{approved}</span>
           </Button>
+          <Button variant="secondary" onClick={() => setImporting(true)}>Import</Button>
           <Button disabled={busy("scan")} onClick={() => start("scan")}>Scan</Button>
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="More actions" />}>
@@ -595,6 +598,8 @@ export function InboxView() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <ImportSheet open={importing} onOpenChange={setImporting} />
 
       <TrackSheet track={current} scope="inbox" open={open} onOpenChange={setOpen}>
         {current && (

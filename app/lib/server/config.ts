@@ -17,7 +17,7 @@ export type Settings = {
 
 // Used only until the engine has written its own settings file.
 const DEFAULTS: Settings = {
-  sources: ["~/Soulseek Downloads/complete", "~/Downloads", "~/Music/Crate/Bandcamp"],
+  sources: ["~/Soulseek Downloads/complete", "~/Downloads", "~/Music/Crate/Bandcamp", "~/Music/Crate/Imports"],
   library: "~/Music/DJ",
   quarantine: "~/Music/Crate/Quarantine",
   state: "~/Music/Crate/.crate/state.json",

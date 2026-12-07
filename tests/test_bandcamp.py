@@ -302,7 +302,10 @@ def test_settings_add_bandcamp_folder_and_source_once(tmp_path):
     s = settings.load(f)
 
     saved = json.loads(f.read_text())
-    assert saved["sources"] == ["~/Mine", "~/Music/Crate/Bandcamp"] and saved["bandcamp"] == "~/Music/Crate/Bandcamp"
+    assert (
+        saved["sources"] == ["~/Mine", "~/Music/Crate/Bandcamp", "~/Music/Crate/Imports"]
+        and saved["bandcamp"] == "~/Music/Crate/Bandcamp"
+    )
     assert s["bandcamp"] == settings.expand("~/Music/Crate/Bandcamp") and s["bandcamp"] in s["sources"]
     f.write_text(json.dumps({**saved, "sources": ["~/Mine"]}))  # the user removed it again: keep it removed
     assert settings.load(f)["sources"] == [settings.expand("~/Mine")]

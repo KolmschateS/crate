@@ -182,11 +182,12 @@ def main(argv=None):
         return emit(compass.build(settings.load(args.settings), args.rebuild))
     if args.command == "scan" and not args.inbox:
         cfg = settings.load(args.settings)
+        zips = bandcamp.unzip([cfg["bandcamp"], cfg["imports"]])
         cache_file = cfg["state"].parent / "scan-cache.json"
         tracks, cached = scan(
             cfg["sources"], cfg["library"], cfg["cache"], cfg["libraryIndex"], 30, cache_file, args.no_cache
         )
-        return emit({**state.merge(cfg["state"], tracks, cfg["library"]), "cached": cached})
+        return emit({**state.merge(cfg["state"], tracks, cfg["library"]), "cached": cached, **zips})
     if args.command == "scan" and not (args.library and args.cache):
         parser.error("--inbox needs --library and --cache")
     if args.command == "index":

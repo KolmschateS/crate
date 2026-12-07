@@ -46,11 +46,18 @@ if (cmd === "scan") {
   console.log(JSON.stringify({ ok: true, tracks: 3, missing: 1, notImported: 2, updatedAt: "2026-12-06T09:00:00Z" }));
 } else if (cmd === "rekordbox-playlist") {
   console.log(JSON.stringify({ ok: true, path: "/x/crate-import.xml", count: 2, name: "Crate import" }));
-} else if (cmd === "token") {
+} else if (cmd === "bandcamp-sync") {
+  await progress(2);
+  console.log(JSON.stringify({ ok: true, total: 4, inLibrary: 1, downloaded: 1, missing: 2, updatedAt: "2026-12-07T10:00:00+00:00" }));
+} else if (cmd === "bandcamp-download") {
+  await progress(1);
+  console.log(JSON.stringify({ downloaded: 1, failed: [] }));
+} else if (cmd === "token" || cmd === "bandcamp-cookie") {
   // Like the engine: --set and --clear print {ok:true}; only --status prints {set}.
-  if (argv.includes("--set")) writeFileSync(tokenFile, stdin);
-  if (argv.includes("--clear")) rmSync(tokenFile, { force: true });
-  console.log(JSON.stringify(argv.includes("--status") ? { set: existsSync(tokenFile) } : { ok: true }));
+  const file = cmd === "token" ? tokenFile : path.join(path.dirname(settings), "bandcamp-cookie");
+  if (argv.includes("--set")) writeFileSync(file, stdin);
+  if (argv.includes("--clear")) rmSync(file, { force: true });
+  console.log(JSON.stringify(argv.includes("--status") ? { set: existsSync(file) } : { ok: true }));
 } else if (cmd === "answer") {
   const body = JSON.parse(stdin);
   if (body.answer === "bad") {

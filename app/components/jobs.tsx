@@ -13,6 +13,8 @@ export const JOB_LABEL: Record<JobType, string> = {
   research: "Researching tracks",
   rekordbox: "Syncing Rekordbox",
   playlist: "Making Rekordbox playlist",
+  bandcamp: "Syncing Bandcamp",
+  bandcampDownload: "Downloading from Bandcamp",
 };
 
 type ApplyResult = { results?: { id: string; action: string; status: string; error?: string }[] };
@@ -25,6 +27,13 @@ function announce(job: Job) {
   if (job.type === "lookup") toast.success("Discogs lookup finished", { description: [`${r.matched ?? 0} matched`, r.possible ? `${r.possible} possible` : "", `${r.unmatched ?? 0} not found`].filter(Boolean).join(" · ") });
   if (job.type === "rekordbox") toast.success("Rekordbox synced", { description: `${plural(r.tracks ?? 0, "track")} · ${r.notImported ?? 0} not imported · ${r.missing ?? 0} missing` });
   if (job.type === "playlist") toast.success("Playlist made", { description: plural(r.count ?? 0, "track") });
+  if (job.type === "bandcamp") toast.success("Bandcamp synced", { description: `${plural(r.total ?? 0, "purchase")} · ${r.missing ?? 0} missing` });
+  if (job.type === "bandcampDownload") {
+    const { downloaded = 0, failed = [] } = job.result as { downloaded?: number; failed?: { key: string; error: string }[] };
+    const description = [`Downloaded ${plural(downloaded, "purchase")}`, ...failed.slice(0, 3).map((f) => f.error)].join("\n");
+    if (failed.length) toast.warning(`${plural(failed.length, "download")} failed`, { description, duration: 12000 });
+    else toast.success("Bandcamp download finished", { description });
+  }
   if (job.type === "research") toast.success("Research finished", { description: "Proposals and questions are updated." });
   if (job.type === "apply") {
     const res = (job.result as ApplyResult)?.results ?? [];
@@ -36,7 +45,7 @@ function announce(job: Job) {
   }
 }
 
-type Ctx = { jobs: Partial<Record<JobType, Job>>; start: (t: JobType) => Promise<void>; finished: number };
+type Ctx = { jobs: Partial<Record<JobType, Job>>; start: (t: JobType, key?: string) => Promise<void>; finished: number };
 const JobsContext = createContext<Ctx>({ jobs: {}, start: async () => {}, finished: 0 });
 export const useJobs = () => useContext(JobsContext);
 
@@ -48,8 +57,8 @@ export function JobsProvider({ children }: { children: React.ReactNode }) {
     jobsRef.current = jobs;
   }, [jobs]);
 
-  const start = useCallback(async (type: JobType) => {
-    const { ok, status, data } = await send<Job & { error?: string; id?: string }>("/api/jobs", { type });
+  const start = useCallback(async (type: JobType, key?: string) => {
+    const { ok, status, data } = await send<Job & { error?: string; id?: string }>("/api/jobs", { type, key });
     if (ok) return setJobs((j) => ({ ...j, [type]: data }));
     if (status === 409 && data.id) {
       const r = await fetch(`/api/jobs/${data.id}`).then((r) => r.json() as Promise<Job>);

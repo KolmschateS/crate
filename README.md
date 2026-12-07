@@ -24,7 +24,7 @@ make start   # builds the app and serves it
 
 Open http://127.0.0.1:3000 and go to **Settings**:
 
-1. Set your **Sources** (folders to scan) and your **DJ folder**. Defaults: `~/Soulseek Downloads/complete`, `~/Downloads` and `~/Music/DJ`. A source that does not exist is skipped.
+1. Set your **Sources** (folders to scan) and your **DJ folder**. Defaults: `~/Soulseek Downloads/complete`, `~/Downloads`, `~/Music/Crate/Bandcamp` and `~/Music/DJ`. A source that does not exist is skipped.
 2. Paste your **Discogs** token.
 
 Then press **Scan** in the Inbox, review the tracks, approve and apply.
@@ -41,6 +41,8 @@ Crate keeps its own files in `~/Music/Crate/.crate/`, never in this repo:
 | `scan-cache.json` | Analysis per downloaded file, so a rescan only analyzes new or changed files |
 | `cache/` | Spectrogram images |
 | `discogs-token` | Your Discogs token (mode 600, never printed or logged) |
+| `bandcamp.json` | Your Bandcamp purchases with their status, and what Crate downloaded |
+| `bandcamp-cookie` | Your Bandcamp `identity` cookie (mode 600, never printed or logged) |
 
 Suspect files go to `~/Music/Crate/Quarantine` by default. Set `CRATE_SETTINGS` to use another settings file.
 
@@ -69,6 +71,9 @@ The app calls the engine; you can also run it yourself. Every command takes `--s
 | `uv run crate answer` | Store an answer from stdin, e.g. `{"kind":"track","id":"<id>","answer":"approve"}` |
 | `uv run crate patch [--json '<patch>']` | Deep-merge a change into the state; never touches your answers |
 | `uv run crate token --set \| --status \| --clear` | Store (from stdin), check or remove the Discogs token |
+| `uv run crate bandcamp-cookie --set \| --status \| --clear` | Store (from stdin), check or remove the Bandcamp cookie |
+| `uv run crate bandcamp-sync` | Read your Bandcamp collection and check which purchases are in your DJ folder |
+| `uv run crate bandcamp-download --key K \| --missing` | Download one purchase, or all missing ones, as AIFF |
 
 `uv run crate --help` lists every command and flag.
 
@@ -86,6 +91,17 @@ To import the XML in Rekordbox 7:
 3. Open rekordbox xml in the tree and drag the playlist into Collection or into a playlist.
 
 The folders are the `rekordbox`, `rekordboxIndex` and `rekordboxExport` keys in `settings.json`.
+
+## Bandcamp
+
+The **Bandcamp** tab lists what you bought on Bandcamp, shows whether each purchase is already in your DJ folder, and downloads the missing ones as AIFF. Bandcamp has no official API for fans; Crate uses the same requests as your fan page, at most one per second.
+
+1. In **Settings**, set your **Bandcamp username** (the name in `bandcamp.com/<name>`). Your collection must be public.
+2. Press **Sync**. Crate reads every purchase and matches its tracks against your DJ folder index on artist and title (ignoring case, accents and punctuation). Status: **In library**, **Downloaded**, **In inbox** (downloaded, waiting in the inbox) or **Missing**. Physical-only purchases without a download are left out.
+3. To download, paste your Bandcamp `identity` cookie in **Settings**: log in at bandcamp.com, open your browser's developer tools, go to Application (Chrome) or Storage (Safari, Firefox) › Cookies › bandcamp.com, and copy the value of `identity`. Crate stores it with mode 600, sends it only to bandcamp.com, and never prints it. When it expires, Crate asks for a fresh one.
+4. Press **Download missing**, or **Download** on one row. Albums are unzipped into `~/Music/Crate/Bandcamp/<Artist - Title>/`. That folder is one of your sources, so **Scan** in the Inbox picks the files up for the usual check.
+
+The folder is the `bandcamp` key in `settings.json`. Settings from before this feature get the key and the source once; if you remove the source later, Crate leaves it out.
 
 ## Development
 

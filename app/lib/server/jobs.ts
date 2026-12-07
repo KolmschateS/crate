@@ -7,8 +7,9 @@ import type { Job, JobType } from "@/lib/types";
 
 const CRATE_CMDS: Record<Exclude<JobType, "research">, string> = {
   scan: "scan", index: "index", apply: "apply-approved", lookup: "lookup", rekordbox: "rekordbox-sync", playlist: "rekordbox-playlist",
+  bandcamp: "bandcamp-sync", bandcampDownload: "bandcamp-download",
 };
-export const JOB_TYPES = ["scan", "index", "apply", "lookup", "research", "rekordbox", "playlist"] as const;
+export const JOB_TYPES = ["scan", "index", "apply", "lookup", "research", "rekordbox", "playlist", "bandcamp", "bandcampDownload"] as const;
 
 // shortcut: in-memory registry, lost on restart and never pruned; fine for one local user.
 const g = globalThis as unknown as { crateJobs?: Map<string, Job> };
@@ -24,8 +25,8 @@ async function research(): Promise<RunResult> {
   return run(process.env.CLAUDE_CMD ?? "claude", args, { cwd: crateRoot() });
 }
 
-export async function startJob(type: JobType): Promise<{ job: Job } | { error: string; status: number; id?: string }> {
-  // scan, index, apply, lookup, rekordbox and playlist all write engine files without a shared lock, so only one runs at a time; research may run beside them.
+export async function startJob(type: JobType, args: string[] = []): Promise<{ job: Job } | { error: string; status: number; id?: string }> {
+  // scan, index, apply, lookup, rekordbox, playlist and the bandcamp jobs all write engine files without a shared lock, so only one runs at a time; research may run beside them.
   const engine = (t: JobType) => t !== "research";
   const busy = [...jobs.values()].find((j) => j.status === "running" && (engine(type) ? engine(j.type) : j.type === type));
   if (busy) return { error: `A ${busy.type} job is already running`, status: 409, id: busy.id };
@@ -38,7 +39,7 @@ export async function startJob(type: JobType): Promise<{ job: Job } | { error: s
   }
   const job: Job = { id: randomUUID(), type, status: "running", progress: null, startedAt: new Date().toISOString() };
   jobs.set(job.id, job);
-  const done = type === "research" ? research() : runCrate(CRATE_CMDS[type], { onProgress: (p) => (job.progress = p) });
+  const done = type === "research" ? research() : runCrate(CRATE_CMDS[type], { args, onProgress: (p) => (job.progress = p) });
   done.then((r) => {
     if (type === "research") {
       if (r.code === 0) Object.assign(job, { status: "done", result: { output: r.stdout.trim().slice(-2000) } });

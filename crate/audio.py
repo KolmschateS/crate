@@ -430,8 +430,14 @@ def similar_tags(cfg, tracks, tid, k):
     for j in np.argsort(-sims, kind="stable"):
         if ids[j] != tid and sims[j] > 0 and len(out) < k:
             shared = [t for t in vocab if t in pool[ids[j]]["myTags"] and t in pool[tid]["myTags"]]
-            out.append(result(pool[ids[j]], float(sims[j]), "zelfde tags: " + ", ".join(shared)))
+            out.append(result(pool[ids[j]], float(sims[j]), "same tags: " + ", ".join(shared)))
     return {"id": tid, "mode": "tags", "results": out}
+
+
+def sound_reason(t, s):
+    """ "93% similar · 124 BPM · 8A", with BPM and key where the track has them."""
+    bpm, key = t.get("bpm"), camelot(t.get("key")) or t.get("key")
+    return " · ".join([f"{round(s * 100)}% similar", *([f"{round(bpm)} BPM"] if bpm else []), *([key] if key else [])])
 
 
 def similar(cfg, tid, mode="sound", k=10):
@@ -444,7 +450,7 @@ def similar(cfg, tid, mode="sound", k=10):
     if near is None:
         return {"error": NOT_ANALYSED}
     if mode == "sound":
-        out = [result(tracks[i], s, f"{round(s * 100)}% gelijk") for i, s in near[:k]]
+        out = [result(tracks[i], s, sound_reason(tracks[i], s)) for i, s in near[:k]]
         return {"id": tid, "mode": mode, "results": out}
     me, key = tracks[tid], camelot(tracks[tid]["key"])
     if not (me["bpm"] and key):
@@ -526,7 +532,7 @@ def suggest(cfg, tid):
     nb = [i for i, _ in near if tracks[i]["myTags"]][:NEIGHBOURS]
     votes = Counter(t for i in nb for t in set(tracks[i]["myTags"]))
     out = [
-        {"tag": t, "source": "neighbours", "score": c / NEIGHBOURS, "why": f"{c}/{NEIGHBOURS} buren: {t}"}
+        {"tag": t, "source": "neighbours", "score": c / NEIGHBOURS, "why": f"{c}/{NEIGHBOURS} neighbours: {t}"}
         for t, c in votes.most_common()
         if c >= 4 and t not in mine
     ]

@@ -39,9 +39,12 @@ const BANDCAMP: Secret = {
   placeholder: "identity cookie value", maxLength: 4000,
 };
 
+export const secretStatus = (data: { set?: boolean } | null, error: boolean) =>
+  data ? (data.set ? "Connected" : "Not set") : error ? "Couldn't check (error)" : "Checking…";
+
 /** A secret the engine keeps (chmod 600): only its status comes back, never the value. */
 function SecretSection({ s }: { s: Secret }) {
-  const { data, reload } = useJson<{ set?: boolean }>(s.api);
+  const { data, error, reload } = useJson<{ set?: boolean }>(s.api);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const call = async (method: "PUT" | "DELETE") => {
@@ -65,7 +68,8 @@ function SecretSection({ s }: { s: Secret }) {
       <Field id={s.id} label={s.label} hint={s.hint}>
         <p className="text-sm">
           <span className={cn("mr-2 inline-block size-1.5 rounded-full align-middle", data?.set ? "bg-ok" : "bg-muted-foreground/50")} />
-          {data ? (data.set ? "Connected" : "Not set") : "Checking…"}
+          {secretStatus(data, error)}
+          {!data && error && <Button type="button" variant="link" size="sm" className="ml-2 h-auto p-0" onClick={reload}>Retry</Button>}
         </p>
         <div className="flex gap-2">
           <Input

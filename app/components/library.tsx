@@ -9,10 +9,10 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Section, TrackSheet, VerdictBadge } from "@/components/track-sheet";
 import { useJobs } from "@/components/jobs";
-import { SimilarSection } from "@/components/similar";
+import { SimilarSection, trackHref } from "@/components/similar";
 import { FamilyDot, TagEditor } from "@/components/tag-editor";
 import { Fingerprint, FingerprintLegend, TrackFingerprint } from "@/components/fingerprint";
-import { plural, useJson } from "@/lib/client";
+import { useJson } from "@/lib/client";
 import { describeGlyph, trackGlyph, type Compass } from "@/lib/fingerprint";
 import { DEFAULT_TAG_SETS, effectiveTags, familyOf } from "@/lib/rekordbox";
 import type { Families, LibraryPage, LibraryTrack, QueueEntry, RekordboxMissing, RekordboxWriteStatus, SimilarResult, TagSets } from "@/lib/types";
@@ -135,6 +135,17 @@ export function LibraryView() {
   const tagsOf = (t: LibraryTrack) => effectiveTags(t.myTags ?? [], t.pending);
   const family = (t: LibraryTrack) => familyOf(tagsOf(t), families);
   const compass = page?.compass;
+  /** Opens a library track's sheet by id (?track= on arrival, a Similar title). */
+  const openTrack = async (id: string) => {
+    const d = (await (await fetch(`/api/library?id=${encodeURIComponent(id)}&limit=1`, { cache: "no-store" })).json()) as LibraryPage;
+    if (!d.tracks?.[0]) return;
+    setSelected(d.tracks[0]);
+    setOpen(true);
+  };
+  useEffect(() => {
+    const id = new URLSearchParams(location.search).get("track");
+    if (id) openTrack(id);
+  }, []);
   const onPending = (id: string, pending: QueueEntry | undefined) => {
     setRows((rs) => rs.map((r) => (r.id === id ? { ...r, pending } : r)));
     setSelected((s) => (s?.id === id ? { ...s, pending } : s));
@@ -163,11 +174,11 @@ export function LibraryView() {
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">Library</h1>
           <p className="text-sm text-muted-foreground tabular-nums">
-            {page ? `${plural(page.total, "track")}${updated && !isNaN(+updated) ? ` · indexed ${updated.toLocaleString()}` : ""}` : "Loading…"}
+            {page ? `${page.total.toLocaleString("en")} in DJ folder${updated && !isNaN(+updated) ? ` · indexed ${updated.toLocaleString()}` : ""}` : "Loading…"}
           </p>
           {sync && (
             <p className="text-sm text-muted-foreground tabular-nums">
-              {sync.tagged.toLocaleString("en")} / {sync.inRekordbox.toLocaleString("en")} tagged
+              {sync.tagged.toLocaleString("en")} tagged of {sync.inRekordbox.toLocaleString("en")} in Rekordbox
             </p>
           )}
         </div>
@@ -293,14 +304,15 @@ export function LibraryView() {
         </div>
       )}
 
-      <LibraryTrackSheet track={selected} open={open} onOpenChange={setOpen} tags={sync?.tags ?? null} tagSets={sync?.tagSets ?? DEFAULT_TAG_SETS} families={families} onPending={onPending} compass={compass ?? null} />
+      <LibraryTrackSheet track={selected} open={open} onOpenChange={setOpen} tags={sync?.tags ?? null} tagSets={sync?.tagSets ?? DEFAULT_TAG_SETS} families={families} onPending={onPending} compass={compass ?? null}
+        onOpen={(r) => (r.scope === "library" ? openTrack(r.id) : location.assign(trackHref(r)))} />
     </div>
   );
 }
 
 /** The Library's track panel: tags, Rekordbox My Tags and rating (once synced) and similar tracks. */
 export function LibraryTrackSheet({
-  track: selected, scope = "library", open, onOpenChange, tags, tagSets, families, onPending, compass = null,
+  track: selected, scope = "library", open, onOpenChange, tags, tagSets, families, onPending, onOpen, compass = null,
 }: {
   track: LibraryTrack | null;
   scope?: "library" | "inbox";
@@ -310,6 +322,7 @@ export function LibraryTrackSheet({
   tagSets: TagSets;
   families: Families;
   onPending: (id: string, pending: QueueEntry | undefined) => void;
+  onOpen?: (r: SimilarResult) => void;
   compass?: Compass | null;
 }) {
   const audio = useRef<HTMLAudioElement>(null);
@@ -352,7 +365,7 @@ export function LibraryTrackSheet({
           <TagEditor track={selected} tags={tags} sets={tagSets} families={families} onPending={(p) => onPending(selected.id, p)} />
         </Section>
       )}
-      {selected && <SimilarSection key={selected.id} track={selected} sets={tagSets} onPlay={play} onPending={(p) => onPending(selected.id, p)} />}
+      {selected && <SimilarSection key={selected.id} track={selected} sets={tagSets} onPlay={play} onPending={(p) => onPending(selected.id, p)} onOpen={onOpen} />}
     </TrackSheet>
   );
 }

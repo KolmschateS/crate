@@ -8,19 +8,21 @@ export type TagCheck = {
   missing: (CheckItem & { count: number })[];
 };
 /** One queue row; `key` is unique in its list (a track can have several tag check items). */
-export type QueueItem = { key: string; id: string; artist?: string; title?: string; reason: string; check?: { kind: CheckKind; tag: string } };
+export type QueueItem = { key: string; id: string; artist?: string; title?: string; reason: string; check?: { kind: CheckKind; tag: string }; done?: boolean };
 
 export const LISTS = [
-  { key: "five", label: "★5 zonder tag" },
-  { key: "outliers", label: "Uitschieters" },
-  { key: "missing", label: "Mist style" },
+  { key: "five", label: "No tag ★5" },
+  { key: "outliers", label: "Outliers" },
+  { key: "missing", label: "Missing style" },
   { key: "inbox", label: "00 Inbox" },
   { key: "vinyl", label: "Vinyl" },
 ] as const;
 export type ListKey = (typeof LISTS)[number]["key"];
 
-/** The Tag tab's smart lists from the library (with queued edits), the tag check and the vinyl notes. */
-export function smartLists({ tracks, families, check, vinyl }: { tracks: LibraryTrack[]; families: Families; check: TagCheck | null; vinyl: Vinyl | null }): Record<ListKey, QueueItem[]> {
+/** The Tag tab's smart lists from the library (with queued edits), the tag check, the vinyl notes and `vinylTags` saved since. */
+export function smartLists({ tracks, families, check, vinyl, vinylTags = {} }: {
+  tracks: LibraryTrack[]; families: Families; check: TagCheck | null; vinyl: Vinyl | null; vinylTags?: Record<string, string[]>;
+}): Record<ListKey, QueueItem[]> {
   const byId = new Map(tracks.map((t) => [t.id, t]));
   const item = (t: LibraryTrack, reason: string): QueueItem => ({ key: t.id, id: t.id, artist: t.artist, title: t.title, reason });
   const five: QueueItem[] = [], inbox: QueueItem[] = [];
@@ -28,26 +30,36 @@ export function smartLists({ tracks, families, check, vinyl }: { tracks: Library
     if (!t.rbId) continue;
     const fam = familyOf(effectiveTags(t.myTags ?? [], t.pending), families);
     const rating = t.pending?.rating ?? t.rating ?? 0;
-    if (rating === 5 && !fam) five.push(item(t, "geen family"));
-    if (!fam || !rating) inbox.push(item(t, [!fam && "geen family", !rating && "geen rating"].filter(Boolean).join(" · ")));
+    if (rating === 5 && !fam) five.push(item(t, "no family"));
+    if (!fam || !rating) inbox.push(item(t, [!fam && "no family", !rating && "no rating"].filter(Boolean).join(" · ")));
   }
+  // A check item the queued tags already resolve (the outlier's family changed, the missing tag is on) is gone.
   const fromCheck = (c: CheckItem, reason: string): QueueItem[] => {
     const t = byId.get(c.id);
-    return t ? [{ ...item(t, reason), key: `${c.id}:${c.kind}:${c.tag}`, check: { kind: c.kind, tag: c.tag } }] : [];
+    const on = t && effectiveTags(t.myTags ?? [], t.pending).includes(c.tag);
+    return t && on === (c.kind === "outlier") ? [{ ...item(t, reason), key: `${c.id}:${c.kind}:${c.tag}`, check: { kind: c.kind, tag: c.tag } }] : [];
   };
   const fams = new Set(vinyl?.families.map((f) => f.name));
   const vinylItems = (vinyl?.items ?? []).flatMap((r) =>
     (r.tracks ?? [])
-      .filter((t) => !(r.note.tracks?.[t.position]?.tags ?? []).some((x) => fams.has(x)))
+      .filter((t) => !(vinylTags[`vinyl:${r.id}:${t.position}`] ?? r.note.tracks?.[t.position]?.tags ?? []).some((x) => fams.has(x)))
       .map((t) => ({ key: `vinyl:${r.id}:${t.position}`, id: `vinyl:${r.id}:${t.position}`, artist: t.artist || r.artist, title: t.title ?? undefined, reason: r.styles.length ? `Discogs: ${r.styles.join(" · ")}` : "" })),
   );
   return {
     five,
-    outliers: (check?.outliers ?? []).flatMap((o) => fromCheck(o, `${o.tag}? ${o.majorityCount}/10 buren: ${o.majority ?? "–"}`)),
-    missing: (check?.missing ?? []).flatMap((m) => fromCheck(m, `${m.tag}? ${m.count}/10 buren`)),
+    outliers: (check?.outliers ?? []).flatMap((o) => fromCheck(o, `${o.tag}? ${o.majorityCount}/10 neighbours: ${o.majority ?? "–"}`)),
+    missing: (check?.missing ?? []).flatMap((m) => fromCheck(m, `${m.tag}? ${m.count}/10 neighbours`)),
     inbox,
     vinyl: [...new Map(vinylItems.map((v) => [v.key, v])).values()],
   };
+}
+
+/** The frozen queue (null: the live list) with the live reasons; items the live list no longer holds are resolved and
+ * left out, but the current one stays, marked done. */
+export function queueView(frozen: QueueItem[] | null, live: QueueItem[], currentKey: string | null): QueueItem[] {
+  if (!frozen) return live;
+  const byKey = new Map(live.map((i) => [i.key, i]));
+  return frozen.flatMap((i) => byKey.get(i.key) ?? (i.key === currentKey ? [{ ...i, done: true }] : []));
 }
 
 /** The key next to `key` in `dir` (stays at the ends; the first when `key` is not in the list). */
@@ -73,7 +85,7 @@ export function keyAction({ code, shiftKey }: { key: string; code: string; shift
   return shiftKey ? null : KEYS[code] ?? null;
 }
 
-/** "Tags overnemen": `mine` plus `theirs`' tags of every row but the one-of tag sets (energy, mood); their family replaces mine. */
+/** "Copy tags": `mine` plus `theirs`' tags of every row but the one-of tag sets (energy, mood); their family replaces mine. */
 export function adoptTags(mine: string[], theirs: string[], vocab: Record<string, string[]>, sets: TagSets) {
   const copy = Object.entries(vocab).filter(([g]) => !sets[g]?.oneOf).flatMap(([, names]) => names).filter((t) => theirs.includes(t));
   const fam = vocab.family ?? [];
@@ -84,6 +96,23 @@ export function adoptTags(mine: string[], theirs: string[], vocab: Record<string
 /** `tags` added to `mine` in order; a tag of a one-of set (energy, mood) replaces the one there. */
 export const addTags = (mine: string[], tags: string[], sets: TagSets) => tags.reduce((acc, t) => withTag(acc, t, rivals(sets, t)), mine);
 
+/** A suggestion Enter accepts: at least 5 in 10 neighbours carry it, or Discogs gives it 0.30 or more. */
+export const isStrong = (s: TagSuggestion) => s.score >= (s.source === "neighbours" ? 0.5 : 0.3);
+
+/** "Accept suggestions": the strong ones added to `mine`, strongest first; a family only when `mine` has none (the
+ * strongest), and one tag per one-of set (energy, mood). */
+export function acceptTags(mine: string[], suggestions: TagSuggestion[], family: string[], sets: TagSets) {
+  const taken = new Set(mine.some((t) => family.includes(t)) ? ["family"] : []);
+  const tags: string[] = [];
+  for (const s of suggestions.filter(isStrong).sort((a, b) => b.score - a.score)) {
+    const group = family.includes(s.tag) ? "family" : Object.keys(sets).find((g) => sets[g].oneOf && sets[g].tags.includes(s.tag));
+    if (group && taken.has(group)) continue;
+    if (group) taken.add(group);
+    tags.push(s.tag);
+  }
+  return addTags(mine, tags, sets);
+}
+
 /** Tags at least 4 in 10 of `neighbours` carry that `mine` lacks, most shared first. */
 export function neighbourSuggestions(neighbours: string[][], mine: string[]): TagSuggestion[] {
   const n = neighbours.length;
@@ -92,7 +121,7 @@ export function neighbourSuggestions(neighbours: string[][], mine: string[]): Ta
   return [...votes]
     .filter(([t, c]) => !mine.includes(t) && c / n >= 0.4)
     .sort((a, b) => b[1] - a[1])
-    .map(([tag, c]) => ({ tag, source: "neighbours", score: c / n, why: `${c}/${n} buren: ${tag}` }));
+    .map(([tag, c]) => ({ tag, source: "neighbours", score: c / n, why: `${c}/${n} neighbours: ${tag}` }));
 }
 
 export type Today = { day: string; ids: string[] };

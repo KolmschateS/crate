@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_TAG_SETS, setTags } from "@/lib/rekordbox";
-import { addTags, adoptTags, bumpToday, playheadLeft, keyAction, neighbourSuggestions, parseVinylId, smartLists, step, withTrackTags } from "@/lib/tag-studio";
+import { acceptTags, addTags, adoptTags, bumpToday, isStrong, playheadLeft, keyAction, neighbourSuggestions, parseVinylId, queueView, smartLists, step, withTrackTags } from "@/lib/tag-studio";
 import type { Families, LibraryTrack, Vinyl } from "@/lib/types";
 
 const families: Families = { house: { color: "Yellow", symbol: "▲" }, techno: { color: "Blue", symbol: "●" }, electro: { color: "Purple", symbol: "■" } };
@@ -29,18 +29,30 @@ describe("smartLists", () => {
   };
   const lists = smartLists({ tracks, families, check, vinyl: vinyl({ A1: ["deep"], B1: ["house"] }) });
 
-  it("★5 zonder tag: rating 5 in Rekordbox without a family, counting queued edits", () => {
+  it("No tag ★5: rating 5 in Rekordbox without a family, counting queued edits", () => {
     expect(lists.five.map((i) => i.id)).toEqual(["l1"]);
   });
   it("00 Inbox: no family or no rating", () => {
-    expect(lists.inbox.map((i) => [i.id, i.reason])).toEqual([["l1", "geen family"], ["l4", "geen rating"]]);
+    expect(lists.inbox.map((i) => [i.id, i.reason])).toEqual([["l1", "no family"], ["l4", "no rating"]]);
   });
-  it("Uitschieters and Mist style come from the tag check, only for tracks in the library", () => {
-    expect(lists.outliers.map((i) => [i.id, i.reason, i.check])).toEqual([["l5", "techno? 9/10 buren: house", { kind: "outlier", tag: "techno" }]]);
-    expect(lists.missing.map((i) => [i.key, i.reason])).toEqual([["l2:missing:deep", "deep? 7/10 buren"]]);
+  it("Outliers and Missing style come from the tag check, only for tracks in the library", () => {
+    expect(lists.outliers.map((i) => [i.id, i.reason, i.check])).toEqual([["l5", "techno? 9/10 neighbours: house", { kind: "outlier", tag: "techno" }]]);
+    expect(lists.missing.map((i) => [i.key, i.reason])).toEqual([["l2:missing:deep", "deep? 7/10 neighbours"]]);
   });
   it("Vinyl: vinyl tracks without a family tag, with the Discogs styles as reason", () => {
     expect(lists.vinyl.map((i) => [i.id, i.title, i.reason])).toEqual([["vinyl:9:A1", "Roll On", "Discogs: Deep House"]]);
+  });
+  it("drops tag check items the queued tags resolve: an outlier whose family changed, a missing tag now on", () => {
+    const resolved = smartLists({
+      tracks: [t("l2", { rating: 5, myTags: ["house"], pending: { myTags: { add: ["deep"], remove: [] } } }), t("l5", { myTags: ["techno"], rating: 3, pending: { myTags: { add: ["house"], remove: ["techno"] } } })],
+      families, check, vinyl: null,
+    });
+    expect(resolved.outliers).toEqual([]);
+    expect(resolved.missing).toEqual([]);
+  });
+  it("Vinyl counts tags saved in this session", () => {
+    const l = smartLists({ tracks: [], families, check: null, vinyl: vinyl({ A1: ["deep"], B1: ["house"] }), vinylTags: { "vinyl:9:A1": ["house"] } });
+    expect(l.vinyl).toEqual([]);
   });
   it("step moves to the next or previous item and stays at the ends", () => {
     const items = lists.inbox;
@@ -49,6 +61,18 @@ describe("smartLists", () => {
     expect(step(items, "l4", -1)).toBe("l1");
     expect(step(items, "gone", 1)).toBe("l1");
     expect(step([], "l1", 1)).toBeNull();
+  });
+});
+
+describe("queueView", () => {
+  const q = (key: string, reason = "old") => ({ key, id: key, reason });
+  it("keeps the frozen order with live reasons, drops resolved items and marks the current one done", () => {
+    const frozen = [q("a"), q("b"), q("c")];
+    expect(queueView(frozen, [q("c", "new c"), q("a", "new a")], "b")).toEqual([q("a", "new a"), { ...q("b"), done: true }, q("c", "new c")]);
+    expect(queueView(frozen, [q("a")], "a")).toEqual([q("a")]);
+  });
+  it("is the live list when nothing is frozen", () => {
+    expect(queueView(null, [q("a")], null)).toEqual([q("a")]);
   });
 });
 
@@ -78,7 +102,7 @@ describe("keyAction", () => {
   });
 });
 
-describe("tags overnemen", () => {
+describe("copy tags", () => {
   const vocab = { family: ["house", "techno"], style: ["deep", "acid"], energy: ["e1", "e2"], mood: ["dark", "bright"], mix: ["tool"] };
   it("copies family, style and mix tags, replacing the family and keeping the one-of sets (energy, mood)", () => {
     expect(adoptTags(["techno", "acid", "e2", "dark"], ["house", "deep", "tool", "e1", "bright"], vocab, DEFAULT_TAG_SETS)).toEqual(["acid", "e2", "dark", "house", "deep", "tool"]);
@@ -109,10 +133,30 @@ describe("addTags (accept suggestions)", () => {
   });
 });
 
+describe("accept suggestions (Enter)", () => {
+  const fams = ["house", "techno", "electro"];
+  const s = (tag: string, source: "neighbours" | "discogs", score: number) => ({ tag, source, score, why: "" });
+  it("counts as strong: neighbour votes from 5/10, Discogs from 0.30", () => {
+    expect([s("a", "neighbours", 0.5), s("a", "neighbours", 0.4), s("a", "discogs", 0.3), s("a", "discogs", 0.29)].map(isStrong)).toEqual([true, false, true, false]);
+  });
+  it("takes only strong suggestions", () => {
+    expect(acceptTags(["house"], [s("deep", "neighbours", 0.6), s("acid", "neighbours", 0.4), s("dub", "discogs", 0.12)], fams, DEFAULT_TAG_SETS)).toEqual(["house", "deep"]);
+  });
+  it("never adds a family to a track that has one", () => {
+    expect(acceptTags(["house"], [s("techno", "neighbours", 0.9)], fams, DEFAULT_TAG_SETS)).toEqual(["house"]);
+  });
+  it("adds only the strongest family to a track without one", () => {
+    expect(acceptTags(["deep"], [s("house", "neighbours", 0.6), s("techno", "neighbours", 0.8), s("electro", "discogs", 0.5)], fams, DEFAULT_TAG_SETS)).toEqual(["deep", "techno"]);
+  });
+  it("adds one energy and one mood, the strongest", () => {
+    expect(acceptTags([], [s("e2", "neighbours", 0.6), s("e4", "neighbours", 0.7), s("dark", "neighbours", 0.5), s("bright", "neighbours", 0.6)], fams, DEFAULT_TAG_SETS)).toEqual(["e4", "bright"]);
+  });
+});
+
 describe("neighbourSuggestions", () => {
   it("suggests tags at least 4 in 10 neighbours carry and the track lacks", () => {
     const nb = [["house", "deep"], ["house", "deep"], ["house"], ["techno"], ["deep"]];
-    expect(neighbourSuggestions(nb, ["house"])).toEqual([{ tag: "deep", source: "neighbours", score: 0.6, why: "3/5 buren: deep" }]);
+    expect(neighbourSuggestions(nb, ["house"])).toEqual([{ tag: "deep", source: "neighbours", score: 0.6, why: "3/5 neighbours: deep" }]);
   });
 });
 

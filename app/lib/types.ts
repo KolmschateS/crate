@@ -138,7 +138,7 @@ export type BandcampIndex = {
 };
 export type BandcampList = { syncedAt: string | null; fan: string | null; items: BandcampItem[] };
 
-export type JobType = "scan" | "index" | "apply" | "lookup" | "research" | "rekordbox" | "playlist" | "wantlist" | "vinyl" | "bandcamp" | "bandcampDownload" | "rbwrite" | "analyze" | "dupes";
+export type JobType = "scan" | "index" | "apply" | "lookup" | "research" | "rekordbox" | "playlist" | "wantlist" | "vinyl" | "bandcamp" | "bandcampDownload" | "rbwrite" | "analyze" | "dupes" | "map";
 export type Job = {
   id: string;
   type: JobType;
@@ -152,3 +152,14 @@ export type Job = {
 export type SimilarResult = { id: string; scope: "library" | "inbox" | "vinyl"; artist?: string; title?: string; score: number; reason: string };
 export type TagSuggestion = { tag: string; source: "neighbours" | "discogs"; score: number; why: string };
 export type AudioStatus = { model: string; installed: boolean; models: boolean; fpcalc: boolean; analysed: number; total: number };
+
+/** A track on the Spectrum map (x, y in 0..1); `tags` include queued edits, `families` are its family tags in families order. */
+export type SpectrumPoint = {
+  id: string; x: number; y: number; kind: "digital" | "vinyl"; scope: "library" | "inbox" | "vinyl";
+  artist?: string | null; title?: string | null; bpm?: number | string | null; key?: string | null; tags: string[]; families: string[];
+  /** Digital tracks in Rekordbox. */
+  rbId?: string; myTags?: string[]; rating?: number; pending?: QueueEntry;
+  /** Vinyl tracks. */
+  release?: string; position?: string;
+};
+export type SpectrumMap = { mode: "sound" | "tags"; points: SpectrumPoint[]; families: Families; tags: Record<string, string[]> };

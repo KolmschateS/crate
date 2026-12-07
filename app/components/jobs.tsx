@@ -20,6 +20,7 @@ export const JOB_LABEL: Record<JobType, string> = {
   rbwrite: "Writing to Rekordbox",
   analyze: "Analysing audio",
   dupes: "Finding duplicates",
+  map: "Mapping tracks",
 };
 
 type ApplyResult = { results?: { id: string; action: string; status: string; error?: string }[] };

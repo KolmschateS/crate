@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils";
 
 const RPMS = [33, 45];
 
-function Detail({ item, tags, compass, reload }: { item: VinylItem; tags: Record<string, string[]>; compass: Compass | null; reload: () => void }) {
+export function Detail({ item, tags, compass = null, reload }: { item: VinylItem; tags: Record<string, string[]>; compass?: Compass | null; reload: () => void }) {
   const [note, setNote] = useState<VinylNote>(item.note);
   const [openTrack, setOpenTrack] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);

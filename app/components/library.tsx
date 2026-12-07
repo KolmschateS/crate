@@ -13,9 +13,9 @@ import { SimilarSection } from "@/components/similar";
 import { FamilyDot, TagEditor } from "@/components/tag-editor";
 import { Fingerprint, FingerprintLegend, TrackFingerprint } from "@/components/fingerprint";
 import { plural, useJson } from "@/lib/client";
-import { describeGlyph, trackGlyph } from "@/lib/fingerprint";
+import { describeGlyph, trackGlyph, type Compass } from "@/lib/fingerprint";
 import { effectiveTags, familyOf } from "@/lib/rekordbox";
-import type { LibraryPage, LibraryTrack, QueueEntry, RekordboxMissing, RekordboxWriteStatus, SimilarResult } from "@/lib/types";
+import type { Families, LibraryPage, LibraryTrack, QueueEntry, RekordboxMissing, RekordboxWriteStatus, SimilarResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const PAGE = 200;
@@ -83,13 +83,6 @@ export function LibraryView() {
   const [open, setOpen] = useState(false);
   const loading = useRef(false);
   const parent = useRef<HTMLDivElement>(null);
-  const audio = useRef<HTMLAudioElement>(null);
-  // A similar track plays in the sheet's own player.
-  const play = (r: SimilarResult) => {
-    if (!audio.current) return;
-    audio.current.src = `/api/audio/${r.scope}/${encodeURIComponent(r.id)}`;
-    audio.current.play().catch(() => {});
-  };
 
   useEffect(() => {
     const t = setTimeout(() => setQuery(q.trim()), 200);
@@ -300,39 +293,65 @@ export function LibraryView() {
         </div>
       )}
 
-      <TrackSheet track={selected ? { ...selected, hasAudio: true } : null} scope="library" open={open} onOpenChange={setOpen} audioRef={audio}>
-        {selected && compass && tagsOf(selected).length > 0 && (
-          <Section title="Fingerprint">
-            <div className="flex items-center gap-4">
-              <Fingerprint glyph={trackGlyph(tagsOf(selected), selected.bpm)} compass={compass} size={120} />
-              <p className="min-w-0 flex-1 text-sm text-muted-foreground">{describeGlyph(trackGlyph(tagsOf(selected), selected.bpm), compass)}</p>
-              <FingerprintLegend />
-            </div>
-          </Section>
-        )}
-        {selected && (
-          <Section title="Tags">
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg bg-muted/40 p-3 sm:grid-cols-3">
-              {([
-                ["Artist", selected.artist], ["Title", selected.title], ["Genre", selected.genre], ["Label", selected.label],
-                ["Year", selected.year], ["BPM", selected.bpm], ["Key", selected.key], ["Format", selected.format],
-                ["Duration", fmtDuration(selected.duration)],
-              ] as const).map(([k, val]) => (
-                <div key={k} className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">{k}</dt>
-                  <dd className="truncate text-sm">{val != null && val !== "" ? String(val) : "–"}</dd>
-                </div>
-              ))}
-            </dl>
-          </Section>
-        )}
-        {selected?.rbId && sync && (
-          <Section title="Rekordbox">
-            <TagEditor track={selected} tags={sync.tags} families={families} onPending={(p) => onPending(selected.id, p)} />
-          </Section>
-        )}
-        {selected && <SimilarSection key={selected.id} track={selected} onPlay={play} onPending={(p) => onPending(selected.id, p)} />}
-      </TrackSheet>
+      <LibraryTrackSheet track={selected} open={open} onOpenChange={setOpen} tags={sync?.tags ?? null} families={families} onPending={onPending} compass={compass ?? null} />
     </div>
+  );
+}
+
+/** The Library's track panel: tags, Rekordbox My Tags and rating (once synced) and similar tracks. */
+export function LibraryTrackSheet({
+  track: selected, scope = "library", open, onOpenChange, tags, families, onPending, compass = null,
+}: {
+  track: LibraryTrack | null;
+  scope?: "library" | "inbox";
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  tags: Record<string, string[]> | null;
+  families: Families;
+  onPending: (id: string, pending: QueueEntry | undefined) => void;
+  compass?: Compass | null;
+}) {
+  const audio = useRef<HTMLAudioElement>(null);
+  const tagsOf = (t: LibraryTrack) => effectiveTags(t.myTags ?? [], t.pending);
+  // A similar track plays in the sheet's own player.
+  const play = (r: SimilarResult) => {
+    if (!audio.current) return;
+    audio.current.src = `/api/audio/${r.scope}/${encodeURIComponent(r.id)}`;
+    audio.current.play().catch(() => {});
+  };
+  return (
+    <TrackSheet track={selected ? { ...selected, hasAudio: true } : null} scope={scope} open={open} onOpenChange={onOpenChange} audioRef={audio}>
+      {selected && compass && tagsOf(selected).length > 0 && (
+        <Section title="Fingerprint">
+          <div className="flex items-center gap-4">
+            <Fingerprint glyph={trackGlyph(tagsOf(selected), selected.bpm)} compass={compass} size={120} />
+            <p className="min-w-0 flex-1 text-sm text-muted-foreground">{describeGlyph(trackGlyph(tagsOf(selected), selected.bpm), compass)}</p>
+            <FingerprintLegend />
+          </div>
+        </Section>
+      )}
+      {selected && (
+        <Section title="Tags">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg bg-muted/40 p-3 sm:grid-cols-3">
+            {([
+              ["Artist", selected.artist], ["Title", selected.title], ["Genre", selected.genre], ["Label", selected.label],
+              ["Year", selected.year], ["BPM", selected.bpm], ["Key", selected.key], ["Format", selected.format],
+              ["Duration", fmtDuration(selected.duration)],
+            ] as const).map(([k, val]) => (
+              <div key={k} className="min-w-0">
+                <dt className="text-xs text-muted-foreground">{k}</dt>
+                <dd className="truncate text-sm">{val != null && val !== "" ? String(val) : "–"}</dd>
+              </div>
+            ))}
+          </dl>
+        </Section>
+      )}
+      {selected?.rbId && tags && (
+        <Section title="Rekordbox">
+          <TagEditor track={selected} tags={tags} families={families} onPending={(p) => onPending(selected.id, p)} />
+        </Section>
+      )}
+      {selected && <SimilarSection key={selected.id} track={selected} onPlay={play} onPending={(p) => onPending(selected.id, p)} />}
+    </TrackSheet>
   );
 }

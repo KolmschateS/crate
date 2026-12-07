@@ -6,7 +6,7 @@ import type { Families, LibraryTrack, Vinyl } from "@/lib/types";
 const families: Families = { house: { color: "Yellow", symbol: "▲" }, techno: { color: "Blue", symbol: "●" }, electro: { color: "Purple", symbol: "■" } };
 const t = (id: string, over: Partial<LibraryTrack> = {}): LibraryTrack => ({ id, rbId: id.replace(/\D/g, ""), myTags: [], rating: 0, ...over });
 const vinyl = (notes: Record<string, string[]>): Vinyl => ({
-  updatedAt: "2026-12-01", tags: {}, families: [{ name: "house", symbol: "▲", color: "#eab308" }],
+  updatedAt: "2026-12-01", compass: null, tags: {}, families: [{ name: "house", symbol: "▲", color: "#eab308" }],
   items: [{
     id: "9", artist: "Moodymann", title: "Black Mahogani", label: null, catno: null, year: null, formats: [], styles: ["Deep House"], thumb: null, uri: "", families: {},
     note: { tracks: Object.fromEntries(Object.entries(notes).map(([p, tags]) => [p, { tags }])) },

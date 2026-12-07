@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
-import { Disc, Disc3, Heart, Inbox, Library, Loader2, Moon, Settings, ShoppingBag, Sun, Tags } from "lucide-react";
+import { Disc, Disc3, Heart, Inbox, Library, Loader2, Moon, Orbit, Settings, ShoppingBag, Sun, Tags } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { JOB_LABEL, useJobs } from "@/components/jobs";
@@ -26,6 +26,7 @@ const NAV = [
   { href: "/inbox", label: "Inbox", icon: Inbox, count: "inbox" },
   { href: "/library", label: "Library", icon: Library, count: "library" },
   { href: "/tag", label: "Tag", icon: Tags, count: null },
+  { href: "/spectrum", label: "Spectrum", icon: Orbit, count: null },
   { href: "/wantlist", label: "Wantlist", icon: Heart, count: null },
   { href: "/vinyl", label: "Vinyl", icon: Disc, count: null },
   { href: "/bandcamp", label: "Bandcamp", icon: ShoppingBag, count: null },

@@ -1,0 +1,50 @@
+import { COLOR_HEX } from "@/lib/rekordbox";
+import type { Families } from "@/lib/types";
+
+/** Zoom `k` and pan (`x`, `y`, CSS pixels): screen = canvas position × k + pan. */
+export type View = { k: number; x: number; y: number };
+type XY = { x: number; y: number };
+
+const PAD = 16;
+export const GREY = "#a1a1aa";
+
+/** A 0..1 point's position in a w×h canvas (CSS pixels) under the view. */
+export const toScreen = (p: XY, v: View, w: number, h: number): [number, number] => [
+  (PAD + p.x * (w - 2 * PAD)) * v.k + v.x,
+  (PAD + p.y * (h - 2 * PAD)) * v.k + v.y,
+];
+
+/** Zooms by `f` (k stays 1–40) around the cursor (cx, cy), so the point under it stays put. */
+export function zoomAt(v: View, cx: number, cy: number, f: number): View {
+  const k = Math.min(40, Math.max(1, v.k * f));
+  const r = k / v.k;
+  return { k, x: cx - (cx - v.x) * r, y: cy - (cy - v.y) * r };
+}
+
+/** The points inside the screen rectangle between corners a and b. */
+export function inBox<T extends XY>(points: T[], a: [number, number], b: [number, number], v: View, w: number, h: number) {
+  const [x0, x1] = [Math.min(a[0], b[0]), Math.max(a[0], b[0])];
+  const [y0, y1] = [Math.min(a[1], b[1]), Math.max(a[1], b[1])];
+  return points.filter((p) => {
+    const [sx, sy] = toScreen(p, v, w, h);
+    return sx >= x0 && sx <= x1 && sy >= y0 && sy <= y1;
+  });
+}
+
+/** The point closest to (cx, cy) within `r` pixels, or null. */
+export function nearest<T extends XY>(points: T[], cx: number, cy: number, v: View, w: number, h: number, r = 6): T | null {
+  let best: T | null = null, bestD = r * r;
+  for (const p of points) {
+    const [sx, sy] = toScreen(p, v, w, h);
+    const d = (sx - cx) ** 2 + (sy - cy) ** 2;
+    if (d <= bestD) [best, bestD] = [p, d];
+  }
+  return best;
+}
+
+/** [colour, alpha]: the first family's Rekordbox colour (grey without one); with a highlighted tag, the rest faint grey. */
+export function colourOf(p: { families: string[]; tags: string[] }, families: Families, highlight: string | null): [string, number] {
+  if (highlight && !p.tags.includes(highlight)) return [GREY, 0.15];
+  const c = COLOR_HEX[families[p.families[0]]?.color];
+  return c ? [c, 0.9] : [GREY, highlight ? 0.9 : 0.5];
+}

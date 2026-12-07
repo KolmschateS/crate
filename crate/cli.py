@@ -105,6 +105,8 @@ def main(argv=None):
     sm.add_argument("--k", type=int, default=10)
     sg = sub.add_parser("suggest", help="My Tag suggestions for a track, from its sound neighbours and Discogs styles")
     sg.add_argument("--id", required=True)
+    mp = sub.add_parser("map", help="lay out tracks in 2D by sound (analysed) or by My Tags (with vinyl) for Spectrum")
+    mp.add_argument("--mode", choices=("sound", "tags"), default="sound")
     plain = [
         sub.add_parser(name, help=text)
         for name, text in (
@@ -115,7 +117,7 @@ def main(argv=None):
             ("audio-models", "download the audio models into the crate home (checks size and sha256)"),
         )
     ]
-    for p in (az, sm, sg, *plain):
+    for p in (az, sm, sg, mp, *plain):
         p.add_argument("--settings", default=settings.DEFAULT_PATH)
     cp = sub.add_parser("compass", help="fix an angle per My Tag for the fingerprints into compass.json (once)")
     cp.add_argument("--settings", default=settings.DEFAULT_PATH)
@@ -126,6 +128,7 @@ def main(argv=None):
         "analyze": lambda cfg: audio.analyze(cfg, args.model or cfg["audioModel"], args.limit),
         "similar": lambda cfg: audio.similar(cfg, args.id, args.mode, args.k),
         "suggest": lambda cfg: audio.suggest(cfg, args.id),
+        "map": lambda cfg: audio.map_points(cfg, args.mode),
         "tagcheck": audio.tagcheck,
         "tagcheck-ignore": lambda cfg: audio.ignore(cfg, read_json_stdin()),
         "dupes": dupes.run,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bpmAngle, describeGlyph, familyShares, grainLevel, moodLayer, radii, recordGlyph, shapePath, trackGlyph, type Compass } from "@/lib/fingerprint";
+import { arrowPoints, bpmAngle, describeGlyph, grainDots, outlineWidth, familyShares, grainLevel, moodLayer, radii, recordGlyph, shapePath, trackGlyph, type Compass } from "@/lib/fingerprint";
 
 const compass: Compass = {
   angles: { techno: 0, house: 90, trance: 180, electro: 270, dub: 45, minimal: 10, deep: 100, vocal: 200 },
@@ -119,5 +119,43 @@ describe("describeGlyph", () => {
   });
   it("leaves out what is unknown", () => {
     expect(describeGlyph(trackGlyph(["techno"]), compass)).toBe("techno");
+  });
+});
+
+describe("arrows", () => {
+  it("sit inside the round screen disc (radius 1.5) with room for the stroke", () => {
+    for (const k of ["opener", "closer"] as const) for (const [x, y] of arrowPoints(k, false)) expect(Math.hypot(x, y)).toBeLessThan(1.44);
+  });
+  it("point in (opener, left) and out (closer, right)", () => {
+    const [tailO, tipO] = arrowPoints("opener", false), [tailC, tipC] = arrowPoints("closer", false);
+    expect(tipO[0]).toBeGreaterThan(tailO[0]);
+    expect(tipO[0]).toBeLessThan(0);
+    expect(tipC[0]).toBeGreaterThan(tailC[0]);
+    expect(tailC[0]).toBeGreaterThan(0);
+  });
+});
+
+describe("grain", () => {
+  const r = radii(trackGlyph(["techno", "house"]), compass);
+  const base = 0.2 / (10 / 3); // the print minimum dot radius at 10 mm
+  const coverage = (level: "light" | "half" | "dense") => {
+    const g = grainDots(r, level, base);
+    return g.at.length * Math.PI * g.dot ** 2;
+  };
+  it("draws whole dots inside the shape", () => {
+    const g = grainDots(r, "dense", base);
+    expect(g.at.length).toBeGreaterThan(10);
+    for (const [x, y] of g.at) {
+      const deg = ((Math.atan2(x, -y) * 180) / Math.PI + 360) % 360;
+      expect(Math.hypot(x, y) + g.dot).toBeLessThanOrEqual(at(r, deg) + 1e-9);
+    }
+  });
+  it("keeps e1, e3 and e5 clearly apart at 10 mm", () => {
+    expect(coverage("half")).toBeGreaterThan(2 * coverage("light"));
+    expect(coverage("dense")).toBeGreaterThan(2 * coverage("half"));
+  });
+  it("gives bright at least twice neutral's outline at 10 mm", () => {
+    const min = 0.4 / (10 / 3);
+    expect(outlineWidth(false, min)).toBeGreaterThanOrEqual(2 * outlineWidth(true, min));
   });
 });

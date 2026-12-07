@@ -2,7 +2,7 @@
 
 import { useMemo, useSyncExternalStore } from "react";
 
-// The label print queue lives in this browser only; it is a to-do list, not record data.
+// The label print queue and print settings live in this browser only; they are a to-do list, not record data.
 const KEY = "crate.printQueue";
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => {
@@ -10,12 +10,18 @@ const subscribe = (fn: () => void) => {
   return () => listeners.delete(fn);
 };
 
-export function usePrintQueue() {
-  const raw = useSyncExternalStore(subscribe, () => localStorage.getItem(KEY) ?? "[]", () => "[]");
-  const ids = useMemo(() => JSON.parse(raw) as string[], [raw]);
-  const set = (next: string[]) => {
-    localStorage.setItem(KEY, JSON.stringify(next));
+/** A string kept in localStorage under `key`, shared by every component that uses it. */
+export function useStored(key: string, fallback: string) {
+  const raw = useSyncExternalStore(subscribe, () => localStorage.getItem(key) ?? fallback, () => fallback);
+  const set = (next: string) => {
+    localStorage.setItem(key, next);
     listeners.forEach((l) => l());
   };
-  return [ids, set] as const;
+  return [raw, set] as const;
+}
+
+export function usePrintQueue() {
+  const [raw, setRaw] = useStored(KEY, "[]");
+  const ids = useMemo(() => JSON.parse(raw) as string[], [raw]);
+  return [ids, (next: string[]) => setRaw(JSON.stringify(next))] as const;
 }

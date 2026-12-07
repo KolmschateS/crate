@@ -105,7 +105,7 @@ export function TagChips({
                   key={n}
                   size={compact ? "xs" : "sm"}
                   variant={on.includes(n) ? "default" : "outline"}
-                  className="rounded-full"
+                  className="rounded-full max-sm:h-8"
                   disabled={disabled}
                   aria-pressed={on.includes(n)}
                   onClick={() => onToggle(n, rivals(sets, n))}

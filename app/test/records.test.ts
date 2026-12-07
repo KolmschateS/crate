@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { soulseekQuery } from "@/lib/soulseek";
 import { haveIn, matchKey } from "@/lib/have";
-import { L7160, conditionText, familyBar, footerText, labelSlots, mainFamily, recordTags, rpmText, sides, trackMarks, vinylGlyph, withoutLegacy } from "@/lib/labels";
+import { countText, filterWants, haveText } from "@/lib/wantlist";
+import type { Have, WantItem } from "@/lib/types";
+import { L7160, camelot, copyTags, parseBpm, conditionText, familyBar, footerText, labelSlots, mainFamily, recordTags, rpmText, sides, trackMarks, vinylGlyph, withoutLegacy } from "@/lib/labels";
 
 describe("soulseekQuery", () => {
   it("joins artist and album title", () => {
@@ -152,5 +154,70 @@ describe("withoutLegacy (vinyl note before a save)", () => {
   it("keeps them while the tracklist is unknown or empty (the engine has not moved them yet)", () => {
     expect(withoutLegacy(note, null)).toEqual(note);
     expect(withoutLegacy(note, [])).toEqual(note);
+  });
+});
+
+describe("vinyl BPM and key", () => {
+  it("accepts a BPM of 60–200 with one decimal, as a clean string", () => {
+    expect(parseBpm("124")).toBe("124");
+    expect(parseBpm(" 124.5 ")).toBe("124.5");
+    expect(parseBpm("60")).toBe("60");
+    expect(parseBpm("200")).toBe("200");
+    expect(parseBpm("124.0")).toBe("124");
+    expect(parseBpm("")).toBe("");
+  });
+  it("rejects other BPMs", () => {
+    for (const b of ["59.9", "200.1", "12x", "124.55", "abc", "1e2", "-90", "."]) expect(parseBpm(b)).toBeNull();
+  });
+  it("normalises Camelot and standard notation to Camelot", () => {
+    expect(camelot("8a")).toBe("8A");
+    expect(camelot("12B")).toBe("12B");
+    expect(camelot("Am")).toBe("8A");
+    expect(camelot("F#m")).toBe("11A");
+    expect(camelot("Db")).toBe("3B");
+    expect(camelot("C")).toBe("8B");
+    expect(camelot("Ebm")).toBe("2A");
+    expect(camelot("")).toBe("");
+  });
+  it("rejects other keys", () => {
+    for (const k of ["13A", "0B", "H", "8C", "Amm", "xx"]) expect(camelot(k)).toBeNull();
+  });
+});
+
+describe("copy tags to all tracks", () => {
+  it("gives every position the source track's tags and keeps their other fields", () => {
+    const tracks = { A1: { tags: ["house", "e3"], bpm: "124" }, A2: { tags: ["techno"], star: true } };
+    expect(copyTags(tracks, "A1", ["A1", "A2", "B1"])).toEqual({
+      A1: { tags: ["house", "e3"], bpm: "124" },
+      A2: { tags: ["house", "e3"], star: true },
+      B1: { tags: ["house", "e3"] },
+    });
+  });
+});
+
+describe("wantlist filters", () => {
+  const w = (id: string, extra: Partial<WantItem> = {}): WantItem => ({
+    id, artist: "A", title: id, label: "L", catno: null, year: 2001, formats: [], styles: [], thumb: null, uri: "", liked: false, have: null, tracks: null, ...extra,
+  });
+  const none = { q: "", label: "", year: "", liked: false, missing: false };
+  it("keeps releases with any missing track under Not yet in my library", () => {
+    const items = [w("all", { have: "library" }), w("part", { have: null }), w("open", { have: "library" })];
+    expect(filterWants(items, { ...none, missing: true }, new Set()).map((i) => i.id)).toEqual(["part"]);
+  });
+  it("never drops a release the user opened", () => {
+    const items = [w("all", { have: "library" }), w("open", { have: "library" })];
+    expect(filterWants(items, { ...none, missing: true }, new Set(["open"])).map((i) => i.id)).toEqual(["open"]);
+  });
+  it("shows owned/total for a partly owned release and in library only when all are", () => {
+    const t = (have: Have) => ({ position: "A1", title: "t", artist: "A", remix: null, have });
+    expect(haveText(w("x", { tracks: [t("library"), t(null), t("library"), t("library")] }))).toBe("3/4 in library");
+    expect(haveText(w("x", { have: "library", tracks: [t("library")] }))).toBe("in library");
+    expect(haveText(w("x", { have: "inbox", tracks: [t("inbox")] }))).toBe("in inbox");
+    expect(haveText(w("x"))).toBeNull();
+  });
+  it("counts the filtered releases against the total", () => {
+    expect(countText(42, 688)).toBe("42 of 688 releases");
+    expect(countText(688, 688)).toBe("688 releases");
+    expect(countText(1, 1)).toBe("1 release");
   });
 });

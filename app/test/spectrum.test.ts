@@ -6,7 +6,7 @@ import * as library from "@/app/api/library/route";
 import * as jobs from "@/app/api/jobs/route";
 import * as job from "@/app/api/jobs/[id]/route";
 import { COLOR_HEX } from "@/lib/rekordbox";
-import { GREY, colourOf, inBox, nearest, toScreen, zoomAt, type View } from "@/lib/spectrum";
+import { GREY, colourBy, colourOf, inBox, inBpm, pointInfo, nearest, toScreen, zoomAt, type View } from "@/lib/spectrum";
 
 const W = 400, H = 300;
 const ID: View = { k: 1, x: 0, y: 0 };
@@ -64,6 +64,31 @@ describe("spectrum colours", () => {
     expect(on).toBe(COLOR_HEX.Blue);
     expect(off).toBe(GREY);
     expect(offAlpha).toBeLessThan(onAlpha);
+  });
+  it("colours by BPM on a gradient, unknown BPM faint grey", () => {
+    const slow = colourBy({ tags: [], bpm: 100 }, "bpm"), mid = colourBy({ tags: [], bpm: "125" }, "bpm"), fast = colourBy({ tags: [], bpm: 150 }, "bpm");
+    expect(new Set([slow[0], mid[0], fast[0]]).size).toBe(3);
+    expect(colourBy({ tags: [], bpm: 90 }, "bpm")[0]).toBe(slow[0]); // clamped
+    expect(colourBy({ tags: [], bpm: null }, "bpm")).toEqual([GREY, 0.15]);
+  });
+  it("colours by energy, one colour per level", () => {
+    const cs = [1, 2, 3, 4, 5].map((e) => colourBy({ tags: [`e${e}`] }, "energy")[0]);
+    expect(new Set(cs).size).toBe(5);
+    expect(colourBy({ tags: ["house"] }, "energy")).toEqual([GREY, 0.15]);
+  });
+});
+
+describe("spectrum hover and BPM filter", () => {
+  it("names BPM, Camelot key and energy", () => {
+    expect(pointInfo({ tags: ["house", "e4"], bpm: "124.5", key: "Am" })).toBe("124.5 BPM · 8A · e4");
+    expect(pointInfo({ tags: [], bpm: null, key: null })).toBe("");
+  });
+  it("keeps points inside the BPM range; an open end is no limit", () => {
+    expect(inBpm({ bpm: 124 }, "120", "130")).toBe(true);
+    expect(inBpm({ bpm: "119" }, "120", "")).toBe(false);
+    expect(inBpm({ bpm: 140 }, "", "130")).toBe(false);
+    expect(inBpm({ bpm: null }, "120", "")).toBe(false);
+    expect(inBpm({ bpm: null }, "", "")).toBe(true);
   });
 });
 

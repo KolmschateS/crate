@@ -299,7 +299,8 @@ def test_tagcheck_finds_family_outliers_and_missing_styles(tmp_path, capsys, mon
     path = tagcheck_home(tmp_path, capsys, monkeypatch, embed)
     code, out = run(capsys, monkeypatch, "tagcheck", "--settings", path)
     assert code == 0
-    assert [(o["id"], o["tag"], o["majority"], o["share"]) for o in out["outliers"]] == [("odd", "house", "techno", 0)]
+    outliers = [(o["id"], o["tag"], o["majority"], o["majorityCount"], o["share"]) for o in out["outliers"]]
+    assert outliers == [("odd", "house", "techno", 10, 0)]
     missing = {(m["id"], m["tag"], m["count"]) for m in out["missing"]}
     assert ("odd", "dub", 8) in missing and ("t7", "dub", 8) in missing
     assert not any(m["tag"] == "techno" for m in out["missing"])  # families are not "missing styles"

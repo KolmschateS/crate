@@ -85,6 +85,8 @@ if (cmd === "scan") {
   console.log(JSON.stringify({ id: argv[argv.indexOf("--id") + 1], suggestions: [{ tag: "deep", source: "neighbours", score: 0.7, why: "7/10 buren: deep" }] }));
 } else if (cmd === "tagcheck") {
   console.log(JSON.stringify({ outliers: [], missing: [] }));
+} else if (cmd === "tagcheck-ignore") {
+  console.log(JSON.stringify({ ok: true }));
 } else if (cmd === "audio-status") {
   console.log(JSON.stringify({ model: "effnet", installed: true, models: true, fpcalc: false, analysed: 3, total: 4 }));
 } else if (cmd === "analyze") {

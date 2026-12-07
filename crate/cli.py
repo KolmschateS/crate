@@ -16,6 +16,7 @@ from crate import (
     sets,
     settings,
     state,
+    views,
 )
 from crate.scan import scan
 from crate.sort import apply
@@ -83,6 +84,7 @@ def main(argv=None):
         ("discogs-collection", "fetch your Discogs collection into vinyl.json (keeps your notes)"),
         ("wantlist-like", "like or unlike a wantlist release from stdin ({id, liked}); local only"),
         ("vinyl-note", "store your note for a vinyl release from stdin ({id, note}); local only"),
+        ("view", "store a saved Library view from stdin ({id, view}; view null deletes) in views.json"),
     ):
         sub.add_parser(name, help=text).add_argument("--settings", default=settings.DEFAULT_PATH)
     dr = sub.add_parser("discogs-release", help="fetch a release's tracklist into releases.json and print it")
@@ -231,7 +233,7 @@ def main(argv=None):
             return emit({"error": "no Discogs token"}, 1)
         out = discogs.lookup(settings.load(args.settings)["state"], token, args.limit)
         return emit(out, 1 if "error" in out else 0)
-    if args.command in ("wantlist-like", "vinyl-note"):
+    if args.command in ("wantlist-like", "vinyl-note", "view"):
         home = settings.load(args.settings)["state"].parent
         try:
             body = json.load(sys.stdin)
@@ -239,6 +241,8 @@ def main(argv=None):
             body = None
         if args.command == "wantlist-like":
             err = records.like(home / "wantlist.json", body)
+        elif args.command == "view":
+            err = views.store(home / "views.json", body)
         else:
             err = records.note(home / "vinyl.json", body)
         return emit({"error": err}, 1) if err else emit({"ok": True})

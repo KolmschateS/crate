@@ -52,7 +52,7 @@ if (cmd === "scan") {
 } else if (cmd === "discogs-release") {
   const id = Number(argv[argv.length - 1]);
   console.log(JSON.stringify({ id, title: "Fetched", artist: "A", styles: [], tracks: [{ position: "A1", title: "B", artist: "A", remix: null }] }));
-} else if (cmd === "wantlist-like" || cmd === "vinyl-note") {
+} else if (cmd === "wantlist-like" || cmd === "vinyl-note" || cmd === "view") {
   console.log(JSON.stringify({ ok: true }));
 } else if (cmd === "bandcamp-sync") {
   await progress(2);

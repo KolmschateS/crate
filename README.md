@@ -88,7 +88,7 @@ The app calls the engine; you can also run it yourself. Every command takes `--s
 
 Crate reads your Rekordbox 7 library, hands it new tracks, and writes My Tags, ratings, track colours and its own playlists back. Reading never opens, writes or locks anything in the Rekordbox folder; writing only happens when you ask for it, with Rekordbox closed, after a backup.
 
-- `uv run crate rekordbox-sync` copies `master.db` (with its `-wal` and `-shm` files) from `~/Library/Pioneer/rekordbox` into `~/Music/Crate/.crate/rekordbox-snapshot/` and reads only that copy. It writes every Rekordbox track (path, title, artist, BPM, key, genre, rating, My Tags, colour, date added, whether the file exists) and your My Tag groups (plus the `families` and `tagSets` from settings) to `~/Music/Crate/.crate/rekordbox.json`, and reports how many DJ-folder tracks Rekordbox does not have yet.
+- `uv run crate rekordbox-sync` copies `master.db` (with its `-wal` and `-shm` files) from `~/Library/Pioneer/rekordbox` into `~/Music/Crate/.crate/rekordbox-snapshot/` and reads only that copy. It writes every Rekordbox track (path, title, artist, BPM, key, genre, rating, My Tags, colour, date added, last change to the track or its My Tags, whether the file exists), your My Tag groups (plus the `families` and `tagSets` from settings) and your playlist tree (`playlists`: `{id, name, parentId, kind: folder|list|smart, seq, trackIds}`; smart lists have no `trackIds`, Rekordbox does not store their members) to `~/Music/Crate/.crate/rekordbox.json`, and reports how many DJ-folder tracks Rekordbox does not have yet.
 - `uv run crate rekordbox-playlist [--name NAME]` writes those not-yet-imported tracks as a rekordbox XML playlist to `~/Music/Crate/Rekordbox/crate-<date-time>.xml`. Run `rekordbox-sync` first.
 
 To import the XML in Rekordbox 7:
@@ -241,6 +241,16 @@ The **Tag** tab is a workspace for tagging one track after another. The left col
   | Shift+1–5 | Set the first to fifth tag of the energy set (e1–e5) |
   | Enter | Accept all suggestions |
   | ← / → | Previous or next track |
+
+## Library browser
+
+The **Library** tab browses your DJ folder by what you tagged in Rekordbox, not by file genre.
+
+- **Left pane** (from 1280 px; the panel button shows or hides it, on a phone it opens as a sheet): your saved **Views**, your **Rekordbox folders** (00 Inbox, 01 Genre, 02 Gigs, the dumps, 99 Legacy…; a folder shows all tracks of the lists inside it; smart lists are greyed, Rekordbox does not store who is in them) and the **Filters**.
+- **Filters**, each option with how many tracks it would give: the My Tag groups and tag sets (family, style, sound, use, energy, mood, mix; tags in one group are OR, groups are AND), BPM from–to, Camelot key (with **±1 compatible**: the key, its neighbours and its relative), rating at least, in Rekordbox / not in Rekordbox / untagged / missing files, format and verdict. Queued edits count as tags already. The file's genre tag is only searchable.
+- **Header**: where you are (All tracks › 02 Gigs › …, or the view's name), the active filters as chips with ×, the number of tracks, the sort (added, newest first by default; last change; rating; BPM; key in Camelot order 1A, 1B, 2A…; energy e1–e5; artist; title) and **Save view**.
+- Filters, sort and folder live in the URL, so back/forward and links work.
+- **Save view** stores `{name, filters, sort}` in `~/Music/Crate/.crate/views.json` (through `uv run crate view`). In a view's menu, **Also in Rekordbox (04 Crates)** sets `exportToRekordbox` and keeps a snapshot of its tracks' Rekordbox content ids in `trackIds`, refreshed every time you open the view; **Write to Rekordbox** writes those views as lists in `04 Crates`.
 
 ## Player
 

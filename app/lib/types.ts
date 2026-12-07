@@ -1,3 +1,4 @@
+import type { Filters, Sort } from "@/lib/browse";
 import type { Compass } from "@/lib/fingerprint";
 
 export type Spectrum = { khz: number[]; db: number[] } | null;
@@ -84,6 +85,9 @@ export type LibraryTrack = {
   rating?: number;
   color?: string | null;
   pending?: QueueEntry;
+  /** From Rekordbox: when the track was added, when it or its My Tags last changed. */
+  added?: string | null;
+  updated?: string | null;
 };
 
 export type LibraryIndex = {
@@ -93,13 +97,17 @@ export type LibraryIndex = {
 
 export type RekordboxTrack = {
   path: string; title: string | null; artist: string | null; bpm: number | null; key: string | null; genre: string | null; rating: number; exists: boolean;
-  myTags?: string[]; color?: string | null; added?: string | null;
+  myTags?: string[]; color?: string | null; added?: string | null; updated?: string | null;
 };
+/** A node of the user's Rekordbox playlist tree; smart lists carry no track ids (membership is not stored). */
+export type Playlist = { id: string; name: string; parentId: string; kind: "folder" | "list" | "smart"; seq: number | null; trackIds: string[] };
+export type PlaylistNode = Omit<Playlist, "trackIds">;
 export type Families = Record<string, { color: string; symbol: string }>;
 /** settings.json `tagSets`: Crate's tag groups inside an existing My Tag category; `oneOf` keeps one tag per track. */
 export type TagSets = Record<string, { category: string; tags: string[]; oneOf: boolean }>;
 export type RekordboxIndex = {
   updatedAt: string; source: string; tracks: Record<string, RekordboxTrack>; tags?: Record<string, string[]>; families?: Families; tagSets?: TagSets;
+  playlists?: Playlist[];
 };
 /** One track's queued edits in rekordbox-queue.json, keyed by Rekordbox content ID. */
 export type QueueEntry = { myTags?: { add: string[]; remove: string[] }; rating?: number };
@@ -109,9 +117,18 @@ export type RekordboxStatus = {
 export type RekordboxWriteStatus = { ok: true; running: boolean; queued: number; backups: { name: string; createdAt: string }[] };
 export type RekordboxMissing = { syncedAt: string | null; missing: { id: string; artist: string | null; title: string | null; path: string }[] };
 
+/** Counts per filter option, each over the result of all the other filters. */
+export type Facets = {
+  tags: Record<string, Record<string, number>>; key: Record<string, number>; rating: Record<string, number>; format: Record<string, number>;
+  verdict: Record<string, number>; rekordbox: Record<string, number>; playlists: Record<string, number>; bpm: { min: number; max: number } | null;
+};
 export type LibraryPage = {
   total: number; tracks: LibraryTrack[]; genres: string[]; formats: string[]; indexed: boolean; updatedAt?: string; rekordbox?: RekordboxStatus | null; compass?: Compass | null;
+  facets?: Facets; playlists?: PlaylistNode[];
 };
+/** views.json: saved Library views; `trackIds` (Rekordbox content ids) is the snapshot the 04 Crates export writes. */
+export type SavedView = { name: string; filters: Filters; sort: Sort; exportToRekordbox: boolean; trackIds: string[]; updatedAt: string };
+export type Views = { views: Record<string, SavedView> };
 
 export type Have = "library" | "inbox" | null;
 export type ReleaseTrack = { position: string; title: string | null; artist: string; remix: string | null };

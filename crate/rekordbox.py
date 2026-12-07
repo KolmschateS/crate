@@ -15,6 +15,8 @@ from crate.state import save
 
 DB_FILES = ("master.db", "master.db-wal", "master.db-shm")
 # Rekordbox's fixed track colour IDs (djmdColor.ID; the user may rename them, the IDs stay).
+# djmdPlaylist.Attribute; anything else (none seen so far) is shown as a list.
+KINDS = {1: "folder", 4: "smart"}
 COLORS = {"1": "Pink", "2": "Red", "3": "Orange", "4": "Yellow", "5": "Green", "6": "Aqua", "7": "Blue", "8": "Purple"}
 
 
@@ -47,26 +49,49 @@ def vocabulary(db):
     return {g.Name: [t.Name for t in tags if t.ParentID == g.ID] for g in tags if g.ParentID == "root"}
 
 
+def stamp(dt):
+    return dt.isoformat(timespec="seconds") if dt else None
+
+
 def rows(db):
-    """Content rows as dicts, with the track's My Tag names and the date it was added to Rekordbox."""
+    """Content rows as dicts, with the track's My Tag names, the date it was added to Rekordbox and when it or its
+    My Tags last changed."""
     names = {t.ID: t.Name for t in db.get_my_tag().all()}
-    my_tags = {}
+    my_tags, tagged = {}, {}
     for s in db.get_my_tag_songs().all():
         if s.MyTagID in names:
             my_tags.setdefault(str(s.ContentID), []).append(names[s.MyTagID])
+            tagged[str(s.ContentID)] = max(filter(None, (tagged.get(str(s.ContentID)), s.updated_at)), default=None)
     fields = ("ID", "FolderPath", "Title", "ArtistName", "BPM", "KeyName", "GenreName", "Rating", "ColorID")
     out = []
     for c in db.get_content().all():
         added = c.StockDate or (c.created_at and c.created_at.date().isoformat())
-        out.append({**{f: getattr(c, f) for f in fields}, "added": added, "MyTags": my_tags.get(str(c.ID), [])})
+        updated = stamp(max(filter(None, (c.updated_at, tagged.get(str(c.ID)))), default=None))
+        row = {**{f: getattr(c, f) for f in fields}, "added": added, "updated": updated}
+        out.append({**row, "MyTags": my_tags.get(str(c.ID), [])})
     return out
 
 
-def read(db_path):
-    """Opens the copy at db_path; returns (content rows, My Tag vocabulary)."""
+def playlists(db):
+    """The playlist tree: folders, lists with their content IDs in order, smart lists (membership not stored)."""
+    from pyrekordbox.masterdb.models import DjmdPlaylist, DjmdSongPlaylist
+
+    songs = {}
+    for s in db.get_playlist_songs().order_by(DjmdSongPlaylist.TrackNo).all():
+        songs.setdefault(s.PlaylistID, []).append(str(s.ContentID))
+    out = []
+    for p in db.get_playlist().order_by(DjmdPlaylist.Seq).all():
+        kind = KINDS.get(p.Attribute, "list")
+        ids = songs.get(p.ID, []) if kind == "list" else []
+        out.append({"id": p.ID, "name": p.Name, "parentId": p.ParentID, "kind": kind, "seq": p.Seq, "trackIds": ids})
+    return out
+
+
+def read(db_path, fn=None):
+    """Opens the copy at db_path; returns (content rows, My Tag vocabulary), or fn(db)."""
     db = open_db(db_path)
     try:
-        return rows(db), vocabulary(db)
+        return fn(db) if fn else (rows(db), vocabulary(db))
     finally:
         db.close()
 
@@ -85,6 +110,7 @@ def track(row):
         "myTags": list(dict.fromkeys(row["MyTags"])),  # Rekordbox can hold the same tag twice on a track
         "color": COLORS.get(str(row["ColorID"])),
         "added": row["added"] or None,
+        "updated": row.get("updated"),
     }
 
 
@@ -126,10 +152,11 @@ def sync(cfg):
     if not (src / "master.db").exists():
         return {"error": f"Rekordbox library not found: {src / 'master.db'}"}
     index = cfg["rekordboxIndex"]
-    content, tags = read(snapshot(src, index.parent / "rekordbox-snapshot"))
+    copy = snapshot(src, index.parent / "rekordbox-snapshot")
+    (content, tags), lists = read(copy), read(copy, playlists)
     tracks = {str(r["ID"]): track(r) for r in content}
     updated = datetime.now(UTC).isoformat(timespec="seconds")
-    data = {"updatedAt": updated, "source": str(src), "tracks": tracks, "tags": tags}
+    data = {"updatedAt": updated, "source": str(src), "tracks": tracks, "tags": tags, "playlists": lists}
     data.update(families=cfg["families"], tagSets=cfg["tagSets"])
     save(index, data)
     return {

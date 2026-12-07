@@ -271,6 +271,10 @@ The **Spectrum** tab lays your tracks out on one map, so tracks that are alike s
 
 On the map you can colour by family (Rekordbox colours; grey without a family, the first family when a track has more) or highlight one tag. Show digital, vinyl or both. Scroll to zoom, drag to pan, **Reset zoom** to go back. Hover shows artist – title · tags. Click a dot to open the Library track sheet or the record's vinyl panel. Shift-drag to select a group, then **Tag toevoegen…**: digital tracks are queued for **Write to Rekordbox** (tracks not in Rekordbox are skipped), vinyl tracks get the tag in their record's note.
 
+**3D** (next to 2D) lifts the same map into a space: the floor is the 2D layout, the height is BPM (over the BPM filter's range, else 100–150), energy (e1–e5) or rating (★1–★5, a queued rating first), picked under **Height**. Tracks without that value sit grey on the floor. Drag to turn and tilt, scroll to zoom, **Reset view** to go back; nearer dots are larger and stronger. Hover and click work as in 2D; select in 2D. Nothing moves by itself.
+
+**Show set** draws a set (from the Sets tab) as a line through its tracks in play order, in 2D and 3D, each stop numbered by its place in the set; click a number to open that track. Set tracks the map does not show (not analysed, or filtered out) are listed under the map as not on the map.
+
 ## Sets
 
 The **Sets** tab (under More on a phone) builds the set for a gig and exports it to Rekordbox. Sets hold digital library tracks only and live in `~/Music/Crate/.crate/sets.json`: `{sets: {<id>: {name, date, description, createdAt, updatedAt, tracks: [{id, section, note}]}}}`.

@@ -15,6 +15,8 @@ export type Settings = {
   bandcampFan?: string;
   /** Where Import moves files to; written by the engine. */
   imports?: string;
+  /** Where Import looks (the engine's default: ~/Downloads). */
+  importFrom?: string[];
 };
 
 // Used only until the engine has written its own settings file.

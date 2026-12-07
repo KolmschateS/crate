@@ -275,6 +275,8 @@ def extract(z, folder):
         hidden = p.name.startswith(".") or "__MACOSX" in p.parts
         if name and not m.is_dir() and not hidden and Path(name).suffix.lower() in KEEP:
             keep.append((m, name))
+    if not keep:
+        raise BandcampError("No audio in zip")
     if sum(m.file_size for m, _ in keep) > MAX_UNZIP:
         raise BandcampError(f"Zip unpacks to more than {MAX_UNZIP >> 30} GiB")
     folder.mkdir(parents=True, exist_ok=True)

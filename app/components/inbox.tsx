@@ -431,7 +431,7 @@ export function InboxView() {
           <h1 className="text-2xl font-semibold tracking-tight">{data?.meta.title || "Inbox"}</h1>
           <p className="truncate text-sm text-muted-foreground" title={data?.meta.summary || summary}>{summary}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" disabled={busy("lookup")} onClick={() => start("lookup")}>
             Look up on Discogs
             {toLookUp > 0 && <span className="text-xs text-muted-foreground tabular-nums">{toLookUp}</span>}

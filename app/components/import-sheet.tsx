@@ -22,7 +22,9 @@ const day = (mtime: number) => new Date(mtime * 1000).toLocaleDateString(undefin
 export function ImportSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { start } = useJobs();
   const { data, error } = useJson<{ files: ImportFile[] }>(open ? "/api/import" : null);
-  const dest = useJson<Settings>("/api/settings").data?.imports ?? "~/Music/Crate/Imports";
+  const settings = useJson<Settings>("/api/settings").data;
+  const dest = settings?.imports ?? "~/Music/Crate/Imports";
+  const from = (settings?.importFrom ?? ["~/Downloads"]).join(", ");
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [confirm, setConfirm] = useState(false);
@@ -85,7 +87,11 @@ export function ImportSheet({ open, onOpenChange }: { open: boolean; onOpenChang
               </section>
             );
           })}
-          {data && !groups.length && <p className="py-10 text-center text-sm text-muted-foreground">No audio files or zips here.</p>}
+          {data && !groups.length && (
+            <p className="py-10 text-center text-sm break-words text-muted-foreground">
+              {files.length ? "Nothing matches your search." : `No audio files or zips in ${from}.`}
+            </p>
+          )}
         </div>
         <SheetFooter className="border-t px-5 py-4">
           <Button disabled={!picked.size || moving} onClick={() => setConfirm(true)}>

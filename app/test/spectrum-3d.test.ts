@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pick, project, projectAll, setLine, zOf, zTicks, type Cam } from "@/lib/spectrum";
+import { fitCam, pick, project, projectAll, setLine, spreadLabels, zOf, zTicks, type Cam } from "@/lib/spectrum";
 import type { SetTrack } from "@/lib/sets";
 
 const W = 400, H = 300;
@@ -111,5 +111,40 @@ describe("set line", () => {
   });
   it("lists the tracks the map does not have, with their number", () => {
     expect(setLine(tracks, points).skipped).toEqual([{ n: 2, id: "gone" }]);
+  });
+});
+
+describe("3D fit", () => {
+  it("centres the cloud and zooms it to span 85% of the canvas on its tighter side", () => {
+    const pts = [pt("a", 0.6, 0.6), pt("b", 0.9, 0.7)];
+    const cam = fitCam(pts, () => 0, TOP, W, H);
+    const [[ax, ay], [bx, by]] = pts.map((p) => project(p, 0, cam, W, H));
+    expect(Math.max(Math.abs(bx - ax) / W, Math.abs(by - ay) / H)).toBeCloseTo(0.85);
+    expect([(ax + bx) / 2, (ay + by) / 2]).toEqual([expect.closeTo(W / 2), expect.closeTo(H / 2)]);
+    expect(cam.yaw).toBe(TOP.yaw);
+  });
+  it("zooms around the fitted centre", () => {
+    const cam = fitCam([pt("a", 0.6, 0.6), pt("b", 0.9, 0.7)], () => 0, TOP, W, H);
+    const mid = (k: number) => {
+      const [[ax, ay], [bx, by]] = [pt("a", 0.6, 0.6), pt("b", 0.9, 0.7)].map((p) => project(p, 0, { ...cam, k }, W, H));
+      return [(ax + bx) / 2, (ay + by) / 2];
+    };
+    expect(mid(cam.k * 1.5)).toEqual([expect.closeTo(W / 2), expect.closeTo(H / 2)]);
+  });
+  it("keeps the camera without points", () => {
+    expect(fitCam([], () => 0, TOP, W, H)).toEqual(TOP);
+  });
+});
+
+describe("set line labels", () => {
+  it("keeps labels on their stop when they don't overlap", () => {
+    const out = spreadLabels([{ x: 10, y: 10 }, { x: 100, y: 100 }], 8);
+    expect(out.map((l) => [l.lx, l.ly])).toEqual([[10, 10], [100, 100]]);
+  });
+  it("moves a label off the others so no two overlap", () => {
+    const out = spreadLabels([{ x: 50, y: 50 }, { x: 52, y: 50 }, { x: 50, y: 53 }], 8);
+    expect([out[0].lx, out[0].ly]).toEqual([50, 50]);
+    for (let i = 0; i < out.length; i++)
+      for (let j = i + 1; j < out.length; j++) expect(Math.hypot(out[i].lx - out[j].lx, out[i].ly - out[j].ly)).toBeGreaterThanOrEqual(16);
   });
 });

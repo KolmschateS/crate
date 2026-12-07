@@ -117,6 +117,25 @@ def test_move_copies_across_disks_then_removes_the_original(capsys, monkeypatch,
     assert (cfg["out"] / "a.mp3").read_bytes() == b"bytes" and not src.exists()
 
 
+def test_move_across_disks_removes_a_partial_copy_when_the_copy_fails(capsys, monkeypatch, cfg):
+    src = put(cfg["dl"] / "a.mp3", b"bytes")
+
+    def cross_device(a, b):
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+
+    def broken_copy(a, b):
+        put(b, b"by")
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr("crate.imports.os.rename", cross_device)
+    monkeypatch.setattr("crate.imports.shutil.copy2", broken_copy)
+
+    rc, res = run(capsys, monkeypatch, cfg, "import-move", {"paths": [str(src)]})
+
+    assert rc == 0 and res["moved"] == [] and "No space" in res["failed"][0]["error"]
+    assert src.read_bytes() == b"bytes" and not (cfg["out"] / "a.mp3").exists()
+
+
 @pytest.mark.parametrize("body", [None, {"paths": "a.mp3"}, {"paths": [1]}])
 def test_move_refuses_a_bad_body(capsys, monkeypatch, cfg, body):
     assert run(capsys, monkeypatch, cfg, "import-move", body)[0] == 1

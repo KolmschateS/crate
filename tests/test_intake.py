@@ -111,6 +111,17 @@ def test_merge_sets_downloaded_at_when_first_seen_and_keeps_it(tmp_path):
     assert json.loads(path.read_text())["tracks"]["n"]["downloadedAt"] == first
 
 
+def test_merge_keeps_the_files_bpm_and_key(tmp_path):
+    path, f = tmp_path / "state.json", tmp_path / "new.mp3"
+    f.write_bytes(b"x")
+    t = scanned("n", f)
+    t["tags"].update(bpm="128", key="8A")
+    state.merge(path, [t, scanned("m", f)], tmp_path / "lib")
+    tracks = json.loads(path.read_text())["tracks"]
+    assert (tracks["n"]["bpm"], tracks["n"]["key"]) == ("128", "8A")
+    assert (tracks["m"]["bpm"], tracks["m"]["key"]) == (None, None)
+
+
 def test_merge_falls_back_to_file_mtime_for_tracks_seen_before(tmp_path):
     path, f = tmp_path / "state.json", tmp_path / "old.mp3"
     f.write_bytes(b"x")

@@ -76,6 +76,15 @@ def test_corrupt_zip_is_left_in_place_and_reported(tmp_path, home):
     assert names(tmp_path / "bc") == ["Broken.zip"] and names(home / ".Trash") == []
 
 
+def test_zip_without_audio_or_art_is_reported_and_kept(tmp_path, home):
+    z = make_zip(tmp_path / "bc" / "Notes.zip", {"notes.txt": b"no", "__MACOSX/._a.aiff": b"meta"})
+
+    out = bandcamp.unzip([tmp_path / "bc"])
+
+    assert out["unzipped"] == 0 and out["zipErrors"] == [{"file": str(z), "error": "No audio in zip"}]
+    assert names(tmp_path / "bc") == ["Notes.zip"] and names(home / ".Trash") == []
+
+
 def test_zip_over_the_size_cap_is_refused_without_a_folder(tmp_path, monkeypatch):
     monkeypatch.setattr("crate.bandcamp.MAX_UNZIP", 10)
     big = make_zip(tmp_path / "bc" / "Big.zip", {"a.aiff": b"x" * 11})

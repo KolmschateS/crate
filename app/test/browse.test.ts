@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { browseParams, camelot, CAMELOT, compatible, DEFAULT_SORT, parseBrowse } from "@/lib/browse";
+import { activeFilters, browseParams, camelot, CAMELOT, compatible, DEFAULT_SORT, parseBrowse } from "@/lib/browse";
 
 describe("camelot", () => {
   it("reads Camelot, Open Key and musical key names", () => {
@@ -53,5 +53,19 @@ describe("URL state", () => {
   });
   it("normalises the key to Camelot", () => {
     expect(parseBrowse(new URLSearchParams("key=Am")).filters.key).toBe("8A");
+  });
+});
+
+describe("activeFilters", () => {
+  it("labels each active filter (not the folder) with the filters without it", () => {
+    const { filters } = parseBrowse(new URLSearchParams("q=acid&tag=family:techno&tag=style:dub&bpm=120-&key=8A&compat=1&rating=3&rekordbox=in&format=MP3&playlist=7"));
+    const active = activeFilters(filters);
+    expect(active.map((a) => a.label)).toEqual(["“acid”", "techno", "dub", "≥ 120 BPM", "8A ±1", "★ ≥3", "In Rekordbox", "MP3"]);
+    expect(active[2].without.tags).toEqual({ family: ["techno"], style: [] });
+    expect(active[4].without).toEqual({ ...filters, key: "", compat: false });
+    expect(active.every((a) => a.without.playlist === "7")).toBe(true);
+  });
+  it("is empty without filters", () => {
+    expect(activeFilters(parseBrowse(new URLSearchParams("playlist=7")).filters)).toEqual([]);
   });
 });

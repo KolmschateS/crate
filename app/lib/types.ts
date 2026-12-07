@@ -27,6 +27,9 @@ export type InboxTrack = {
   downloadedAt?: string;
   artist?: string;
   title?: string;
+  /** The file's BPM and key tags. */
+  bpm?: string | null;
+  key?: string | null;
   format?: string;
   cutoffKhz?: number | null;
   verdict?: Verdict;

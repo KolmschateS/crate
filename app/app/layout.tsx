@@ -23,7 +23,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <PlayerProvider>
                 <AppShell>{children}</AppShell>
               </PlayerProvider>
-              <Toaster position="bottom-center" offset={{ bottom: 96 }} mobileOffset={{ bottom: 128 }} />
+              <Toaster position="bottom-right" duration={2500} offset={{ bottom: 96 }} mobileOffset={{ bottom: 128 }} />
             </JobsProvider>
           </TooltipProvider>
         </ThemeProvider>

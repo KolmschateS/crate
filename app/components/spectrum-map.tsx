@@ -13,7 +13,7 @@ import { FamilyDot, TagChips } from "@/components/tag-editor";
 import { Detail as VinylDetail } from "@/components/vinyl";
 import { plural, send, useJson } from "@/lib/client";
 import { DEFAULT_TAG_SETS, toggleTag, withTag } from "@/lib/rekordbox";
-import { GREY, bpmScale, colourBy, colourOf, inBox, inBpm, pick, pointInfo, nearest, project, projectAll, setLine, toScreen, zOf, zTicks, zoomAt, type Cam, type View, type ZBy } from "@/lib/spectrum";
+import { GREY, bpmScale, colourBy, colourOf, fitCam, inBox, inBpm, pick, pointInfo, nearest, project, projectAll, setLine, spreadLabels, toScreen, zOf, zTicks, zoomAt, type Cam, type View, type ZBy } from "@/lib/spectrum";
 import type { SetsPage } from "@/lib/sets";
 import type { LibraryPage, LibraryTrack, QueueEntry, SpectrumMap, SpectrumPoint, Vinyl } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -52,11 +52,15 @@ function MapCanvas({
   const drag = useRef<{ start: Corner; pan: Corner; moved: boolean; shift: boolean; cam: Cam | null } | null>(null);
   const is3d = !!cam;
   const projected = useMemo(() => (cam && size.w ? projectAll(points, z, cam, size.w, size.h) : []), [points, z, cam, size]);
+  // Entering 3D (or resetting it): zoom so the cloud fills the canvas.
+  useEffect(() => {
+    if (cam === CAM && size.w) setCam(fitCam(points, z, CAM, size.w, size.h));
+  }, [cam, size, points, z, setCam]);
   const stops = useMemo(
-    () => line.map(({ n, p }) => {
+    () => spreadLabels(line.map(({ n, p }) => {
       const [x, y] = cam ? project(p, z(p) ?? 0, cam, size.w, size.h) : toScreen(p, view, size.w, size.h);
       return { n, p, x, y };
-    }),
+    }), 9), // 8 px circles, 2 px apart
     [line, z, cam, view, size],
   );
 
@@ -161,13 +165,24 @@ function MapCanvas({
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       const bg = getComputedStyle(document.body).backgroundColor;
-      for (const { n, x, y } of stops) {
+      for (const { n, x, y, lx, ly } of stops) {
         ctx.fillStyle = fg;
+        if (lx !== x || ly !== y) {
+          // A label moved off a crowded spot: a leader to its stop.
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(lx, ly);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(x, y, 2.5, 0, 2 * Math.PI);
+          ctx.fill();
+        }
         ctx.beginPath();
-        ctx.arc(x, y, 8, 0, 2 * Math.PI);
+        ctx.arc(lx, ly, 8, 0, 2 * Math.PI);
         ctx.fill();
         ctx.fillStyle = bg;
-        ctx.fillText(String(n), x, y + 0.5);
+        ctx.fillText(String(n), lx, ly + 0.5);
       }
     }
   }, [points, colour, selected, view, size, cam, projected, z, ticks, stops]);
@@ -177,7 +192,7 @@ function MapCanvas({
     return [e.clientX - r.left, e.clientY - r.top];
   };
   // A set's numbers first, then the dot under the cursor.
-  const find = ([x, y]: Corner) => pick(stops, x, y, 9)?.p ?? (cam ? (pick(projected, x, y)?.p ?? null) : nearest(points, x, y, view, size.w, size.h));
+  const find = ([x, y]: Corner) => pick(stops.map((s) => ({ ...s, x: s.lx, y: s.ly })), x, y, 9)?.p ?? (cam ? (pick(projected, x, y)?.p ?? null) : nearest(points, x, y, view, size.w, size.h));
 
   return (
     <div className="relative min-h-0 flex-1 overflow-hidden rounded-xl border">

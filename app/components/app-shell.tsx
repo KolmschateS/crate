@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { JOB_LABEL, useJobs } from "@/components/jobs";
+import { PlayerBar, usePlayer } from "@/components/player";
 import { useJson } from "@/lib/client";
 import { needsReview } from "@/lib/inbox";
 import type { CrateState, LibraryPage } from "@/lib/types";
@@ -115,6 +116,7 @@ function MobileNav({ path, inbox }: { path: string; inbox: number | null }) {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const counts = useCounts();
+  const bar = !!usePlayer().state.current;
   return (
     <div className="flex min-h-dvh">
       <aside className="print:hidden sticky top-0 hidden h-dvh w-56 shrink-0 flex-col border-r bg-sidebar px-3 py-4 md:flex">
@@ -160,7 +162,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
         </header>
-        <main className="min-w-0 flex-1 max-md:pb-[calc(3.5rem+env(safe-area-inset-bottom))]">{children}</main>
+        <main className={cn("min-w-0 flex-1 max-md:pb-[calc(3.5rem+env(safe-area-inset-bottom))]", bar && "md:pb-16 max-md:pb-[calc(8rem+env(safe-area-inset-bottom))]")}>
+          {children}
+        </main>
+        <PlayerBar />
       </div>
       <MobileNav path={path} inbox={counts.inbox} />
     </div>

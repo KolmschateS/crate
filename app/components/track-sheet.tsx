@@ -2,6 +2,7 @@
 
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { SpectrumChart } from "@/components/spectrum-chart";
+import { PlayControls } from "@/components/player";
 import { cn } from "@/lib/utils";
 import type { Spectrum } from "@/lib/types";
 
@@ -62,15 +63,14 @@ export function Section({ title, children, className }: { title: string; childre
   );
 }
 
-/** Right-side panel for one track: spectrogram, player, spectrum chart, then `children` (proposal/actions or tags). */
+/** Right-side panel for one track: spectrogram, play controls for the shared player, spectrum chart, then `children`. */
 export function TrackSheet({
-  track, scope, open, onOpenChange, audioRef, children,
+  track, scope, open, onOpenChange, children,
 }: {
   track: SheetTrack | null;
   scope: "inbox" | "library";
   open: boolean;
   onOpenChange: (o: boolean) => void;
-  audioRef?: React.Ref<HTMLAudioElement>;
   children?: React.ReactNode;
 }) {
   const t = track;
@@ -104,15 +104,9 @@ export function TrackSheet({
                   <p className="text-sm text-muted-foreground">No spectrogram for this track.</p>
                 )}
                 {t.hasAudio !== false && (
-                  <audio
-                    key={`a-${t.id}`}
-                    ref={audioRef}
-                    controls
-                    preload="none"
-                    src={`/api/audio/${scope}/${encodeURIComponent(t.id)}`}
-                    aria-label={`Play ${name}`}
-                    className="mt-3 h-10 w-full"
-                  />
+                  <div className="pt-1">
+                    <PlayControls track={{ id: t.id, scope, artist: t.artist, title: t.title, file: t.file }} />
+                  </div>
                 )}
               </Section>
               <Section title="Average spectrum · dB by kHz">

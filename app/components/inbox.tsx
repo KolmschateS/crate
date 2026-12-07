@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Section, TrackSheet, VerdictDot, trackName } from "@/components/track-sheet";
 import { useJobs } from "@/components/jobs";
+import { useOpener, usePlayer } from "@/components/player";
 import { isTyping, plural, safeUrl, send, useJson } from "@/lib/client";
 import {
   ANSWER_LABEL, FILTERS, STATUS_LABEL, applyPrompt, byOrder, isAnswered, isApproved, isDone, isDuplicate, isUnmatched, needsLookup, needsReview, nextId, releaseInfo,
@@ -331,7 +332,18 @@ export function InboxView() {
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busyBulk, setBusyBulk] = useState(false);
-  const audio = useRef<HTMLAudioElement>(null);
+  const player = usePlayer();
+  const show = (id: string) => {
+    setCurrent(id);
+    setOpen(true);
+  };
+  useOpener("inbox", show);
+  // The player bar opens an inbox track from another tab with /inbox?track=<id>.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("track");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reading the URL once on mount
+    if (id) show(id);
+  }, []);
 
   const tracks = useMemo(() => byOrder(data?.tracks) as InboxTrack[], [data]);
   const questions = useMemo(() => byOrder(data?.questions) as Question[], [data]);
@@ -401,10 +413,10 @@ export function InboxView() {
     reload();
   };
 
-  // Keyboard: j/k move, a/q/s answer, space play/pause.
-  const keys = useRef({ list, current, open, respond });
+  // Keyboard: j/k move, a/q/s answer, space plays the open track (once loaded, the shared player toggles it).
+  const keys = useRef({ list, current, open, respond, player });
   useEffect(() => {
-    keys.current = { list, current, open, respond };
+    keys.current = { list, current, open, respond, player };
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -420,15 +432,14 @@ export function InboxView() {
       } else if (current && e.key === "a") respond(current, "approve");
       else if (current && e.key === "q") respond(current, "quarantine");
       else if (current && e.key === "s") respond(current, "skip");
-      else if (e.key === " " && keys.current.open && audio.current) {
+      else if (e.key === " " && keys.current.open && current && !keys.current.player.isCurrent(current)) {
         e.preventDefault();
-        if (audio.current.paused) audio.current.play().catch(() => {});
-        else audio.current.pause();
+        keys.current.player.play({ id: current.id, scope: "inbox", artist: current.artist, title: current.title, file: current.file });
       } else if (e.key === "Enter" && current) setOpen(true);
       else return;
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey); // before the player's window listener
+    return () => document.removeEventListener("keydown", onKey);
   }, []);
 
   const busy = (t: "scan" | "apply" | "research" | "lookup" | "index") => jobs[t]?.status === "running";
@@ -605,7 +616,7 @@ export function InboxView() {
         </AlertDialogContent>
       </AlertDialog>
 
-      <TrackSheet track={current} scope="inbox" open={open} onOpenChange={setOpen} audioRef={audio}>
+      <TrackSheet track={current} scope="inbox" open={open} onOpenChange={setOpen}>
         {current && (
           <InboxDetail
             key={current.id} t={current} twin={tracks.find((x) => x.id === current.duplicateId)} known={known}

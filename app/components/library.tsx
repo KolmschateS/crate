@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Section, TrackSheet, VerdictBadge } from "@/components/track-sheet";
 import { useJobs } from "@/components/jobs";
 import { SimilarSection, trackHref } from "@/components/similar";
+import { usePlayer } from "@/components/player";
 import { FamilyDot, TagEditor } from "@/components/tag-editor";
 import { Fingerprint, FingerprintLegend, TrackFingerprint } from "@/components/fingerprint";
 import { useJson } from "@/lib/client";
@@ -325,16 +326,11 @@ export function LibraryTrackSheet({
   onOpen?: (r: SimilarResult) => void;
   compass?: Compass | null;
 }) {
-  const audio = useRef<HTMLAudioElement>(null);
+  const player = usePlayer();
   const tagsOf = (t: LibraryTrack) => effectiveTags(t.myTags ?? [], t.pending);
-  // A similar track plays in the sheet's own player.
-  const play = (r: SimilarResult) => {
-    if (!audio.current) return;
-    audio.current.src = `/api/audio/${r.scope}/${encodeURIComponent(r.id)}`;
-    audio.current.play().catch(() => {});
-  };
+  const play = (r: SimilarResult) => r.scope !== "vinyl" && player.play({ id: r.id, scope: r.scope, artist: r.artist, title: r.title });
   return (
-    <TrackSheet track={selected ? { ...selected, hasAudio: true } : null} scope={scope} open={open} onOpenChange={onOpenChange} audioRef={audio}>
+    <TrackSheet track={selected ? { ...selected, hasAudio: true } : null} scope={scope} open={open} onOpenChange={onOpenChange}>
       {selected && compass && tagsOf(selected).length > 0 && (
         <Section title="Fingerprint">
           <div className="flex items-center gap-4">

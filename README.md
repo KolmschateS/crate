@@ -39,7 +39,7 @@ Crate keeps its own files in `~/Music/Crate/.crate/`, never in this repo:
 | `state.json` | The inbox: scanned tracks, your answers, lookups |
 | `library.json` | Index of your DJ folder (tags, quality, spectrum) |
 | `scan-cache.json` | Analysis per downloaded file, so a rescan only analyzes new or changed files |
-| `cache/` | Spectrogram images |
+| `cache/` | Spectrogram images, and in `cache/preview/` FLAC copies of AIFF files for the player |
 | `discogs-token` | Your Discogs token (mode 600, never printed or logged) |
 | `wantlist.json`, `vinyl.json`, `releases.json` | Your Discogs wantlist and collection with your likes and label notes, and cached tracklists |
 | `bandcamp.json` | Your Bandcamp purchases with their status, and what Crate downloaded |
@@ -224,7 +224,7 @@ The **Tag** tab is a workspace for tagging one track after another. The left col
   - **Vinyl**: vinyl tracks without a family tag. Only records whose tracklist is cached appear here.
 
   Queued edits count. A list stays as it was when you picked it, so tagging a track does not shift the queue; pick the list again to refresh it.
-- **Current track.** Title, artist, BPM, key and format, the spectrogram with a playhead, the player, and buttons to jump to ¼, ½ and ¾ or 15 s back and forward. **Lijkt op** lists tracks that sound like or mix with this one. **Tags overnemen** copies that track's tags from every row except the one-of sets (energy and mood) (its family replaces yours), and you can adjust them afterwards.
+- **Current track.** Title, artist, BPM, key and format, play controls for the [player bar](#player) and buttons to jump to ¼, ½ and ¾. **Lijkt op** lists tracks that sound like or mix with this one. **Tags overnemen** copies that track's tags from every row except the one-of sets (energy and mood) (its family replaces yours), and you can adjust them afterwards.
 - **Tags.** Every tag group, with energy and mood one-of, and the rating. The suggestions from `crate suggest` show as dashed chips with their reason: a click adds one, **Neem suggesties over** adds all of them. For a tag check item, **Negeer** hides it for good (`tagcheck-ignore`).
 - **Vinyl tracks** have no player and no rating. Their suggestions come from tracks with the same tags (`similar --mode tags`), and the record's Discogs styles show as a hint. Edits are saved in the record's note (`tracks.<position>.tags`), the same as in the Vinyl tab.
 - **Saving.** Digital edits go through the Rekordbox queue, as in the Library, and reach Rekordbox only when you press **Write to Rekordbox**. That button is disabled while Rekordbox is running.
@@ -233,13 +233,22 @@ The **Tag** tab is a workspace for tagging one track after another. The left col
 
   | Key | Action |
   |-----|--------|
-  | Space | Play or pause |
+  | Space | Play this track, or pause and resume it |
   | Q / W / E | Jump to ¼, ½ or ¾ |
   | J / K | 15 s back or forward |
   | 1–7 | Toggle the families in vocabulary order |
   | Shift+1–5 | Set the first to fifth tag of the energy set (e1–e5) |
   | Enter | Accept all suggestions |
   | ← / → | Previous or next track |
+
+## Player
+
+One player serves the whole app. It appears at the bottom (above the tab bar on a phone) once you play a track from a track's sheet, the Tag tab or a list of similar tracks, and keeps playing while you switch tabs.
+
+- **Bar.** Title and artist (click to open the track's sheet; an inbox track opens in the Inbox), the fingerprint, BPM and key, play/pause and 15 s back and forward. The track's spectrogram is the seek bar: click or drag to jump, or use ← and → while it has focus. Space plays or pauses anywhere except in a field.
+- **Panel** (the list button on the right): **Up next** is the queue (add with **Play next** or **Add to queue** in a sheet, reorder, remove; a finished track starts the next one), **History** the last 200 tracks played in this browser, **Recommended** the tracks that sound like or mix with the one playing.
+- **AIFF.** Chrome cannot play AIFF. The first time you play an AIFF (or any format other than MP3, M4A, AAC, WAV, FLAC, Ogg or Opus) Crate converts it once with ffmpeg to a lossless FLAC copy in `cache/preview/` (about 1.5 s for a 9-minute track) and serves that from then on. The original file is only read. A copy is made again when the file changes; old copies stay until you delete the folder.
+
 ## Spectrum
 
 The **Spectrum** tab lays your tracks out on one map, so tracks that are alike sit together.

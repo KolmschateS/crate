@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_TAG_SETS, setTags } from "@/lib/rekordbox";
-import { addTags, adoptTags, bumpToday, playheadLeft, keyAction, neighbourSuggestions, parseVinylId, smartLists, step, withTrackTags } from "@/lib/tag-studio";
+import { addTags, adoptTags, bumpToday, keyAction, neighbourSuggestions, parseVinylId, smartLists, step, withTrackTags } from "@/lib/tag-studio";
 import type { Families, LibraryTrack, Vinyl } from "@/lib/types";
 
 const families: Families = { house: { color: "Yellow", symbol: "▲" }, techno: { color: "Blue", symbol: "●" }, electro: { color: "Purple", symbol: "■" } };
@@ -140,13 +140,5 @@ describe("vinyl save path", () => {
     expect(withTrackTags(note, "A1", ["house", "deep"])).toEqual({ rpm: { A: 33 }, tracks: { A1: { bpm: "120", tags: ["house", "deep"] }, B1: { tags: ["house"] } } });
     expect(withTrackTags({}, "B2", ["e3"])).toEqual({ tracks: { B2: { tags: ["e3"] } } });
     expect(withTrackTags({}, parseVinylId("vinyl:9:")!.pos, ["e3"])).toEqual({ tracks: { "": { tags: ["e3"] } } });
-  });
-});
-
-describe("playheadLeft", () => {
-  it("maps a position onto the 1024 px plot inside ffmpeg's legend margins", () => {
-    expect(playheadLeft(1306, 0)).toBeCloseTo((141 / 1306) * 100);
-    expect(playheadLeft(1306, 1)).toBeCloseTo((1165 / 1306) * 100);
-    expect(playheadLeft(1306, 0.5)).toBe(50);
   });
 });

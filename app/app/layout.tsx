@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import { AppShell } from "@/components/app-shell";
 import { JobsProvider } from "@/components/jobs";
+import { PlayerProvider } from "@/components/player";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
@@ -19,7 +20,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false} disableTransitionOnChange>
           <TooltipProvider>
             <JobsProvider>
-              <AppShell>{children}</AppShell>
+              <PlayerProvider>
+                <AppShell>{children}</AppShell>
+              </PlayerProvider>
               <Toaster position="bottom-right" />
             </JobsProvider>
           </TooltipProvider>

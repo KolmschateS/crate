@@ -115,7 +115,3 @@ export const withTrackTags = (note: VinylNote, pos: string, tags: string[]): Vin
   ...note,
   tracks: { ...note.tracks, [pos]: { ...note.tracks?.[pos], tags } as TrackNote },
 });
-
-/** Left edge in % of the spectrogram image for a position 0–1: crate/scan.py draws ffmpeg showspectrumpic at
- * s=1024x384 with legend=1, which centres the 1024 px plot between equal side margins (64 px top and bottom). */
-export const playheadLeft = (naturalWidth: number, at: number) => (((naturalWidth - 1024) / 2 + at * 1024) / naturalWidth) * 100;

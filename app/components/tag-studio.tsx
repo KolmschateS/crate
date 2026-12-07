@@ -5,16 +5,17 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useJobs } from "@/components/jobs";
+import { PlayControls, usePlayer } from "@/components/player";
 import { SimilarSection, SuggestionChips, useRoute } from "@/components/similar";
 import { TagChips, TagEditor } from "@/components/tag-editor";
 import { Section, trackName } from "@/components/track-sheet";
 import { isTyping, send, useJson } from "@/lib/client";
 import { DEFAULT_TAG_SETS, effectiveTags, rivals, setTags, toggleIn, vocabulary, withTag } from "@/lib/rekordbox";
 import {
-  LISTS, addTags, adoptTags, bumpToday, keyAction, neighbourSuggestions, parseVinylId, playheadLeft, smartLists, step, todayCount, withTrackTags,
+  LISTS, addTags, adoptTags, bumpToday, keyAction, neighbourSuggestions, parseVinylId, smartLists, step, todayCount, withTrackTags,
   type KeyAction, type ListKey, type QueueItem, type TagCheck, type Today,
 } from "@/lib/tag-studio";
-import type { LibraryPage, LibraryTrack, QueueEntry, RekordboxWriteStatus, SimilarResult, TagSuggestion, Vinyl } from "@/lib/types";
+import type { LibraryPage, QueueEntry, RekordboxWriteStatus, SimilarResult, TagSuggestion, Vinyl } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 // Tracks changed in this tab today live in this browser only (like the print queue).
@@ -79,52 +80,6 @@ function Shortcuts() {
   );
 }
 
-const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-
-function Player({ track, audioRef }: { track: LibraryTrack; audioRef: React.RefObject<HTMLAudioElement | null> }) {
-  const [time, setTime] = useState({ at: 0, dur: 0 });
-  const [imgW, setImgW] = useState(0);
-  const seek = (to: number) => {
-    const a = audioRef.current;
-    if (a && Number.isFinite(a.duration)) a.currentTime = Math.min(a.duration, Math.max(0, to));
-  };
-  const id = encodeURIComponent(track.id);
-  return (
-    <div className="space-y-3">
-      {track.hasSpectrogram ? (
-        <div className="relative">
-          {/* eslint-disable-next-line @next/next/no-img-element -- local API image, no optimisation wanted */}
-          <img src={`/api/spectrogram/library/${id}`} alt={`Spectrogram of ${trackName(track)}`} className="block h-auto w-full rounded-md border bg-muted"
-            onLoad={(e) => setImgW(e.currentTarget.naturalWidth)} />
-          {time.dur > 0 && imgW > 1024 && (
-            <div aria-hidden className="pointer-events-none absolute inset-y-[12.5%] w-px bg-primary" style={{ left: `${playheadLeft(imgW, time.at / time.dur)}%` }} />
-          )}
-        </div>
-      ) : (
-        <p className="text-sm text-muted-foreground">No spectrogram for this track.</p>
-      )}
-      <audio
-        ref={audioRef}
-        controls
-        preload="metadata"
-        src={`/api/audio/library/${id}`}
-        aria-label={`Play ${trackName(track)}`}
-        className="h-10 w-full"
-        onLoadedMetadata={(e) => setTime({ at: 0, dur: e.currentTarget.duration })}
-        onTimeUpdate={(e) => setTime({ at: e.currentTarget.currentTime, dur: e.currentTarget.duration })}
-      />
-      <div className="flex flex-wrap items-center gap-1">
-        {[0.25, 0.5, 0.75].map((f, i) => (
-          <Button key={f} variant="ghost" size="sm" onClick={() => seek(time.dur * f)} aria-label={`Jump to ${f * 100}%`}>{["¼", "½", "¾"][i]}</Button>
-        ))}
-        <Button variant="ghost" size="sm" onClick={() => seek(time.at - 15)}>−15 s</Button>
-        <Button variant="ghost" size="sm" onClick={() => seek(time.at + 15)}>+15 s</Button>
-        <span className="ml-auto text-xs text-muted-foreground tabular-nums">{time.dur ? `${fmt(time.at)} / ${fmt(time.dur)}` : ""}</span>
-      </div>
-    </div>
-  );
-}
-
 export function TagStudio() {
   const { jobs, start, finished } = useJobs();
   const [page, setPage] = useLibrary(finished);
@@ -139,7 +94,7 @@ export function TagStudio() {
   const [vinylTags, setVinylTags] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false); // below xl the queue folds away above the track
-  const audio = useRef<HTMLAudioElement>(null);
+  const player = usePlayer();
 
   const sync = page?.rekordbox;
   const tracks = useMemo(() => page?.tracks ?? [], [page]);
@@ -217,21 +172,17 @@ export function TagStudio() {
     setFrozen(items.filter((i) => i.key !== current.key));
     check.reload();
   };
-  const play = (r: SimilarResult) => {
-    if (!audio.current) return;
-    audio.current.src = `/api/audio/${r.scope}/${encodeURIComponent(r.id)}`;
-    audio.current.play().catch(() => {});
-  };
+  const play = (r: SimilarResult) => r.scope !== "vinyl" && player.play({ id: r.id, scope: r.scope, artist: r.artist, title: r.title });
+  const playable = track && { id: track.id, scope: "library" as const, artist: track.artist, title: track.title, file: track.file };
 
   const act = (a: KeyAction) => {
-    const el = audio.current;
     const v = vid ? vinyl?.tags ?? {} : vocab;
-    if (a.type === "play" && el) {
-      if (el.paused) el.play().catch(() => {});
-      else el.pause();
+    if (a.type === "play") {
+      if (playable && !player.isCurrent(playable)) player.play(playable);
+      else player.toggle();
     }
-    if (a.type === "jump" && el && Number.isFinite(el.duration)) el.currentTime = el.duration * a.at;
-    if (a.type === "seek" && el && Number.isFinite(el.duration)) el.currentTime = Math.min(el.duration, Math.max(0, el.currentTime + a.by));
+    if (a.type === "jump") player.jump(a.at);
+    if (a.type === "seek") player.seekBy(a.by);
     if (a.type === "family" && v.family?.[a.index]) applyTags(toggleIn(on, v.family[a.index], []));
     const energy = a.type === "energy" ? sets.energy?.tags[a.index] : undefined;
     if (energy) applyTags(withTag(on, energy, rivals(sets, energy)));
@@ -326,7 +277,15 @@ export function TagStudio() {
                 </p>
                 {current.reason && <p className="text-sm text-muted-foreground">{current.reason}</p>}
               </div>
-              {track && <Player key={`player-${track.id}`} track={track} audioRef={audio} />}
+              {playable && (
+                <PlayControls track={playable}>
+                  {[0.25, 0.5, 0.75].map((f, i) => (
+                    <Button key={f} variant="ghost" size="sm" disabled={!player.isCurrent(playable)} onClick={() => player.jump(f)} aria-label={`Jump to ${f * 100}%`}>
+                      {["¼", "½", "¾"][i]}
+                    </Button>
+                  ))}
+                </PlayControls>
+              )}
               <SimilarSection
                 key={current.id}
                 track={track ?? { id: current.id }}

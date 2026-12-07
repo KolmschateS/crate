@@ -1,6 +1,6 @@
 import path from "node:path";
 import { paths, readJsonCached, readSettings } from "./config";
-import { readIndex, readRekordbox, readState } from "./data";
+import { readCompass, readIndex, readRekordbox, readState } from "./data";
 import { DEFAULT_FAMILIES } from "@/lib/families";
 import { haveIn } from "@/lib/have";
 import { COLOR_HEX, vocabulary } from "@/lib/rekordbox";
@@ -40,5 +40,5 @@ export async function readVinyl(): Promise<Vinyl> {
     for (const t of Object.values(note.tracks ?? {})) for (const f of families) if (t.tags?.includes(f.name)) counts[f.name] = (counts[f.name] ?? 0) + 1;
     return { ...it, id, note, tracks: releases[id]?.tracks ?? null, families: counts };
   });
-  return { updatedAt: v?.updatedAt ?? null, items: items.sort(byArtist), families, tags: vocabulary((await readRekordbox())?.tags ?? {}) };
+  return { updatedAt: v?.updatedAt ?? null, items: items.sort(byArtist), families, tags: vocabulary((await readRekordbox())?.tags ?? {}), compass: await readCompass() };
 }

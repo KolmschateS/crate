@@ -47,6 +47,7 @@ Crate keeps its own files in `~/Music/Crate/.crate/`, never in this repo:
 | `rekordbox.json` | Your Rekordbox tracks, My Tags and ratings, read from a copy of `master.db` |
 | `rekordbox-queue.json` | Tag and rating edits waiting to be written to Rekordbox |
 | `rekordbox-owned.json` | IDs of the Rekordbox playlists and folders Crate made |
+| `compass.json` | The frozen angle per tag behind the fingerprints |
 
 Suspect files go to `~/Music/Crate/Quarantine` by default. Set `CRATE_SETTINGS` to use another settings file.
 
@@ -78,6 +79,7 @@ The app calls the engine; you can also run it yourself. Every command takes `--s
 | `uv run crate bandcamp-cookie --set \| --status \| --clear` | Store (from stdin), check or remove the Bandcamp cookie |
 | `uv run crate bandcamp-sync` | Read your Bandcamp collection and check which purchases are in your DJ folder |
 | `uv run crate bandcamp-download --key K \| --missing` | Download one purchase, or all missing ones, as AIFF |
+| `uv run crate compass [--rebuild]` | Fix the fingerprints' genre compass in `compass.json` (once; see Fingerprint) |
 
 `uv run crate --help` lists every command and flag.
 
@@ -139,7 +141,24 @@ The Vinyl tab registers your records and prints labels for them. It is separate 
 - An older note's record-wide family and styles are copied onto every track's tags once the tracklist is cached (on `discogs-collection` or `discogs-release`), then dropped.
 - Families are the same `families` key in `settings.json` that sets the Rekordbox colours, for example `{"house": {"color": "Yellow", "symbol": "▲"}}`; the colour must be a Rekordbox colour name (Pink, Red, Orange, Yellow, Green, Aqua, Blue, Purple). Without it Crate uses house ▲, techno ●, electro ■, trance ◆, break ✚, ambient ○ and function ★.
 - Tick records to queue them, then press **Print labels**. The print view lays them out on A4 sheets of Avery L7160 labels (21 per sheet, 63.5 × 38.1 mm). "Start at label" reuses a partly used sheet. Print from the browser with margins set to none and scale at 100 %, or save as PDF. Turn on **Colour** to print the family symbol in its colour.
-- Each label shows the family symbol, the RPM, catno and artist, the tracks per side with BPM and key (blank lines to fill in by pen where empty), the condition as media/sleeve grade (for example `VG+/VG`), abbreviations of the tracks' style tags and a QR code to the Discogs release. The same label fits a CD case.
+- Each label shows the record's fingerprint (see below), the RPM, catno and artist, the tracks per side with their family symbols, BPM and key (blank lines to fill in by pen where empty), V for a vocal track and ★ for a starred one, the condition as media/sleeve grade (for example `VG+/VG`) with your note, and a QR code to the Discogs release. **Colour** adds a bar on the top edge split by family share and a coloured ring round the fingerprint. The same label fits a CD case.
+- `/vinyl/print?test=1` is a test sheet: one A4 with fingerprint variants at 10, 14 and 18 mm, to print once and judge what you can read in a dark booth.
+
+## Fingerprint
+
+A fingerprint is a small black-and-white glyph of a track's or record's My Tags. The Library shows it next to tagged titles and large in the track sheet; the Vinyl tab in its list and record sheet, and on every label. The ⓘ next to a large glyph explains the layers.
+
+- **Shape**: every family and style tag has a fixed direction on a circle, the genre compass. The shape bulges wide towards the track's families and narrow towards its styles, so house × techno is a peanut and dub techno is techno with a bump.
+- **Grain** (energy): sparse dots for e1–e2, half for e3, dense for e4–e5.
+- **Fill** (mood): dark is a black shape with white dots, bright a white shape with black dots, neutral the same with a thinner outline.
+- **Bars** (mix): a bar on the left for a long intro, on the right for a long outro.
+- **Tick** (BPM): a tick on the outer ring, from 100 BPM bottom left through 125 at the top to 150 bottom right.
+- **Arrow** (use): an opener has an arrow bottom left pointing in, a closer one bottom right pointing out.
+
+A record's fingerprint adds up its tracks: tags by share of the tracks, energy the rounded mean, mood the majority, BPM the median.
+
+`uv run crate compass` places the tags once and writes `compass.json` in `~/Music/Crate/.crate/`: tags that share tracks (Rekordbox and vinyl) sit next to each other (spectral ordering of their positive pointwise mutual information), families are at least 20° apart, and tags without data sit between the families. Then the compass is frozen, so a fingerprint keeps its shape as you tag more. `--rebuild` places them again; every fingerprint changes shape. Without `compass.json` the app shows no fingerprints.
+
 ## Bandcamp
 
 The **Bandcamp** tab lists what you bought on Bandcamp, shows whether each purchase is already in your DJ folder, and downloads the missing ones as AIFF. Bandcamp has no official API for fans; Crate uses the same requests as your fan page, at most one per second.

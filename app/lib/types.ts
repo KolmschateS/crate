@@ -1,3 +1,5 @@
+import type { Compass } from "@/lib/fingerprint";
+
 export type Spectrum = { khz: number[]; db: number[] } | null;
 export type Verdict = "ok" | "suspect" | "broken";
 
@@ -102,7 +104,7 @@ export type RekordboxWriteStatus = { ok: true; running: boolean; queued: number;
 export type RekordboxMissing = { syncedAt: string | null; missing: { id: string; artist: string | null; title: string | null; path: string }[] };
 
 export type LibraryPage = {
-  total: number; tracks: LibraryTrack[]; genres: string[]; formats: string[]; indexed: boolean; updatedAt?: string; rekordbox?: RekordboxStatus | null;
+  total: number; tracks: LibraryTrack[]; genres: string[]; formats: string[]; indexed: boolean; updatedAt?: string; rekordbox?: RekordboxStatus | null; compass?: Compass | null;
 };
 
 export type Have = "library" | "inbox" | null;
@@ -123,7 +125,7 @@ export type VinylItem = RecordItem & {
   families: Record<string, number>;
 };
 export type Family = { name: string; symbol: string; color: string };
-export type Vinyl = { updatedAt: string | null; items: VinylItem[]; families: Family[]; tags: Record<string, string[]> };
+export type Vinyl = { updatedAt: string | null; items: VinylItem[]; families: Family[]; tags: Record<string, string[]>; compass: Compass | null };
 
 export type BandcampStatus = "in_library" | "in_inbox" | "downloaded" | "missing";
 export type BandcampItem = {

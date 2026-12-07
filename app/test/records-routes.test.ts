@@ -116,6 +116,12 @@ describe("vinyl", () => {
     expect(d.tags.energy).toEqual(["e1", "e2", "e3", "e4", "e5"]);
     expect(d.items[0]).toMatchObject({ families: { house: 2, techno: 1 }, condition: { media: "Mint (M)", sleeve: null }, discogsNotes: "hi" });
   });
+  it("passes the frozen compass for the fingerprints, null before crate compass ran", async () => {
+    expect((await (await vinyl.GET()).json()).compass).toBeNull();
+    const c = { version: 1, createdAt: "x", angles: { house: 0 }, kind: { house: "family" } };
+    write("compass.json", c);
+    expect((await (await vinyl.GET()).json()).compass).toEqual(c);
+  });
   it("reads the engine's families from settings, Rekordbox colour names as hex", async () => {
     const s = JSON.parse(readFileSync(fx.p("settings.json"), "utf8"));
     write("settings.json", { ...s, families: { dub: { color: "Green", symbol: "◇" } } });

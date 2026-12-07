@@ -183,6 +183,12 @@ describe("library with rekordbox", () => {
       tagged: 1, inRekordbox: 3, tags: { family: ["techno"], style: ["deep"] }, families: { techno: { color: "Blue", symbol: "●" } },
     });
   });
+  it("returns the frozen compass for the fingerprints, null before crate compass ran", async () => {
+    expect((await get("")).compass).toBeNull();
+    const c = { version: 1, createdAt: "x", angles: { techno: 0 }, kind: { techno: "family" } };
+    writeFileSync(fx.p("compass.json"), JSON.stringify(c));
+    expect((await get("")).compass).toEqual(c);
+  });
   it("filters to Untagged: in Rekordbox without a family tag or without a rating", async () => {
     expect((await get("rekordbox=untagged")).tracks.map((t: T) => t.id)).toEqual(["l2", "l4"]);
   });

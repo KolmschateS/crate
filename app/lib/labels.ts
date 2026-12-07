@@ -1,4 +1,5 @@
-import type { Condition, VinylNote } from "@/lib/types";
+import { recordGlyph, trackGlyph } from "@/lib/fingerprint";
+import type { Condition, Family, VinylNote } from "@/lib/types";
 
 /** Avery L7160 on A4, in mm: 21 labels of 63.5 × 38.1, 3 columns × 7 rows. */
 export const L7160 = { cols: 3, rows: 7, width: 63.5, height: 38.1, top: 15.15, left: 7.2, pitchX: 66.04, pitchY: 38.1 };
@@ -51,8 +52,27 @@ export const mainFamily = (counts: Record<string, number>) =>
 /** Every tag on any of the record's tracks, once, in track order. */
 export const recordTags = (note: VinylNote) => [...new Set(Object.values(note.tracks ?? {}).flatMap((t) => t.tags ?? []))];
 
-/** "Deep House" → "DH", "Techno" → "Tech". */
-export function styleAbbr(style: string) {
-  const words = style.split(/[\s-]+/).filter(Boolean);
-  return words.length > 1 ? words.map((w) => w[0].toUpperCase()).join("") : style.slice(0, 4);
+/** A track's family symbols (in family order) and whether it carries the vocal tag. */
+export const trackMarks = (tags: string[], families: Family[]) => ({
+  symbols: families.filter((f) => tags.includes(f.name)).map((f) => f.symbol),
+  vocal: tags.includes("vocal"),
+});
+
+/** The colour bar on the label's top edge: one segment per family, as wide as its share of the family tags (mm). */
+export function familyBar(counts: Record<string, number>, families: Family[]) {
+  const fams = families.filter((f) => counts[f.name]).sort((a, b) => counts[b.name] - counts[a.name]);
+  const total = fams.reduce((s, f) => s + counts[f.name], 0);
+  let x = 0;
+  return fams.map((f) => {
+    const width = mm((counts[f.name] / total) * L7160.width);
+    const seg = { name: f.name, color: f.color, x: mm(x), width };
+    x += width;
+    return seg;
+  });
 }
+
+/** "VG+/VG · note". */
+export const footerText = (c: Condition | undefined, note: VinylNote) => [conditionText(c), note.note?.trim()].filter(Boolean).join(" · ");
+
+/** The record's fingerprint: its noted tracks' tags, BPMs and layers together. */
+export const vinylGlyph = (note: VinylNote) => recordGlyph(Object.values(note.tracks ?? {}).map((t) => trackGlyph(t.tags ?? [], t.bpm)));

@@ -124,6 +124,7 @@ def change_for(t, release, entry):
         "styles": release.get("styles") or [],
         "genres": release.get("genres") or [],
         "matchedTrack": entry.get("title") if entry else None,
+        "thumb": release.get("thumb") or None,
     }
     if not entry:  # release found, track not in its tracklist: a hint only, the proposal stays as it is
         return {"discogs": discogs}

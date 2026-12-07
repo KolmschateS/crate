@@ -12,12 +12,12 @@ export const needsTranscode = (file: string) => !PLAYABLE.has(path.extname(file)
 export const previewName = (file: string, mtimeMs: number) =>
   `${createHash("sha1").update(file).digest("hex").slice(0, 16)}-${Math.floor(mtimeMs)}.flac`;
 
-const MAX_BYTES = 5e9;
+export const PREVIEW_MAX_BYTES = 2e9;
 const STALE_TMP_MS = 3600_000;
 
 /** Drops leftover `*.tmp` (older than an hour, so not one being written) and, while the folder holds more than `max`
- * bytes, the least recently used copies (by atime, or mtime when that is later). */
-export async function prunePreviews(dir: string, max = MAX_BYTES) {
+ * bytes, the least recently used `ext` copies (by atime, or mtime when that is later). */
+export async function prunePreviews(dir: string, max = PREVIEW_MAX_BYTES, ext = ".flac") {
   const names = await readdir(dir).catch(() => [] as string[]);
   const files = (await Promise.all(names.map(async (name) => {
     const s = await stat(path.join(dir, name)).catch(() => null);
@@ -25,7 +25,7 @@ export async function prunePreviews(dir: string, max = MAX_BYTES) {
   }))).filter((f) => f !== null);
   const gone = (f: { name: string }) => rm(path.join(dir, f.name), { force: true });
   await Promise.all(files.filter((f) => f.name.endsWith(".tmp") && Date.now() - f.used > STALE_TMP_MS).map(gone));
-  const copies = files.filter((f) => f.name.endsWith(".flac")).sort((a, b) => a.used - b.used);
+  const copies = files.filter((f) => f.name.endsWith(ext)).sort((a, b) => a.used - b.used);
   let total = copies.reduce((n, f) => n + f.size, 0);
   for (const f of copies) {
     if (total <= max) break;

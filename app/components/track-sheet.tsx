@@ -6,6 +6,7 @@ import { Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PlayControls, usePlayer } from "@/components/player";
 import { AddToSet } from "@/components/add-to-set";
+import { Cover } from "@/components/cover";
 import { camelot } from "@/lib/browse";
 import { downloadedDay } from "@/lib/inbox";
 import { cn } from "@/lib/utils";
@@ -93,6 +94,7 @@ export function TrackSheet({
           <>
             <SheetHeader className="gap-1.5 border-b px-5 py-4 pr-12">
               <div className="flex items-start gap-2">
+                <Cover scope={scope} id={t.id} size={120} className="mr-2 rounded-md" />
                 <SheetTitle className="min-w-0 flex-1 text-base leading-snug">{name}</SheetTitle>
                 {scope === "inbox" && t.hasAudio !== false && (
                   <Button

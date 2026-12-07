@@ -15,6 +15,7 @@ import { useJobs } from "@/components/jobs";
 import { SimilarSection, trackHref } from "@/components/similar";
 import { usePlayer } from "@/components/player";
 import { FamilyDot, TagEditor } from "@/components/tag-editor";
+import { Cover } from "@/components/cover";
 import { Fingerprint, FingerprintLegend, TrackFingerprint } from "@/components/fingerprint";
 import { ActiveChips, FacetPanel, SortMenu } from "@/components/facets";
 import { FolderTree, pathTo, ViewList } from "@/components/folder-tree";
@@ -446,9 +447,9 @@ export function LibraryView() {
                                 {t.verdict && t.verdict !== "ok" && <VerdictBadge verdict={t.verdict} />}
                                 {val != null ? `${val}` : "–"}
                               </span>
-                            ) : c.key === "title" && (t.inRekordbox === false || family(t) || (compass && tagsOf(t).length)) ? (
+                            ) : c.key === "title" ? (
                               <span className="flex min-w-0 items-center gap-1.5">
-                                <TrackFingerprint tags={tagsOf(t)} bpm={t.bpm} compass={compass} size={16} />
+                                <Cover scope="library" id={t.id} size={32} fallback={<TrackFingerprint tags={tagsOf(t)} bpm={t.bpm} compass={compass} size={20} />} />
                                 {family(t) && <FamilyDot color={families[family(t)!].color} label={family(t)!} />}
                                 <span className="min-w-12 truncate">{val != null && val !== "" ? String(val) : "–"}</span>
                                 {t.inRekordbox === false && (

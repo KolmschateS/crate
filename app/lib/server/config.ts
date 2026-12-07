@@ -17,6 +17,8 @@ export type Settings = {
   imports?: string;
   /** Where Import looks (the engine's default: ~/Downloads). */
   importFrom?: string[];
+  /** Apply deletes each verified original (engine default: true). */
+  deleteOriginals?: boolean;
 };
 
 // Used only until the engine has written its own settings file.

@@ -8,9 +8,9 @@ import type { Job, JobType } from "@/lib/types";
 const CRATE_CMDS: Record<Exclude<JobType, "research">, string> = {
   scan: "scan", index: "index", apply: "apply-approved", lookup: "lookup", rekordbox: "rekordbox-sync", playlist: "rekordbox-playlist",
   wantlist: "discogs-wants", vinyl: "discogs-collection", bandcamp: "bandcamp-sync", bandcampDownload: "bandcamp-download", rbwrite: "rekordbox-write",
-  analyze: "analyze", dupes: "dupes",
+  analyze: "analyze", dupes: "dupes", map: "map",
 };
-export const JOB_TYPES = ["scan", "index", "apply", "lookup", "research", "rekordbox", "playlist", "wantlist", "vinyl", "bandcamp", "bandcampDownload", "rbwrite", "analyze", "dupes"] as const;
+export const JOB_TYPES = ["scan", "index", "apply", "lookup", "research", "rekordbox", "playlist", "wantlist", "vinyl", "bandcamp", "bandcampDownload", "rbwrite", "analyze", "dupes", "map"] as const;
 
 // shortcut: in-memory registry, lost on restart and never pruned; fine for one local user.
 const g = globalThis as unknown as { crateJobs?: Map<string, Job> };

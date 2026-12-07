@@ -387,14 +387,19 @@ def vinyl_tracks(cfg):
     return out
 
 
-def similar_tags(cfg, tracks, tid, k):
+def tag_vectors(cfg, tracks):
+    """(vocabulary, {id: track} of digital and vinyl tracks with a vocabulary tag, their L2-normalised tag vectors)."""
     vocab = vocabulary(cfg)
     pool = {i: t for i, t in {**tracks, **vinyl_tracks(cfg)}.items() if set(t["myTags"]) & set(vocab)}
+    m = np.array([[t in pool[i]["myTags"] for t in vocab] for i in pool], float).reshape(len(pool), len(vocab))
+    return vocab, pool, m / np.linalg.norm(m, axis=1, keepdims=True)
+
+
+def similar_tags(cfg, tracks, tid, k):
+    vocab, pool, m = tag_vectors(cfg, tracks)
     if tid not in pool:
         return {"error": "This track has no My Tags"}
     ids = list(pool)
-    m = np.array([[t in pool[i]["myTags"] for t in vocab] for i in ids], float)
-    m /= np.linalg.norm(m, axis=1, keepdims=True)
     sims = m @ m[ids.index(tid)]
     out = []
     for j in np.argsort(-sims, kind="stable"):
@@ -427,6 +432,58 @@ def similar(cfg, tid, mode="sound", k=10):
             if len(out) == k:
                 break
     return {"id": tid, "mode": mode, "results": out}
+
+
+# --- map -----------------------------------------------------------------------------------------------------------
+
+MAP_SEED = 42
+MAP_NEIGHBOURS = 15  # UMAP's default; fewer rows than this get PCA
+
+
+def project(X):
+    """(rows as 2D points scaled to 0..1 per axis, "umap" | "pca"): UMAP on cosine with a fixed seed, else PCA."""
+    X = np.asarray(X, np.float32)
+    if len(X) < 2:
+        return np.full((len(X), 2), 0.5), "pca"
+    try:
+        import umap
+    except ImportError:
+        umap = None
+    if umap and len(X) > MAP_NEIGHBOURS:
+        layout = umap.UMAP(metric="cosine", random_state=MAP_SEED, n_jobs=1, compatibility_layout=True)
+        Y, method = layout.fit_transform(X), "umap"
+    else:
+        c = X - X.mean(0)
+        Y, method = c @ np.linalg.svd(c, full_matrices=False)[2][:2].T, "pca"
+        Y = np.pad(Y, ((0, 0), (0, 2 - Y.shape[1])))  # one feature: one axis
+    lo, span = Y.min(0), Y.max(0) - Y.min(0)
+    return np.where(span > 0, (Y - lo) / np.where(span > 0, span, 1), 0.5), method
+
+
+def map_inputs(cfg, mode):
+    """(ids, rows): the analysed digital tracks' sound vectors, or the tagged digital and vinyl tracks' tag vectors."""
+    tracks = catalogue(cfg)
+    if mode == "tags":
+        _, pool, m = tag_vectors(cfg, tracks)
+        return list(pool), m
+    index, vectors, _ = load_store(store_dir(cfg, cfg["audioModel"]))
+    ids = [i for i in index if i in tracks] if vectors is not None else []
+    return ids, vectors[[index[i]["row"] for i in ids]] if ids else np.zeros((0, 2), np.float32)
+
+
+def map_points(cfg, mode):
+    """Lays out the mode's tracks in 2D into <crate home>/map-<mode>.json, again only when its inputs changed."""
+    ids, rows = map_inputs(cfg, mode)
+    key = hashlib.sha256(json.dumps(ids).encode() + np.ascontiguousarray(rows).tobytes()).hexdigest()
+    path = home(cfg) / f"map-{mode}.json"
+    cache = load_json(path)
+    cached = cache.get("key") == key
+    if not cached:
+        xy, method = project(rows)
+        points = [{"id": i, "x": round(float(x), 4), "y": round(float(y), 4)} for i, (x, y) in zip(ids, xy)]
+        cache = {"key": key, "method": method, "points": points}
+        save(path, cache)
+    return {"mode": mode, "count": len(cache["points"]), "method": cache["method"], "cached": cached}
 
 
 # --- suggest and tag check -----------------------------------------------------------------------------------------

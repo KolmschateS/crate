@@ -181,6 +181,17 @@ Settings: `audioModel` is the model behind sound, mix, suggest and the tag check
 
 In the app, the Library track sheet shows **Lijkt op** with **Klinkt als** and **Mixt met**, and dashed tag suggestions: a click queues the tag for **Write to Rekordbox**. **Settings › Audio** shows whether the extra is installed and starts **Analyse**.
 
+## Spectrum
+
+The **Spectrum** tab lays your tracks out on one map, so tracks that are alike sit together.
+
+- **Op geluid**: every analysed digital track (library and inbox), placed by its audio vector. Run `make audio` and **Analyse** first.
+- **Op tags**: every digital and vinyl track with a My Tag, placed by which tags it has. A vinyl track's id is `vinyl:<release id>:<position>`.
+
+`uv run crate map --mode sound|tags` makes the layout: UMAP on cosine distance with a fixed seed (`umap-learn`, part of the `audio` extra), or PCA when UMAP is not installed or there are 15 tracks or fewer. It writes `map-sound.json` / `map-tags.json` (`points: [{id, x, y}]`, 0..1) to `~/Music/Crate/.crate/` and only lays the map out again when its input changes (a hash of the ids and their vectors). On 2,000 tracks a new layout takes about 10 s; an unchanged one returns at once. The tab runs it once per mode each time you open it.
+
+On the map you can colour by family (Rekordbox colours; grey without a family, the first family when a track has more) or highlight one tag. Show digital, vinyl or both. Scroll to zoom, drag to pan, **Reset zoom** to go back. Hover shows artist – title · tags. Click a dot to open the Library track sheet or the record's vinyl panel. Shift-drag to select a group, then **Tag toevoegen…**: digital tracks are queued for **Write to Rekordbox** (tracks not in Rekordbox are skipped), vinyl tracks get the tag in their record's note.
+
 ## Development
 
 ```sh

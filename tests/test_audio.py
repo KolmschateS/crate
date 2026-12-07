@@ -2,6 +2,7 @@ import hashlib
 import io
 import json
 import os
+import sys
 
 import numpy as np
 import pytest
@@ -383,3 +384,76 @@ def test_audio_status_counts_analysed_tracks(tmp_path, capsys, monkeypatch, embe
         "model": "effnet", "analysed": 1, "total": 2, "models": False
     }  # fmt: skip
     assert isinstance(out["installed"], bool) and isinstance(out["fpcalc"], bool)
+
+
+# --- map -----------------------------------------------------------------------------------------------------------
+
+
+def mapped(capsys, monkeypatch, path, mode):
+    code, out = run(capsys, monkeypatch, "map", "--settings", path, "--mode", mode)
+    assert code == 0, out
+    cache = json.loads((path.parent / "crate" / f"map-{mode}.json").read_text())
+    return out, {p["id"]: (p["x"], p["y"]) for p in cache["points"]}
+
+
+def test_project_puts_rows_in_the_unit_square_with_pca_below_umaps_neighbours():
+    xy, method = audio.project(np.random.default_rng(0).normal(size=(12, 5)))
+    assert method == "pca" and xy.shape == (12, 2)
+    assert xy.min(0).tolist() == [0, 0] and xy.max(0).tolist() == [1, 1]
+    assert audio.project(np.ones((1, 3)))[0].tolist() == [[0.5, 0.5]]
+    assert audio.project(np.zeros((0, 3)))[0].shape == (0, 2)
+
+
+def test_project_falls_back_to_pca_without_umap(monkeypatch):
+    monkeypatch.setitem(sys.modules, "umap", None)
+    X = np.random.default_rng(1).normal(size=(40, 6))
+    xy, method = audio.project(X)
+    assert method == "pca" and xy.shape == (40, 2) and 0 <= xy.min() and xy.max() <= 1
+    assert np.array_equal(xy, audio.project(X)[0])  # stable
+
+
+def test_project_uses_umap_with_a_fixed_seed():
+    pytest.importorskip("umap")
+    X = np.random.default_rng(2).normal(size=(40, 6))
+    xy, method = audio.project(X)
+    assert method == "umap" and xy.shape == (40, 2) and xy.min() == 0 and xy.max() == 1
+    assert np.allclose(xy, audio.project(X)[0])
+
+
+def test_map_sound_projects_every_analysed_digital_track(tmp_path, capsys, monkeypatch, embed):
+    path = build(tmp_path, [{"id": f"t{n}", **({"scope": "inbox"} if n == 3 else {})} for n in range(6)])
+    rng = np.random.default_rng(3)
+    embed["vec"].update({f"t{n}": rng.normal(size=4).tolist() for n in range(6)})
+    run(capsys, monkeypatch, "analyze", "--settings", path, "--limit", "5")
+    out, points = mapped(capsys, monkeypatch, path, "sound")
+    assert out == {"mode": "sound", "count": 5, "method": "pca", "cached": False}
+    assert len(points) == 5 and set(points) < {f"t{n}" for n in range(6)}
+    assert all(0 <= v <= 1 for xy in points.values() for v in xy)
+
+
+def test_map_sound_without_analysed_tracks_is_empty(tmp_path, capsys, monkeypatch):
+    out, points = mapped(capsys, monkeypatch, build(tmp_path, [{"id": "a"}]), "sound")
+    assert out["count"] == 0 and points == {}
+
+
+def test_map_recomputes_only_when_its_inputs_change(tmp_path, capsys, monkeypatch, embed):
+    path = similar_home(tmp_path, capsys, monkeypatch, embed)
+    for mode in ("sound", "tags"):
+        assert mapped(capsys, monkeypatch, path, mode)[0]["cached"] is False
+        assert mapped(capsys, monkeypatch, path, mode)[0]["cached"] is True
+    (tmp_path / "lib" / "e.aiff").write_bytes(b"changed")
+    analysed(capsys, monkeypatch, path, embed, {"e": [0, 1, 1]})
+    assert mapped(capsys, monkeypatch, path, "sound")[0]["cached"] is False
+    assert mapped(capsys, monkeypatch, path, "tags")[0]["cached"] is True
+    rb = tmp_path / "crate" / "rekordbox.json"
+    d = json.loads(rb.read_text())
+    d["tracks"]["100"]["myTags"] = ["house"]  # q loses deep
+    rb.write_text(json.dumps(d))
+    assert mapped(capsys, monkeypatch, path, "tags")[0]["cached"] is False
+
+
+def test_map_tags_includes_tagged_digital_and_vinyl_tracks(tmp_path, capsys, monkeypatch, embed):
+    path = similar_home(tmp_path, capsys, monkeypatch, embed)
+    out, points = mapped(capsys, monkeypatch, path, "tags")
+    assert set(points) == {"q", "a", "b", "vinyl:7:A1"} and out["count"] == 4
+    assert points["q"] == points["vinyl:7:A1"]  # same tags, same place

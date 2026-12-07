@@ -90,6 +90,8 @@ if (cmd === "scan") {
 } else if (cmd === "analyze") {
   await progress(2);
   console.log(JSON.stringify({ model: "effnet", analysed: 2, cached: 1, failed: [], total: 4 }));
+} else if (cmd === "map") {
+  console.log(JSON.stringify({ mode: argv[argv.indexOf("--mode") + 1], count: 0, method: "pca", cached: false }));
 } else if (cmd === "dupes") {
   await progress(2);
   console.log(JSON.stringify({ groups: [], tracks: 4, failed: [] }));

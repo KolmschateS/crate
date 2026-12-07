@@ -8,7 +8,7 @@ from crate.state import save
 
 DEFAULT_PATH = "~/Music/Crate/.crate/settings.json"
 DEFAULTS = {
-    "sources": ["~/Soulseek Downloads/complete", "~/Downloads", "~/Music/Crate/Bandcamp"],
+    "sources": ["~/Soulseek Downloads/complete", "~/Downloads", "~/Music/Crate/Bandcamp", "~/Music/Crate/Imports"],
     "library": "~/Music/DJ",
     "quarantine": "~/Music/Crate/Quarantine",
     "state": "~/Music/Crate/.crate/state.json",
@@ -18,6 +18,9 @@ DEFAULTS = {
     "rekordboxIndex": "~/Music/Crate/.crate/rekordbox.json",
     "rekordboxExport": "~/Music/Crate/Rekordbox",
     "bandcamp": "~/Music/Crate/Bandcamp",
+    "imports": "~/Music/Crate/Imports",
+    # Folders the Inbox's Import lists audio and zips from, to move into `imports`.
+    "importFrom": ["~/Downloads"],
     "bandcampFan": "",
     "rekordboxBackups": "~/Music/Crate/Backups",
     # Family My Tag -> Rekordbox track colour and sticker symbol; the first family in this order wins.
@@ -76,7 +79,7 @@ DEFAULTS = {
         "Experimental": ["experimental"],
     },
 }
-NOT_PATHS = ("sources", "bandcampFan", "families", "tagSets", "audioModel", "styleMap", "writeGenre")
+NOT_PATHS = ("sources", "importFrom", "bandcampFan", "families", "tagSets", "audioModel", "styleMap", "writeGenre")
 
 
 def expand(p):
@@ -89,15 +92,17 @@ def load(path=DEFAULT_PATH):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(DEFAULTS, indent=2, ensure_ascii=False))
     saved = json.loads(path.read_text())
-    if "bandcamp" not in saved:  # settings from before Bandcamp: add its folder once, also as a source
-        saved["bandcamp"] = DEFAULTS["bandcamp"]
-        sources = saved.setdefault("sources", list(DEFAULTS["sources"]))
-        if saved["bandcamp"] not in sources:
-            sources.append(saved["bandcamp"])
-        save(path, saved)
+    for key in ("bandcamp", "imports"):  # settings from before this folder: add it once, also as a source
+        if key not in saved:
+            saved[key] = DEFAULTS[key]
+            sources = saved.setdefault("sources", list(DEFAULTS["sources"]))
+            if saved[key] not in sources:
+                sources.append(saved[key])
+            save(path, saved)
     data = {**DEFAULTS, **saved}
     s = {k: expand(data[k]) for k in DEFAULTS if k not in NOT_PATHS}
     s["sources"] = [expand(p) for p in data["sources"]]
+    s["importFrom"] = [expand(p) for p in data["importFrom"]]
     s["bandcampFan"] = data["bandcampFan"]
     s["audioModel"] = data["audioModel"]
     s["styleMap"] = data["styleMap"]

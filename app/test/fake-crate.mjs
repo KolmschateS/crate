@@ -60,6 +60,14 @@ if (cmd === "scan") {
 } else if (cmd === "bandcamp-download") {
   await progress(1);
   console.log(JSON.stringify({ downloaded: 1, failed: [] }));
+} else if (cmd === "import-list") {
+  console.log(JSON.stringify({ files: [
+    { path: "/dl/Album.zip", name: "Album.zip", folder: "", size: 1000, mtime: 1765100000 },
+    { path: "/dl/EP/b.aiff", name: "b.aiff", folder: "EP", size: 2000, mtime: 1765000000 },
+  ] }));
+} else if (cmd === "import-move") {
+  const { paths } = JSON.parse(stdin);
+  console.log(JSON.stringify({ moved: paths.map((p) => ({ from: p, to: `/imports/${path.basename(p)}` })), failed: [] }));
 } else if (cmd === "rekordbox-status") {
   console.log(JSON.stringify({ ok: true, running: false, queued: 2, backups: [{ name: "master-20261207-020304", createdAt: "2026-12-07T02:03:04" }] }));
 } else if (cmd === "rekordbox-queue") {

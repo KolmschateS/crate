@@ -10,6 +10,7 @@ from crate import (
     discogs,
     dupes,
     gig,
+    imports,
     index,
     records,
     rekordbox,
@@ -142,6 +143,8 @@ def main(argv=None):
             ("dupes", "group the same recordings in library and inbox by fingerprint (never deletes)"),
             ("audio-status", "audio extra, models, fpcalc and how many tracks are analysed"),
             ("audio-models", "download the audio models into the crate home (checks size and sha256)"),
+            ("import-list", "audio files and zips in the importFrom folders (Downloads)"),
+            ("import-move", "move files from stdin ({paths}) out of the importFrom folders into the imports folder"),
         )
     ]
     for p in (az, sm, sg, mp, ss, sd, se, gc, gk, gb, *plain):
@@ -178,15 +181,24 @@ def main(argv=None):
     if args.command in set_commands:
         out = set_commands[args.command](settings.load(args.settings))
         return emit(out, 1 if "error" in out else 0)
+    if args.command == "import-list":
+        return emit(imports.list_files(settings.load(args.settings)))
+    if args.command == "import-move":
+        body = read_json_stdin()
+        paths = body.get("paths") if isinstance(body, dict) else None
+        if not isinstance(paths, list) or not all(isinstance(x, str) for x in paths):
+            return emit({"error": "body must be {paths: [file, ...]}"}, 1)
+        return emit(imports.move(settings.load(args.settings), paths))
     if args.command == "compass":
         return emit(compass.build(settings.load(args.settings), args.rebuild))
     if args.command == "scan" and not args.inbox:
         cfg = settings.load(args.settings)
+        zips = bandcamp.unzip([cfg["bandcamp"], cfg["imports"]])
         cache_file = cfg["state"].parent / "scan-cache.json"
         tracks, cached = scan(
             cfg["sources"], cfg["library"], cfg["cache"], cfg["libraryIndex"], 30, cache_file, args.no_cache
         )
-        return emit({**state.merge(cfg["state"], tracks, cfg["library"]), "cached": cached})
+        return emit({**state.merge(cfg["state"], tracks, cfg["library"]), "cached": cached, **zips})
     if args.command == "scan" and not (args.library and args.cache):
         parser.error("--inbox needs --library and --cache")
     if args.command == "index":

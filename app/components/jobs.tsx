@@ -30,7 +30,15 @@ type ApplyResult = { results?: { id: string; action: string; status: string; err
 function announce(job: Job) {
   if (job.status === "error") return toast.error(`${JOB_LABEL[job.type]} failed`, { description: job.error });
   const r = (job.result ?? {}) as Record<string, number>;
-  if (job.type === "scan") toast.success("Scan finished", { description: `${r.added ?? 0} added · ${r.updated ?? 0} updated · ${r.removed ?? 0} removed · ${r.total ?? 0} in inbox` });
+  if (job.type === "scan") {
+    const zipErrors = (job.result as { zipErrors?: { file: string; error: string }[] }).zipErrors ?? [];
+    const description = [
+      r.unzipped ? `Unzipped ${plural(r.unzipped, "download")}` : "",
+      `${r.added ?? 0} added · ${r.updated ?? 0} updated · ${r.removed ?? 0} removed · ${r.total ?? 0} in inbox`,
+      zipErrors.length ? `${plural(zipErrors.length, "zip")} could not be unzipped: ${zipErrors[0].error}` : "",
+    ].filter(Boolean).join("\n");
+    toast.success("Scan finished", { description });
+  }
   if (job.type === "index") toast.success("DJ folder indexed", { description: r.total != null ? plural(r.total, "track") : undefined });
   if (job.type === "lookup") toast.success("Discogs lookup finished", { description: [`${r.matched ?? 0} matched`, r.possible ? `${r.possible} possible` : "", `${r.unmatched ?? 0} not found`].filter(Boolean).join(" · ") });
   if (job.type === "rekordbox") toast.success("Rekordbox synced", { description: `${plural(r.tracks ?? 0, "track")} · ${r.notImported ?? 0} not imported · ${r.missing ?? 0} missing` });

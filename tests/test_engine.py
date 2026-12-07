@@ -52,7 +52,8 @@ def test_settings_defaults_created_and_tilde_expanded(monkeypatch, tmp_path):
     written = json.loads((tmp_path / "Music/Crate/.crate/settings.json").read_text())
     assert written == settings.DEFAULTS
     assert s["sources"] == [
-        (tmp_path / p).resolve() for p in ("Soulseek Downloads/complete", "Downloads", "Music/Crate/Bandcamp")
+        (tmp_path / p).resolve()
+        for p in ("Soulseek Downloads/complete", "Downloads", "Music/Crate/Bandcamp", "Music/Crate/Imports")
     ]
     assert s["library"] == (tmp_path / "Music/DJ").resolve()
     assert s["cache"] == (tmp_path / "Music/Crate/.crate/cache").resolve()
@@ -84,7 +85,7 @@ def test_scan_all_sources_with_source_field_skips_partial_hidden_recent(capsys, 
     rc, out, err = run(capsys, monkeypatch, cfg, "scan")
 
     assert rc == 0
-    assert out == {"added": 2, "updated": 0, "removed": 0, "total": 2, "cached": 0}
+    assert out == {"added": 2, "updated": 0, "removed": 0, "total": 2, "cached": 0, "unzipped": 0, "zipErrors": []}
     tracks = {t["file"]: t for t in json.loads(cfg["state"].read_text())["tracks"].values()}
     assert set(tracks) == {"A - One.flac", "B - Two.wav"}
     assert tracks["A - One.flac"]["source"] == str(cfg["src1"].resolve())
@@ -119,7 +120,7 @@ def test_patch_marks_corrected_and_rescan_keeps_artist_title(capsys, monkeypatch
     _, out, _ = run(capsys, monkeypatch, cfg, "scan")
 
     t = json.loads(cfg["state"].read_text())["tracks"][tid]
-    assert out == {"added": 0, "updated": 1, "removed": 0, "total": 1, "cached": 1}
+    assert out == {"added": 0, "updated": 1, "removed": 0, "total": 1, "cached": 1, "unzipped": 0, "zipErrors": []}
     assert (t["artist"], t["title"]) == ("Real Artist", "Real Title")
 
 
@@ -375,7 +376,7 @@ def test_second_scan_reuses_cached_analysis(capsys, monkeypatch, cfg, noise_wav)
     rc, out, err = run(capsys, monkeypatch, cfg, "scan")
 
     assert rc == 0 and analyzed == [] and err == []
-    assert out == {"added": 0, "updated": 2, "removed": 0, "total": 2, "cached": 2}
+    assert out == {"added": 0, "updated": 2, "removed": 0, "total": 2, "cached": 2, "unzipped": 0, "zipErrors": []}
     second = json.loads(cfg["state"].read_text())["tracks"]
     keys = ("format", "cutoffKhz", "verdict", "reason", "spectrum", "spectrogram_png", "artist", "title")
     assert {i: {k: t[k] for k in keys} for i, t in second.items()} == {
@@ -395,7 +396,7 @@ def test_scan_reanalyzes_touched_file_and_drops_deleted(capsys, monkeypatch, cfg
 
     assert analyzed == ["A - One.flac"]
     assert [(e["done"], e["total"]) for e in err] == [(1, 1)]
-    assert out == {"added": 0, "updated": 1, "removed": 1, "total": 1, "cached": 0}
+    assert out == {"added": 0, "updated": 1, "removed": 1, "total": 1, "cached": 0, "unzipped": 0, "zipErrors": []}
     cache = json.loads((cfg["state"].parent / "scan-cache.json").read_text())
     assert [p.rsplit("/", 1)[1] for p in cache] == ["A - One.flac"]
 

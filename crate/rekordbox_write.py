@@ -21,6 +21,12 @@ KEEP = 20
 COLOR_IDS = {name: cid for cid, name in rekordbox.COLORS.items()}
 BACKUP_NAME = re.compile(r"master-(\d{8}-\d{6})(?:-\d+)?")
 DAY_DUMP = re.compile(r"(\d{1,2})-(\d{1,2})-(\d{4}) dump")
+# My Tag groups Crate adds to the user's vocabulary on write (energy and mood are one-of in the editor).
+CRATE_GROUPS = {
+    "energy": ["e1", "e2", "e3", "e4", "e5"],
+    "mood": ["dark", "neutral", "bright"],
+    "mix": ["tool", "track", "long intro", "long outro"],
+}
 
 
 def running(src):
@@ -253,6 +259,56 @@ def duplicate_tags(db):
     return sorted(n for n, c in counts.items() if c > 1)
 
 
+def ensure_groups(db):
+    """Create Crate's My Tag groups and tags that are missing, stored like Rekordbox's own (a group: Attribute 1,
+    ParentID root, small numeric ID = UUID; a tag: Attribute 0, random numeric ID, uuid4 UUID). Existing groups and
+    tags are never changed; a name already used in another group is skipped. Returns (groups, tags) created."""
+    from pyrekordbox.masterdb.models import DjmdMyTag
+
+    rows = db.get_my_tag().all()
+    groups = {t.Name: t for t in rows if t.ParentID == "root"}
+    names = {t.Name for t in rows if t.ParentID != "root"}
+    ids = {t.ID for t in rows}
+    now = datetime.now()
+    made = [0, 0]
+
+    def add(**fields):  # pyrekordbox sets the USNs on commit
+        row = DjmdMyTag(**fields, created_at=now, updated_at=now)
+        db.add(row)
+        return row
+
+    for name, tags in CRATE_GROUPS.items():
+        g = groups.get(name)
+        if g is None:
+            n = max((int(x.ID) for x in groups.values() if x.ID.isdigit()), default=0) + 1
+            while str(n) in ids:
+                n += 1
+            seq = max((x.Seq or 0 for x in groups.values()), default=0) + 1
+            g = groups[name] = add(ID=str(n), Seq=seq, Name=name, Attribute=1, ParentID="root", UUID=str(n))
+            ids.add(g.ID)
+            made[0] += 1
+        seq = max((t.Seq or 0 for t in db.get_my_tag().all() if t.ParentID == g.ID), default=0)
+        for tag in [t for t in tags if t not in names]:
+            seq += 1
+            tid = str(db.generate_unused_id(DjmdMyTag, is_28_bit=False))
+            add(ID=tid, Seq=seq, Name=tag, Attribute=0, ParentID=g.ID, UUID=str(uuid4()))
+            names.add(tag)
+            made[1] += 1
+    return tuple(made)
+
+
+def dedupe(db):
+    """Remove repeated My Tag rows on a track (same ContentID and MyTagID), keeping the first; returns how many."""
+    seen, n = set(), 0
+    for s in db.get_my_tag_songs().all():
+        key = (str(s.ContentID), str(s.MyTagID))
+        if key in seen:
+            db.delete(s)
+            n += 1
+        seen.add(key)
+    return n
+
+
 def apply_queue(db, queue):
     from pyrekordbox.masterdb.models import DjmdSongMyTag
 
@@ -366,6 +422,8 @@ def write(cfg):
     try:
         if dupes := duplicate_tags(db):
             return {"error": f"My Tag names must be unique across groups; duplicated: {', '.join(dupes)}"}
+        new_groups, new_tags = ensure_groups(db)
+        duplicates = dedupe(db)
         tags, ratings = apply_queue(db, todo)
         content = rekordbox.rows(db)
         colors = apply_colors(db, content, cfg["families"])
@@ -387,4 +445,14 @@ def write(cfg):
 
     update(queue_file, done)
     rekordbox.sync(cfg)
-    return {"ok": True, "backup": name, "tags": tags, "ratings": ratings, "colors": colors, "playlists": playlists}
+    return {
+        "ok": True,
+        "backup": name,
+        "tags": tags,
+        "ratings": ratings,
+        "colors": colors,
+        "playlists": playlists,
+        "newGroups": new_groups,
+        "newTags": new_tags,
+        "duplicates": duplicates,
+    }

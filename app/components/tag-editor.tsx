@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { send } from "@/lib/client";
-import { COLOR_HEX, effectiveTags, isPendingTag, setRating, toggleTag, type Change } from "@/lib/rekordbox";
+import { COLOR_HEX, effectiveTags, isPendingTag, rivals, setRating, toggleTag, vocabulary, type Change } from "@/lib/rekordbox";
 import type { Families, LibraryTrack, QueueEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -66,24 +66,50 @@ export function TagEditor({
         </div>
         {p?.rating !== undefined && p.rating !== synced.rating && <PendingDot />}
       </div>
-      {Object.entries(tags).map(([group, names]) =>
+      <TagChips
+        vocab={vocabulary(tags)}
+        on={on}
+        families={families}
+        disabled={busy}
+        pending={(n) => isPendingTag(synced.myTags, p, n)}
+        onToggle={(n, rivals) => submit(toggleTag(synced, p, n, rivals))}
+      />
+    </div>
+  );
+}
+
+/** Toggle chips per My Tag group; energy and mood pass their other tags as `rivals` (one-of). */
+export function TagChips({
+  vocab, on, families, onToggle, disabled, pending, compact,
+}: {
+  vocab: Record<string, string[]>;
+  on: string[];
+  families: Families;
+  onToggle: (tag: string, rivals: string[]) => void;
+  disabled?: boolean;
+  pending?: (tag: string) => boolean;
+  compact?: boolean;
+}) {
+  return (
+    <div className={compact ? "space-y-2" : "space-y-4"}>
+      {Object.entries(vocab).map(([group, names]) =>
         names.length ? (
-          <div key={group} className="space-y-1.5">
+          <div key={group} className={compact ? "space-y-1" : "space-y-1.5"}>
             <p className="text-xs text-muted-foreground">{group}</p>
-            <div className="flex flex-wrap gap-1.5">
+            <div className={cn("flex flex-wrap", compact ? "gap-1" : "gap-1.5")}>
               {names.map((n) => (
                 <Button
                   key={n}
-                  size="sm"
+                  size={compact ? "xs" : "sm"}
                   variant={on.includes(n) ? "default" : "outline"}
                   className="rounded-full"
-                  disabled={busy}
+                  disabled={disabled}
                   aria-pressed={on.includes(n)}
-                  onClick={() => submit(toggleTag(synced, p, n))}
+                  onClick={() => onToggle(n, rivals(vocab, group))}
                 >
                   {group === "family" && <FamilyDot color={families[n]?.color} label={n} />}
                   {n}
-                  {isPendingTag(synced.myTags, p, n) && <PendingDot />}
+                  {pending?.(n) && <PendingDot />}
                 </Button>
               ))}
             </div>

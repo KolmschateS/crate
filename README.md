@@ -98,11 +98,11 @@ The folders are the `rekordbox`, `rekordboxIndex`, `rekordboxExport` and `rekord
 
 ### Writing to Rekordbox
 
-In the Library, open a track and toggle its My Tags (grouped by family, style, sound and use) or set its 0–5 star rating. Edits are queued in `rekordbox-queue.json` (a muted dot marks them) and written together with ⋯ › Write to Rekordbox. That item is disabled while Rekordbox runs.
+In the Library, open a track and toggle its My Tags or set its 0–5 star rating. The groups are your own Rekordbox My Tag groups (family, style, sound, use) plus three Crate adds: `energy` (e1–e5), `mood` (dark, neutral, bright) and `mix` (tool, track, long intro, long outro). Energy and mood hold one tag per track (picking one drops the other); the other groups take several, so a track can have more than one family. Edits are queued in `rekordbox-queue.json` (a muted dot marks them) and written together with ⋯ › Write to Rekordbox. That item is disabled while Rekordbox runs.
 
 - `uv run crate rekordbox-queue` merges edits from stdin, keyed by Rekordbox content ID: `{"123": {"myTags": {"add": ["house"], "remove": ["deep"]}, "rating": 4}}`. `null` clears a track.
 - `uv run crate rekordbox-status` reports whether Rekordbox runs, the number of queued tracks and the backups.
-- `uv run crate rekordbox-write` refuses while Rekordbox runs (`{"error": "Close Rekordbox first"}`), backs up, writes the queued tags and ratings, sets track colours, rebuilds Crate's playlists, commits, clears the queue and syncs again.
+- `uv run crate rekordbox-write` refuses while Rekordbox runs (`{"error": "Close Rekordbox first"}`), backs up, creates the energy, mood and mix groups and tags that are missing (`newGroups`, `newTags`; your own tags are never changed, and a name you already use in another group is skipped), removes repeated My Tag rows on a track (`duplicates`), writes the queued tags and ratings, sets track colours, rebuilds Crate's playlists, commits, clears the queue and syncs again. The editor shows the three groups before the first write, so you can queue them right away.
 
 A write sets the colour of every track with a family tag: house Yellow, techno Blue, electro Purple, trance Pink, break Orange, ambient Aqua, function Green (Red stays free). With several family tags the first in that order wins; tracks without one keep their colour. The mapping and a sticker symbol per family are the `families` key in `settings.json`.
 
@@ -134,11 +134,12 @@ The Wantlist tab shows your Discogs wantlist, read with your Discogs token. Crat
 
 The Vinyl tab registers your records and prints labels for them. It is separate from your DJ folder.
 
-- `uv run crate discogs-collection` reads every release in your Discogs collection (all folders, with the folder name) into `vinyl.json`.
-- Per record you set a family, styles (Discogs styles are suggested), RPM per side, BPM, key and a ★ per track, and a short note. Crate never fills these in for you. They are stored in `vinyl.json` under `notes` and survive every re-sync.
+- `uv run crate discogs-collection` reads every release in your Discogs collection (all folders, with the folder name) into `vinyl.json`, with the Media and Sleeve Condition and Notes you filled in on Discogs (`condition: {media, sleeve}`, `discogsNotes`). It reports how many records have a condition.
+- Per track you set tags, BPM, key and a ★; per side the RPM; per record a short note. The tags are the same vocabulary as the Library's tag editor (your Rekordbox My Tags plus energy, mood and mix); **Apply to all tracks** adds one tag to every track of the record. The release's Discogs styles show as a hint. Crate never fills these in for you. They are stored in `vinyl.json` under `notes` (`tracks.<position>.tags`) and survive every re-sync. The record's family is the family most of its tracks carry; the vinyl API also gives the count per family.
+- An older note's record-wide family and styles are copied onto every track's tags once the tracklist is cached (on `discogs-collection` or `discogs-release`), then dropped.
 - Families are the same `families` key in `settings.json` that sets the Rekordbox colours, for example `{"house": {"color": "Yellow", "symbol": "▲"}}`; the colour must be a Rekordbox colour name (Pink, Red, Orange, Yellow, Green, Aqua, Blue, Purple). Without it Crate uses house ▲, techno ●, electro ■, trance ◆, break ✚, ambient ○ and function ★.
 - Tick records to queue them, then press **Print labels**. The print view lays them out on A4 sheets of Avery L7160 labels (21 per sheet, 63.5 × 38.1 mm). "Start at label" reuses a partly used sheet. Print from the browser with margins set to none and scale at 100 %, or save as PDF. Turn on **Colour** to print the family symbol in its colour.
-- Each label shows the family symbol, the RPM, catno and artist, the tracks per side with BPM and key (blank lines to fill in by pen where empty), style abbreviations and a QR code to the Discogs release. The same label fits a CD case.
+- Each label shows the family symbol, the RPM, catno and artist, the tracks per side with BPM and key (blank lines to fill in by pen where empty), the condition as media/sleeve grade (for example `VG+/VG`), abbreviations of the tracks' style tags and a QR code to the Discogs release. The same label fits a CD case.
 ## Bandcamp
 
 The **Bandcamp** tab lists what you bought on Bandcamp, shows whether each purchase is already in your DJ folder, and downloads the missing ones as AIFF. Bandcamp has no official API for fans; Crate uses the same requests as your fan page, at most one per second.

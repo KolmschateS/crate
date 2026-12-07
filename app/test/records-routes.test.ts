@@ -107,6 +107,15 @@ describe("vinyl", () => {
     expect(d.items[0]).toMatchObject({ note: {}, tracks: [{ position: "A1", title: "Tune" }] });
     expect(d.items[1]).toMatchObject({ folder: "Booth", note: { family: "house" }, tracks: null });
   });
+  it("exposes the tag vocabulary, per-record family counts from its tracks and the Discogs condition", async () => {
+    write("rekordbox.json", { tracks: {}, tags: { family: ["house", "techno"], style: ["deep"] } });
+    const n = { tracks: { A1: { tags: ["house", "deep"] }, A2: { tags: ["house", "techno"] }, B1: { bpm: "120" } } };
+    write("vinyl.json", { updatedAt: "x", items: { 1: item("A", "One", { condition: { media: "Mint (M)", sleeve: null }, discogsNotes: "hi" }) }, notes: { 1: n } });
+    const d = await (await vinyl.GET()).json();
+    expect(d.tags.family).toEqual(["house", "techno"]);
+    expect(d.tags.energy).toEqual(["e1", "e2", "e3", "e4", "e5"]);
+    expect(d.items[0]).toMatchObject({ families: { house: 2, techno: 1 }, condition: { media: "Mint (M)", sleeve: null }, discogsNotes: "hi" });
+  });
   it("reads the engine's families from settings, Rekordbox colour names as hex", async () => {
     const s = JSON.parse(readFileSync(fx.p("settings.json"), "utf8"));
     write("settings.json", { ...s, families: { dub: { color: "Green", symbol: "◇" } } });
@@ -116,7 +125,7 @@ describe("vinyl", () => {
 
 describe("vinyl note", () => {
   const put = (body: unknown) => note.PUT(postJson("/api/vinyl/note", body, {}, "PUT"));
-  const good = { family: "house", styles: ["Deep House"], rpm: { A: 33, B: 45 }, tracks: { A1: { bpm: "124", key: "8A", star: true } }, note: "warm" };
+  const good = { family: "house", styles: ["Deep House"], rpm: { A: 33, B: 45 }, tracks: { A1: { bpm: "124", key: "8A", star: true, tags: ["house", "e3"] } }, note: "warm" };
   it("pipes only the known note fields to crate vinyl-note", async () => {
     const r = await put({ id: "1", note: { ...good, junk: 1 } });
     expect(await r.json()).toEqual({ ok: true });
@@ -130,6 +139,7 @@ describe("vinyl note", () => {
     for (const n of [
       { rpm: { A: 40 } }, { rpm: { side: 33 } }, { styles: "Techno" }, { styles: ["x".repeat(41)] },
       { tracks: { A1: { bpm: 124 } } }, { tracks: { A1: { star: "yes" } } }, { note: "x".repeat(301) }, { family: 3 },
+      { tracks: { A1: { tags: "house" } } }, { tracks: { A1: { tags: ["x".repeat(41)] } } }, { tracks: { A1: { tags: Array(31).fill("a") } } },
     ]) expect((await put({ id: "1", note: n })).status).toBe(400);
     expect((await put({ id: 1, note: {} })).status).toBe(400);
     expect(calls()).toEqual([]);

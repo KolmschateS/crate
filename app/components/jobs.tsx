@@ -18,6 +18,7 @@ export const JOB_LABEL: Record<JobType, string> = {
   bandcamp: "Syncing Bandcamp",
   bandcampDownload: "Downloading from Bandcamp",
   rbwrite: "Writing to Rekordbox",
+  setExport: "Exporting set to Rekordbox",
   analyze: "Analysing audio",
   dupes: "Finding duplicates",
   map: "Mapping tracks",
@@ -42,9 +43,13 @@ function announce(job: Job) {
     if (failed.length) toast.warning(`${plural(failed.length, "download")} failed`, { description, duration: 12000 });
     else toast.success("Bandcamp download finished", { description });
   }
-  if (job.type === "rbwrite") {
-    const description = `${plural(r.tags ?? 0, "tag change")} · ${plural(r.ratings ?? 0, "rating")} · ${plural(r.colors ?? 0, "colour")} · ${plural(r.playlists ?? 0, "playlist")}`;
-    toast.success("Written to Rekordbox", { description });
+  if (job.type === "rbwrite" || job.type === "setExport") {
+    const missing = (job.result as { notInRekordbox?: unknown[] }).notInRekordbox?.length ?? 0;
+    const description = [
+      `${plural(r.tags ?? 0, "tag change")} · ${plural(r.ratings ?? 0, "rating")} · ${plural(r.colors ?? 0, "colour")} · ${plural(r.playlists ?? 0, "playlist")}`,
+      missing ? `${plural(missing, "track")} not in Rekordbox yet — import them first` : "",
+    ].filter(Boolean).join("\n");
+    toast[missing ? "warning" : "success"]("Written to Rekordbox", { description, duration: missing ? 12000 : undefined });
   }
   if (job.type === "analyze") {
     const { analysed = 0, cached = 0, failed = [] } = job.result as { analysed?: number; cached?: number; failed?: unknown[] };

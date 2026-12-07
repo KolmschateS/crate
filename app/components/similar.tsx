@@ -5,6 +5,7 @@ import Link from "next/link";
 import { toast } from "sonner";
 import { Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { AddToSet } from "@/components/add-to-set";
 import { Section, trackName } from "@/components/track-sheet";
 import { send } from "@/lib/client";
 import { effectiveTags, setTags } from "@/lib/rekordbox";
@@ -122,6 +123,7 @@ export function SimilarSection({
                 </Link>
               )}
               <span className="max-w-full truncate text-xs text-muted-foreground tabular-nums">{r.reason}</span>
+              {r.scope === "library" && <AddToSet ids={[r.id]} size="xs" />}
               {onAdopt && (
                 <span className="ml-auto shrink-0" title={adoptable(r) ? undefined : "This track has no tags to copy"}>
                   <Button variant="ghost" size="xs" className="max-sm:h-10" disabled={!adoptable(r)} onClick={() => onAdopt(r)}>Copy tags</Button>

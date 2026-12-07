@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
-import { Disc, Disc3, Heart, Inbox, Library, Loader2, Moon, MoreHorizontal, Orbit, Settings, ShoppingBag, Sun, Tags } from "lucide-react";
+import { Disc, Disc3, Heart, Inbox, Library, ListMusic, Loader2, Moon, MoreHorizontal, Orbit, Settings, ShoppingBag, Sun, Tags } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -30,6 +30,7 @@ const NAV = [
   { href: "/library", label: "Library", icon: Library, count: "library" },
   { href: "/tag", label: "Tag", icon: Tags, count: null },
   { href: "/spectrum", label: "Spectrum", icon: Orbit, count: null },
+  { href: "/sets", label: "Sets", icon: ListMusic, count: null },
   { href: "/wantlist", label: "Wantlist", icon: Heart, count: null },
   { href: "/vinyl", label: "Vinyl", icon: Disc, count: null },
   { href: "/bandcamp", label: "Bandcamp", icon: ShoppingBag, count: null },

@@ -66,6 +66,12 @@ if (cmd === "scan") {
   console.log(JSON.stringify({ ok: true, queued: Object.values(JSON.parse(stdin)).filter((v) => v !== null).length }));
 } else if (cmd === "rekordbox-write") {
   console.log(JSON.stringify({ ok: true, backup: "master-20261207-020304", tags: 3, ratings: 1, colors: 467, playlists: 92 }));
+} else if (cmd === "set-save") {
+  console.log(JSON.stringify({ ok: true, id: JSON.parse(stdin).id ?? "new1" }));
+} else if (cmd === "set-delete") {
+  console.log(JSON.stringify({ ok: true }));
+} else if (cmd === "set-export" || cmd === "views-export") {
+  console.log(JSON.stringify({ ok: true, backup: "master-20261207-020304", tags: 0, ratings: 0, colors: 0, playlists: 95, sets: 1, notInRekordbox: [{ id: "l4", artist: "Ben Klock", title: "Subzero" }] }));
 } else if (cmd === "rekordbox-restore") {
   const name = argv[argv.indexOf("--name") + 1];
   if (name === "master-20990101-000000") {

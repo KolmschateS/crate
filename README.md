@@ -48,6 +48,7 @@ Crate keeps its own files in `~/Music/Crate/.crate/`, never in this repo:
 | `rekordbox-queue.json` | Tag and rating edits waiting to be written to Rekordbox |
 | `rekordbox-owned.json` | IDs of the Rekordbox playlists and folders Crate made |
 | `compass.json` | The frozen angle per tag behind the fingerprints |
+| `sets.json` | Your gig sets (see Sets) |
 
 Suspect files go to `~/Music/Crate/Quarantine` by default. Set `CRATE_SETTINGS` to use another settings file.
 
@@ -259,6 +260,28 @@ The **Spectrum** tab lays your tracks out on one map, so tracks that are alike s
 `uv run crate map --mode sound|tags` makes the layout: UMAP on cosine distance with a fixed seed (`umap-learn`, part of the `audio` extra), or PCA when UMAP is not installed or there are 15 tracks or fewer. It writes `map-sound.json` / `map-tags.json` (`points: [{id, x, y}]`, 0..1) to `~/Music/Crate/.crate/` and only lays the map out again when its input changes (a hash of the ids and their vectors). On 2,000 tracks a new layout takes about 10 s; an unchanged one returns at once. The tab runs it once per mode each time you open it.
 
 On the map you can colour by family (Rekordbox colours; grey without a family, the first family when a track has more) or highlight one tag. Show digital, vinyl or both. Scroll to zoom, drag to pan, **Reset zoom** to go back. Hover shows artist – title · tags. Click a dot to open the Library track sheet or the record's vinyl panel. Shift-drag to select a group, then **Tag toevoegen…**: digital tracks are queued for **Write to Rekordbox** (tracks not in Rekordbox are skipped), vinyl tracks get the tag in their record's note.
+
+## Sets
+
+The **Sets** tab (under More on a phone) builds the set for a gig and exports it to Rekordbox. Sets hold digital library tracks only and live in `~/Music/Crate/.crate/sets.json`: `{sets: {<id>: {name, date, description, createdAt, updatedAt, tracks: [{id, section, note}]}}}`.
+
+- **Building.** A set has five sections in this order: opener, start, middle, end, close. Drag a row onto another row to put it before that one (it takes that row's section), or onto a section header to put it at the end of that section. With the grip focused, ↑ and ↓ move a track too. Each row shows artist – title, BPM, Camelot key, energy (e1–e5), the family symbol and the duration; the top shows the total length.
+- **Transitions.** Between two rows: the BPM jump in % (orange above 6 %), ✓ when the keys mix (same key, one step on the Camelot wheel, or the relative major/minor) or ✗ when they clash, and the energy step. Each row has an optional note.
+- **Flow chart.** BPM (line), energy (dashed) and key clashes (red ticks) along the set.
+- **Next track.** Tracks that mix with the last one (`similar --mode mix`: ±6 % BPM, compatible key), nearest first to where the energy is heading (the last track's energy plus the direction of the last step). **+** adds one.
+- **Playing.** ▷ plays a row in the [player](#player); **Play set** plays the first track and queues the rest.
+- **Add to set** is also on a library track's sheet, on the Similar rows, in Spectrum's selection bar and as **Save queue as set** in the player's Up next panel. Pick a set or type a name for a new one (dated today).
+
+**Export to Rekordbox** runs the same safe path as Write to Rekordbox (refuses while Rekordbox runs, backs up first, writes the queue, colours and Crate's playlists) and adds the set as the folder `02 Gigs/<date> <name>` with one list per non-empty section, in section order, tracks in set order. Tracks are matched to Rekordbox by file path; tracks Rekordbox does not have yet are listed ("3 tracks not in Rekordbox yet — import them first"). Crate owns the folder and its lists: from then on every write rebuilds them, so a re-export replaces Crate's copy and a deleted set disappears on the next write. The exported set ids are kept in `rekordbox-owned.json` (`sets`). Crate refuses when `02 Gigs` already holds a folder or list with that name that it did not make; rename the set or yours. Your own `02 Gigs` folder and its gigs stay as they are.
+
+Views in `views.json` (`{views: {<id>: {name, trackIds, exportToRekordbox}}}`) with `exportToRekordbox: true` are written on every write as owned lists `04 Crates/<name>`, tracks in view order; a view you stop exporting loses its list on the next write.
+
+| Command | What it does |
+|---------|--------------|
+| `uv run crate set-save` | Create or update a set from stdin, `{"id"?: "…", "name": "…", "date": "YYYY-MM-DD", "description": "…", "tracks": [{"id": "<library id>", "section": "opener", "note": ""}]}`; prints `{ok, id}` |
+| `uv run crate set-delete --id ID` | Remove a set |
+| `uv run crate set-export --id ID` | `rekordbox-write` plus this set from now on |
+| `uv run crate views-export` | `rekordbox-write` (exported views and sets included) |
 
 ## Development
 

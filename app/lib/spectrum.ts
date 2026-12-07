@@ -1,7 +1,6 @@
 import { COLOR_HEX } from "@/lib/rekordbox";
 import { trackGlyph } from "@/lib/fingerprint";
 import { camelot } from "@/lib/labels";
-import { SECTIONS, type SetTrack } from "@/lib/sets";
 import type { Families, QueueEntry } from "@/lib/types";
 
 /** Zoom `k` and pan (`x`, `y`, CSS pixels): screen = canvas position × k + pan. */
@@ -170,12 +169,11 @@ export function zTicks(by: ZBy, [lo, hi] = [100, 150]): [number, string][] {
   return out;
 }
 
-/** A set's tracks on the map in play order (section by section), numbered by place in the set; those not on it skipped. */
-export function setLine<T extends { id: string }>(tracks: SetTrack[], points: T[]) {
+/** A set's tracks (in play order) on the map, numbered by place in the set; those not on it skipped. */
+export function setLine<T extends { id: string }>(tracks: { id: string }[], points: T[]) {
   const byId = new Map(points.map((p) => [p.id, p]));
-  const ordered = tracks.map((t, i) => [t, i] as const).sort(([a, i], [b, j]) => SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section) || i - j);
   const stops: { n: number; p: T }[] = [], skipped: { n: number; id: string }[] = [];
-  ordered.forEach(([t], i) => {
+  tracks.forEach((t, i) => {
     const p = byId.get(t.id);
     if (p) stops.push({ n: i + 1, p });
     else skipped.push({ n: i + 1, id: t.id });

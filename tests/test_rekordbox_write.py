@@ -471,7 +471,7 @@ def test_write_saves_ownership_before_commit(cfg, capsys, fake_write):
     use(FakeDb(on_commit=lambda: seen.append(json.loads(owned.read_text()))))
     code, out = run(capsys, "rekordbox-write", "--settings", cfg)
     assert code == 0, out
-    assert seen == [{"ids": ["NEW"], "migrated": True, "sets": []}]
+    assert seen == [{"ids": ["NEW"], "migrated": True}]
 
 
 def test_write_restores_ownership_when_commit_fails(cfg, fake_write):

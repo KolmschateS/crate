@@ -19,6 +19,8 @@ import { Fingerprint, FingerprintLegend } from "@/components/fingerprint";
 import { ActiveChips, FacetPanel, SortMenu } from "@/components/facets";
 import { pathTo, ViewList } from "@/components/folder-tree";
 import { PlaylistTree } from "@/components/playlist-tree";
+import { NewGigSheet } from "@/components/gig";
+import { SetView } from "@/components/sets";
 import { AddToDialog, ChangesPanel, usePlaylists, warnSkipped, type Playlists } from "@/components/playlists";
 import { ColumnMenu, fmtDuration, rbIds, TrackTable, type Ctx, type Row } from "@/components/track-table";
 import { isTyping, plural, send, useJson } from "@/lib/client";
@@ -27,7 +29,7 @@ import { describeGlyph, trackGlyph, type Compass } from "@/lib/fingerprint";
 import { folderTrackIds, removeOps, type PlNode, type PlView } from "@/lib/playlists";
 import { DEFAULT_TAG_SETS, effectiveTags } from "@/lib/rekordbox";
 import type { Families, LibraryPage, LibraryTrack, QueueEntry, RekordboxMissing, RekordboxWriteStatus, SimilarResult, TagSets, Views } from "@/lib/types";
-import { closePane, keyAction, loadWorkspace, noSelection, openIn, sortRows, STORE, type KeyAction, type Pane, type PaneSource, type Selection, type Workspace } from "@/lib/workspace";
+import { closePane, keyAction, loadWorkspace, MAX_PANES, noSelection, openIn, sortRows, STORE, type KeyAction, type Pane, type PaneSource, type Selection, type Workspace } from "@/lib/workspace";
 import { cn } from "@/lib/utils";
 
 const PAGE = 200;
@@ -81,6 +83,8 @@ function SaveView({ onSave }: { onSave: (name: string) => Promise<void> }) {
 type Env = {
   pl: Playlists; ctx: Ctx; preview: boolean; togglePreview: () => void;
   addTo: (rows: Row[]) => void; openTrack: (t: Row) => void; openPane: (s: PaneSource, newPane: boolean) => void; play: (t: Row) => void;
+  /** "New playlist from description". */
+  newGig: () => void;
 };
 
 /** One pane's rows with its selection, keyboard actions, selection bar and (for a list) drops, reorder and removal. */
@@ -131,15 +135,48 @@ function PaneBody({ env, rows, list, numbered, cols, sort, sortable, onSort, foc
   );
 }
 
-/** The tracks of a pane's source; a list's rows carry their position in it. A list track the DJ folder index does not
- * have is shown from Rekordbox's own info (no cover, no audio). */
+/** Library tracks by Rekordbox content id, shared by the panes and fetched once each, so a playlist edit redraws its rows
+ * at once; cleared when `reload` changes (tags edited, a job finished). */
+const byRb = new Map<string, LibraryTrack>();
+let byRbReload = -1;
+
+/** A list track the DJ folder index does not have is shown from Rekordbox's own info (no cover, no audio). */
+const fromRekordbox = (cid: string, rb?: PlView["tracks"]): LibraryTrack => {
+  const t = rb?.[cid];
+  return { id: `rb:${cid}`, rbId: cid, artist: t?.artist ?? undefined, title: t?.title ?? undefined, bpm: t?.bpm, key: t?.key, genre: t?.genre ?? undefined, rating: t?.rating, myTags: t?.myTags, added: t?.added };
+};
+
+function useRbTracks(cids: string[] | undefined, rb: PlView["tracks"] | undefined, reload: number) {
+  const [, redraw] = useState(0);
+  const key = cids ? [...new Set(cids)].sort().join(",") : "";
+  useEffect(() => {
+    if (byRbReload !== reload) {
+      byRb.clear();
+      byRbReload = reload;
+    }
+    const missing = key ? key.split(",").filter((c) => !byRb.has(c)) : [];
+    if (!missing.length) return;
+    let live = true;
+    send<{ tracks: LibraryTrack[] }>("/api/library", { rbIds: missing }).then((r) => {
+      for (const t of r.data.tracks ?? []) byRb.set(t.rbId!, t);
+      for (const c of missing) if (!byRb.has(c)) byRb.set(c, fromRekordbox(c, rb));
+      if (live) redraw((n) => n + 1);
+    });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, reload]);
+  return (cid: string): LibraryTrack => byRb.get(cid) ?? fromRekordbox(cid, rb);
+}
+
+/** The tracks of a pane's source; a list's rows carry their position in it. */
 function useSourceRows(source: PaneSource, pl: PlView | null, saved: Views["views"], sort: Sort | null, reload: number) {
-  const [rows, setRows] = useState<Row[] | null>(null);
+  const [fetched, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const nodes = pl?.nodes ?? [];
   const node = nodes.find((n) => n.id === source.id);
   const contentIds = source.type === "playlist" ? node?.trackIds : source.type === "folder" && node ? folderTrackIds(nodes, node.id) : undefined;
-  const listIds = contentIds ?? (source.type === "spectrum" || source.type === "gig" ? source.trackIds ?? [] : undefined);
+  const track = useRbTracks(contentIds, pl?.tracks, reload);
+  const listIds = source.type === "spectrum" || source.type === "gig" ? source.trackIds ?? [] : undefined;
   const view = source.type === "view" ? saved[source.id] : undefined;
   const query = view ? browseParams(view.filters, sort ?? view.sort).toString() : null;
   const idsKey = listIds?.join(",");
@@ -147,16 +184,6 @@ function useSourceRows(source: PaneSource, pl: PlView | null, saved: Views["view
     let live = true;
     (async () => {
       let ids = listIds;
-      if (contentIds) {
-        const r = await send<{ tracks: LibraryTrack[] }>("/api/library", { rbIds: [...new Set(contentIds)] });
-        const by = new Map((r.data.tracks ?? []).map((t) => [t.rbId!, t]));
-        const rb = (cid: string): LibraryTrack => {
-          const t = pl?.tracks[cid];
-          return { id: `rb:${cid}`, rbId: cid, artist: t?.artist ?? undefined, title: t?.title ?? undefined, bpm: t?.bpm, key: t?.key, genre: t?.genre ?? undefined, rating: t?.rating, myTags: t?.myTags, added: t?.added };
-        };
-        if (live) setRows(contentIds.map((cid, i) => ({ ...(by.get(cid) ?? rb(cid)), pos: i })));
-        return;
-      }
       if (source.type === "view") {
         if (query == null) return;
         // shortcut: a saved view in a side pane shows its first 1000 tracks; page like the collection if views get bigger.
@@ -178,7 +205,8 @@ function useSourceRows(source: PaneSource, pl: PlView | null, saved: Views["view
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source.type, source.id, idsKey, query, reload]);
-  return { rows, error, node, view };
+  const rows = contentIds ? contentIds.map((cid, i) => ({ ...track(cid), pos: i })) : source.type === "playlist" || source.type === "folder" ? null : fetched;
+  return { rows, error, node, view, track };
 }
 
 const SOURCE_ICON = { playlist: ListMusic, folder: Folder, view: Bookmark, similar: AudioLines, spectrum: Orbit, gig: CalendarDays } as const;
@@ -188,8 +216,10 @@ function SourcePane({ pane, env, saved, focused, onFocus, onChange, onClose, rel
   pane: Pane; env: Env; saved: Views["views"]; focused: boolean; onFocus: () => void; onChange: (p: Pane) => void; onClose: () => void; reload: number;
 }) {
   const nodes = env.pl.view?.nodes ?? [];
-  const { rows, error, node, view } = useSourceRows(pane.source, env.pl.view, saved, pane.sort, reload);
+  const { rows, error, node, view, track } = useSourceRows(pane.source, env.pl.view, saved, pane.sort, reload);
   const list = pane.source.type === "playlist" && node?.kind === "list" ? node : undefined;
+  const settable = !!node && node.kind !== "smart";
+  const asSet = settable && pane.set;
   const shown = useMemo(() => sortRows(rows ?? [], pane.source.type === "view" ? null : pane.sort, env.ctx.energy), [rows, pane.sort, pane.source.type, env.ctx.energy]);
   const Icon = SOURCE_ICON[pane.source.type];
   const title =
@@ -201,7 +231,7 @@ function SourcePane({ pane, env, saved, focused, onFocus, onChange, onClose, rel
     onChange({ ...pane, sort: k === "#" ? null : { key: k, dir: pane.sort?.key === k && pane.sort.dir === "asc" ? "desc" : "asc" } });
   return (
     <>
-      <div className="flex min-h-9 items-center gap-1.5">
+      <div className="flex min-h-9 flex-wrap items-center gap-1.5">
         <Icon className="size-4 shrink-0 text-muted-foreground" />
         <div className="min-w-0 flex-1">
           {path && <p className="truncate text-xs text-muted-foreground">{path}</p>}
@@ -211,22 +241,30 @@ function SourcePane({ pane, env, saved, focused, onFocus, onChange, onClose, rel
             {rows && <span className="shrink-0 font-normal text-muted-foreground tabular-nums">{rows.length}</span>}
           </h2>
         </div>
-        {list && pane.sort && (
+        {list && pane.sort && !asSet && (
           <Button size="xs" variant="outline" onClick={async () => { if (await env.pl.apply([{ type: "setOrder", listId: list.id, trackIds: shown.map((r) => r.id) }])) onChange({ ...pane, sort: null }); }}>
             Keep this order
           </Button>
         )}
-        <ColumnMenu cols={pane.cols} onChange={(cols) => onChange({ ...pane, cols })} />
+        {settable && (
+          <Button size="xs" variant={asSet ? "secondary" : "ghost"} aria-pressed={!!asSet} title="Show as a set: its lists as sections, with the flow, transitions and next-track suggestions"
+            onClick={() => onChange({ ...pane, set: !pane.set })}>
+            <CalendarDays /> Set view
+          </Button>
+        )}
+        {!asSet && <ColumnMenu cols={pane.cols} onChange={(cols) => onChange({ ...pane, cols })} />}
         <button aria-label={`Close ${title}`} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={onClose}>
           <X className="size-4" />
         </button>
       </div>
-      <PaneBody
+      {asSet ? (
+        <SetView pl={env.pl} node={node!} track={track} families={env.ctx.families} onPlay={env.play} onNewGig={env.newGig} />
+      ) : <PaneBody
         env={env} rows={shown} list={list} numbered={pane.source.type === "playlist"} cols={pane.cols} sort={pane.sort}
         sortable={(k) => (clientSort ? k !== "cover" && k !== "tags" : SORTS.includes(k))} onSort={onSort} focused={focused} onFocus={onFocus}
         resetKey={`${pane.source.type}:${pane.source.id}:${JSON.stringify(pane.sort)}:${rows?.map((r) => r.id).join()}`}
         empty={<p className="px-2 py-10 text-center text-sm text-muted-foreground">{error ?? (rows ? (list ? "Drop tracks here." : "No tracks.") : "Loading…")}</p>}
-      />
+      />}
     </>
   );
 }
@@ -252,7 +290,16 @@ export function LibraryView() {
   const [loaded, setLoaded] = useState(false);
   const [preview, setPreview] = useState(false);
   const [adding, setAdding] = useState<string[] | null>(null);
+  const [gigSheet, setGigSheet] = useState(false);
   const paneRow = useRef<HTMLDivElement>(null);
+  const [rowWidth, setRowWidth] = useState(0);
+  useEffect(() => {
+    const el = paneRow.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setRowWidth(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [page?.indexed]);
 
   useEffect(() => {
     // The panes are remembered in this browser; localStorage only exists after the first render.
@@ -357,8 +404,9 @@ export function LibraryView() {
     setOpen(true);
   };
   useEffect(() => {
-    const id = new URLSearchParams(location.search).get("track");
-    if (id) openTrack(id); // eslint-disable-line react-hooks/set-state-in-effect
+    const q = new URLSearchParams(location.search);
+    if (q.get("track")) openTrack(q.get("track")!); // eslint-disable-line react-hooks/set-state-in-effect
+    if (q.get("from") === "sets") toast("Sets are playlists now", { description: "A gig is a folder in 02 Gigs: open it in a pane and switch on Set view.", duration: 10000 });
   }, []);
   const [reload, setReload] = useState(0);
   const onPending = (id: string, pending: QueueEntry | undefined) => {
@@ -375,8 +423,12 @@ export function LibraryView() {
     views.reload();
     return r.ok ? r.data.id : null;
   };
-  const openPane = (source: PaneSource, newPane: boolean) => {
-    setWs((w) => openIn(w, source, newPane));
+  /** `set`: show it in Set view (a planned gig). */
+  const openPane = (source: PaneSource, newPane: boolean, set = false) => {
+    setWs((w) => {
+      const next = openIn(w, source, newPane);
+      return set ? { ...next, panes: next.panes.map((p) => (p.id === next.focus ? { ...p, set: true } : p)) } : next;
+    });
     setSheet(false);
   };
   const openView = (id: string, newPane: boolean) => {
@@ -401,6 +453,7 @@ export function LibraryView() {
       warnSkipped(skipped);
       if (trackIds.length) setAdding(trackIds);
     },
+    newGig: () => setGigSheet(true),
     // A list row outside the DJ folder index (rb:<content id>) has no sheet or audio here.
     openTrack: (t) => { if (!t.id.startsWith("rb:")) { setSelected(t); setOpen(true); } }, openPane,
     play: (t) => !t.id.startsWith("rb:") && (player.isCurrent(t) ? player.toggle() : player.play({ id: t.id, scope: "library", artist: t.artist, title: t.title })),
@@ -448,7 +501,8 @@ export function LibraryView() {
           onDelete={async (id) => { await send("/api/views", { id }, "DELETE"); views.reload(); if (viewId === id) go(filters); }}
         />
       </section>
-      <PlaylistTree pl={pl} active={focusedPane?.source.id ?? null} onOpen={(n, newPane) => openPane({ type: n.kind === "folder" ? "folder" : "playlist", id: n.id }, newPane)} />
+      <PlaylistTree pl={pl} active={focusedPane?.source.id ?? null} onNewGig={() => setGigSheet(true)}
+        onOpen={(n, newPane) => openPane({ type: n.kind === "folder" ? "folder" : "playlist", id: n.id }, newPane)} />
       {page?.facets && (
         <section>
           <h2 className="px-1.5 text-xs font-medium text-muted-foreground">Filters <span className="font-normal">· collection</span></h2>
@@ -461,8 +515,14 @@ export function LibraryView() {
   );
 
   const collectionFocused = ws.focus === "collection";
+  const paneName = (p: Pane) => pl.view?.nodes.find((n) => n.id === p.source.id)?.name ?? saved[p.source.id]?.name ?? p.source.label ?? p.source.type;
+  // A narrow pane row (1100 px with both sidebars) narrows the panes, and with three panes shows the second and third as
+  // tabs in one column, so the row never scrolls sideways.
+  const fits = (columns: number, min: number) => !rowWidth || rowWidth >= columns * min + (columns - 1) * 14; // separator + gaps
+  const tab = ws.panes.length === MAX_PANES && !fits(MAX_PANES + 1, 160) ? (ws.focus === ws.panes[1].id ? ws.panes[1] : ws.panes[2]) : null;
+  const narrow = !fits(ws.panes.length + (tab ? 0 : 1), 288);
   const paneClass = (focused: boolean) =>
-    cn("flex min-w-0 flex-col gap-2 rounded-lg sm:min-w-72", ws.panes.length > 0 && "border p-2", focused && ws.panes.length > 0 && "border-ring/50", !focused && "max-sm:hidden");
+    cn("flex min-w-0 flex-col gap-2 rounded-lg", narrow ? "sm:min-w-40" : "sm:min-w-72", ws.panes.length > 0 && "border p-2", focused && ws.panes.length > 0 && "border-ring/50", !focused && "max-sm:hidden");
 
   return (
     <div className="flex h-[calc(100dvh-48px)] gap-4 px-4 py-4 max-md:h-[calc(100dvh-104px-env(safe-area-inset-bottom))] md:px-6">
@@ -528,7 +588,7 @@ export function LibraryView() {
         )}
         {ws.panes.length > 0 && (
           <nav aria-label="Panes" className="flex gap-1 overflow-x-auto sm:hidden">
-            {[{ id: "collection", name: "Collection" }, ...ws.panes.map((p) => ({ id: p.id, name: pl.view?.nodes.find((n) => n.id === p.source.id)?.name ?? saved[p.source.id]?.name ?? p.source.label ?? p.source.type }))].map((p) => (
+            {[{ id: "collection", name: "Collection" }, ...ws.panes.map((p) => ({ id: p.id, name: paneName(p) }))].map((p) => (
               <button key={p.id} aria-current={ws.focus === p.id ? "true" : undefined} className="h-7 shrink-0 rounded-md px-2 text-sm text-muted-foreground aria-[current=true]:bg-muted aria-[current=true]:text-foreground"
                 onClick={() => setWs((w) => ({ ...w, focus: p.id }))}>{p.name}</button>
             ))}
@@ -603,11 +663,19 @@ export function LibraryView() {
               />
             )}
           </section>
-          {ws.panes.map((p, i) => (
+          {ws.panes.map((p, i) => tab && i > 0 && p !== tab ? null : (
             <Fragment key={p.id}>
               <div role="separator" aria-orientation="vertical" aria-label="Resize panes" onPointerDown={resize(i)}
                 className="w-1.5 shrink-0 cursor-col-resize rounded-full hover:bg-border max-sm:hidden" />
               <section aria-label={`Pane ${i + 1}`} className={paneClass(ws.focus === p.id)} style={{ flex: `${p.width} 1 0` }}>
+                {tab && (
+                  <div role="tablist" aria-label="Panes 2 and 3" className="-mt-0.5 flex gap-1 max-sm:hidden">
+                    {ws.panes.slice(1).map((q) => (
+                      <button key={q.id} role="tab" aria-selected={q === tab} title={paneName(q)} onClick={() => setWs((w) => ({ ...w, focus: q.id }))}
+                        className="h-6 min-w-0 flex-1 truncate rounded-md px-2 text-xs text-muted-foreground aria-selected:bg-muted aria-selected:text-foreground">{paneName(q)}</button>
+                    ))}
+                  </div>
+                )}
                 <SourcePane
                   pane={p} env={env} saved={saved} focused={ws.focus === p.id} reload={reload + finished}
                   onFocus={() => ws.focus !== p.id && setWs((w) => ({ ...w, focus: p.id }))}
@@ -623,6 +691,7 @@ export function LibraryView() {
       <LibraryTrackSheet track={selected} open={open} onOpenChange={setOpen} tags={sync?.tags ?? null} tagSets={sync?.tagSets ?? DEFAULT_TAG_SETS} families={families} onPending={onPending} compass={compass ?? null}
         onOpen={(r) => (r.scope === "library" ? openTrack(r.id) : router.push(trackHref(r)))} />
       <AddToDialog pl={pl} trackIds={adding ?? []} open={!!adding} onOpenChange={(o) => !o && setAdding(null)} />
+      <NewGigSheet pl={pl} open={gigSheet} onOpenChange={setGigSheet} onCreated={(id) => openPane({ type: "folder", id }, true, true)} />
     </div>
   );
 }

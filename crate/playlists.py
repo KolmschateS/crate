@@ -523,17 +523,23 @@ def add(cfg, body):
     return edit(cfg, fn)
 
 
-def step(cfg, back):
+def step(cfg, back, count=1):
+    """Takes back (or queues again) the last `count` ops: a whole gesture in one go; their labels, newest first."""
     src, dest, word = ("ops", "undone", "undone") if back else ("undone", "ops", "redone")
 
     def fn(data):
         if not data[src]:
             return {"error": f"Nothing to {'undo' if back else 'redo'}"}
-        e = data[src].pop()
-        data[dest].append(e)
-        return {word: e.get("label", "")}
+        moved = [data[src].pop() for _ in range(min(max(count, 1), len(data[src])))]
+        data[dest].extend(moved)
+        return {word: [e.get("label", "") for e in moved]}
 
     return edit(cfg, fn)
+
+
+def answer(cfg, out):
+    """A successful edit's answer with the tree and the change list as they are now: one engine call per gesture."""
+    return out if "error" in out else {**out, "view": show(cfg), **changes(cfg)}
 
 
 def changes(cfg):
@@ -655,3 +661,6 @@ def written(cfg, done):
         data["undone"] = []
 
     update(path(cfg), fn)
+    gigs = cfg["state"].parent / "gigs.json"  # crate/gig.py's sidecar, keyed by gig folder id
+    if done["ids"] and gigs.exists():
+        update(gigs, lambda d: d.update(gigs={done["ids"].get(k, k): v for k, v in d.get("gigs", {}).items()}))

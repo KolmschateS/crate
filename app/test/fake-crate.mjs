@@ -70,6 +70,8 @@ if (cmd === "scan") {
   console.log(JSON.stringify({ moved: paths.map((p) => ({ from: p, to: `/imports/${path.basename(p)}` })), failed: [] }));
 } else if (cmd === "rekordbox-status") {
   console.log(JSON.stringify({ ok: true, running: false, queued: 2, pendingPlaylistOps: 1, backups: [{ name: "master-20261207-020304", createdAt: "2026-12-07T02:03:04" }] }));
+} else if (cmd === "playlists-view" && existsSync(path.join(path.dirname(settings), "playlists-view.json"))) {
+  console.log(readFileSync(path.join(path.dirname(settings), "playlists-view.json"), "utf8"));
 } else if (cmd === "playlists-view") {
   console.log(JSON.stringify({ nodes: [{ id: "1", name: "02 Gigs", parentId: "root", kind: "folder", seq: 1, trackIds: [], locked: false, pending: false }], tracks: {}, pending: 0, conflicts: [], recentlyDeleted: [] }));
 } else if (cmd === "playlist-ops") {
@@ -95,17 +97,16 @@ if (cmd === "scan") {
   console.log(JSON.stringify({ ok: true, queued: Object.values(JSON.parse(stdin)).filter((v) => v !== null).length }));
 } else if (cmd === "rekordbox-write") {
   console.log(JSON.stringify({ ok: true, backup: "master-20261207-020304", tags: 3, ratings: 1, colors: 467, playlists: 92 }));
-} else if (cmd === "set-save") {
-  console.log(JSON.stringify({ ok: true, id: JSON.parse(stdin).id ?? "new1" }));
 } else if (cmd === "gig-context") {
   console.log(JSON.stringify({ tags: { style: ["deep"] }, bpm: [118, 132], gigs: [{ name: "spatkauf", date: "2026-10-03" }] }));
 } else if (cmd === "gig-check") {
   console.log(JSON.stringify({ constraints: JSON.parse(stdin) }));
 } else if (cmd === "gig-build") {
-  console.log(JSON.stringify({ ok: true, id: JSON.parse(stdin).id ?? "new1", tracks: 12, audio: false, note: "" }));
-} else if (cmd === "set-delete") {
+  const rows = [{ id: "l1", rbId: "9", section: "opener", why: "132 BPM", alts: [] }, { id: "l2", rbId: null, section: "middle", why: "130 BPM", alts: [] }];
+  console.log(JSON.stringify({ ok: true, id: JSON.parse(stdin).id, rows, name: "Opening", date: "2026-12-20", audio: false, note: "" }));
+} else if (cmd === "gig-save" || cmd === "gig-migrate") {
   console.log(JSON.stringify({ ok: true }));
-} else if (cmd === "set-export" || cmd === "views-export") {
+} else if (cmd === "views-export") {
   console.log(JSON.stringify({ ok: true, backup: "master-20261207-020304", tags: 0, ratings: 0, colors: 0, playlists: 95, sets: 1, notInRekordbox: [{ id: "l4", artist: "Ben Klock", title: "Subzero" }] }));
 } else if (cmd === "rekordbox-restore") {
   const name = argv[argv.indexOf("--name") + 1];

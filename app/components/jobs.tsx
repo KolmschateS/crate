@@ -19,7 +19,6 @@ export const JOB_LABEL: Record<JobType, string> = {
   bandcamp: "Syncing Bandcamp",
   bandcampDownload: "Downloading from Bandcamp",
   rbwrite: "Writing to Rekordbox",
-  setExport: "Exporting set to Rekordbox",
   analyze: "Analysing audio",
   dupes: "Finding duplicates",
   map: "Mapping tracks",
@@ -53,14 +52,6 @@ function announce(job: Job) {
     const description = [`Downloaded ${plural(downloaded, "purchase")}`, ...failed.slice(0, 3).map((f) => f.error)].join("\n");
     if (failed.length) toast.warning(`${plural(failed.length, "download")} failed`, { description, duration: 12000 });
     else toast.success("Bandcamp download finished", { description });
-  }
-  if (job.type === "setExport") {
-    const { folder = "", notInRekordbox: missing = [] } = job.result as { folder?: string; notInRekordbox?: { artist?: string; title?: string }[] };
-    const description = [
-      `${folder} · ${plural(r.playlists ?? 0, "section list")}`,
-      missing.length ? `${plural(missing.length, "track")} not in Rekordbox yet, left out: ${missing.slice(0, 3).map((t) => [t.artist, t.title].filter(Boolean).join(" – ")).join("; ")}` : "",
-    ].filter(Boolean).join("\n");
-    toast[missing.length ? "warning" : "success"]("Set exported to Rekordbox", { description, duration: missing.length ? 12000 : undefined });
   }
   if (job.type === "rbwrite") {
     const missing = (job.result as { notInRekordbox?: unknown[] }).notInRekordbox?.length ?? 0;

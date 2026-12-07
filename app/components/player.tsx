@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Cover } from "@/components/cover";
 import { TrackFingerprint } from "@/components/fingerprint";
 import { LibraryTrackSheet } from "@/components/library";
-import { AddToSet } from "@/components/add-to-set";
+import { AddToPlaylist } from "@/components/add-to-playlist";
 import { useRoute } from "@/components/similar";
 import { trackName } from "@/components/track-sheet";
 import { CONTROLS, isTyping, useJson } from "@/lib/client";
@@ -350,7 +350,7 @@ function Panel({ current }: { current: PlayerTrack }) {
       <div className="max-h-[40dvh] overflow-y-auto">
         {tab === "queue" && (queue.length ? (
           <>
-          <AddToSet ids={queue.filter((t) => t.scope === "library").map((t) => t.id)} label="Save queue as set" size="xs" />
+          <AddToPlaylist ids={queue.filter((t) => t.scope === "library").map((t) => t.id)} label="Add queue to playlist" size="xs" />
           <ul>
             {queue.map((t, i) => (
               <Row key={`${t.scope}:${t.id}`} t={t} onPlay={() => p.play(t)}>

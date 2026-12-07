@@ -277,11 +277,19 @@ def test_write_on_a_copy_sets_genres_unless_switched_off(cfg, capsys, monkeypatc
 
     db_path = cfg["pioneer"] / "master.db"
     shutil.copyfile(SNAPSHOT, db_path)
-    before = {r["ID"]: r["GenreName"] for r in rekordbox.read(db_path)[0]}
     cfg["file"].write_text(json.dumps({**json.loads(cfg["file"].read_text()), "writeGenre": write_genre}))
     monkeypatch.setattr(rw, "running", lambda src: [])
     # pyrekordbox refuses to commit while the real Rekordbox runs, even on a copy: tests only.
     monkeypatch.setattr(pyrekordbox.masterdb.database, "get_rekordbox_pid", lambda: 0)
+    # The snapshot may already carry family genres from an earlier write: clear them on the copy so the write has work.
+    db = rekordbox.open_db(db_path)
+    by_id = {str(c.ID): c for c in db.get_content().all()}
+    for r in rekordbox.rows(db):
+        if rw.family_of(r["MyTags"], FAMILIES):
+            by_id[str(r["ID"])].Genre = None
+    db.commit()
+    db.close()
+    before = {r["ID"]: r["GenreName"] for r in rekordbox.read(db_path)[0]}
     rc, out = run(capsys, monkeypatch, cfg, "rekordbox-write")
     assert rc == 0, out
     rows = rekordbox.read(db_path)[0]

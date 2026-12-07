@@ -103,6 +103,13 @@ describe("pane state", () => {
     });
     expect(loadWorkspace("{not json")).toEqual(ws);
   });
+  it("remembers a pane's set view, and opening something else in it keeps the choice", () => {
+    const w = openIn(ws, { type: "folder", id: "f1" }, true, () => "a");
+    const on = { ...w, panes: [{ ...w.panes[0], set: true }] };
+    expect(loadWorkspace(JSON.stringify(on)).panes[0].set).toBe(true);
+    expect(loadWorkspace(JSON.stringify({ ...on, panes: [{ ...on.panes[0], set: "yes" }] })).panes[0].set).toBeUndefined();
+    expect(openIn(on, { type: "folder", id: "f2" }, false).panes[0].set).toBe(true);
+  });
 });
 
 describe("columns that fit", () => {

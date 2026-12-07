@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { makeFixture, postJson } from "./fixture";
 import * as view from "@/app/api/playlists/route";
@@ -58,12 +58,23 @@ describe("playlists", () => {
     expect((await undo.POST(postJson("/api/playlists/undo", {}, { "content-type": "text/plain" }))).status).toBe(415);
     expect(calls()).toEqual([]);
   });
-  it("undoes and redoes", async () => {
-    expect(await (await undo.POST(postJson("/api/playlists/undo", {}))).json()).toEqual({ ok: true, undone: 'Renamed 02 Gigs to "Gigs"', pending: 0 });
+  it("turns the old sets into playlist ops once, before the tree", async () => {
+    writeFileSync(fx.p("sets.json"), JSON.stringify({ sets: {} }));
+    await view.GET();
+    expect(calls().map((c) => c.argv[0])).toEqual(["gig-migrate", "playlists-view"]);
+    writeFileSync(fx.p("gigs.json"), JSON.stringify({ migrated: true }));
+    await view.GET();
+    expect(calls().map((c) => c.argv[0])).toEqual(["gig-migrate", "playlists-view", "playlists-view"]);
+  });
+  it("undoes and redoes a whole gesture in one engine call", async () => {
+    expect(await (await undo.POST(postJson("/api/playlists/undo", { count: 3 }))).json()).toEqual({ ok: true, undone: 'Renamed 02 Gigs to "Gigs"', pending: 0 });
+    expect(calls()[0].argv.slice(-2)).toEqual(["--count", "3"]);
+    expect((await undo.POST(postJson("/api/playlists/undo", { count: 0 }))).status).toBe(400);
     const r = await redo.POST(postJson("/api/playlists/redo", {}));
     expect(r.status).toBe(400);
     expect(await r.json()).toEqual({ error: "Nothing to redo" });
     expect(calls().map((c) => c.argv[0])).toEqual(["playlist-undo", "playlist-redo"]);
+    expect(calls()[1].argv.slice(-2)).toEqual(["--count", "1"]);
   });
   it("lists the changes in words", async () => {
     const d = await (await changes.GET()).json();

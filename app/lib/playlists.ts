@@ -58,13 +58,13 @@ export function entriesAt(trackIds: string[], positions: number[]): Entry[] {
 
 export const addOps = (listId: string, trackIds: string[], index: number): Op[] => [{ type: "addTracks", listId, trackIds, index }];
 
-/** Rows at `positions` dropped in the gap before row `drop` of the same list; `toIndex` is where the first of them ends up. */
+/** Rows at `positions` dropped in the gap before row `drop` of the same list. `toIndex` is that gap in the list as it is:
+ * crate/playlists.py anchors the rows after the last unmoved row before it. */
 export function moveTrackOps(listId: string, trackIds: string[], positions: number[], drop: number): Op[] {
   const sorted = [...positions].sort((a, b) => a - b);
-  const toIndex = drop - sorted.filter((p) => p < drop).length;
   const contiguous = sorted.every((p, i) => p === sorted[0] + i);
-  if (contiguous && toIndex === sorted[0]) return [];
-  return [{ type: "moveTracks", listId, entries: entriesAt(trackIds, sorted), toIndex }];
+  if (contiguous && drop - sorted.filter((p) => p < drop).length === sorted[0]) return [];
+  return [{ type: "moveTracks", listId, entries: entriesAt(trackIds, sorted), toIndex: drop }];
 }
 
 export const removeOps = (listId: string, trackIds: string[], positions: number[]): Op[] => [{ type: "removeTracks", listId, entries: entriesAt(trackIds, positions) }];
@@ -166,4 +166,112 @@ export function addTargets(nodes: PlNode[], recent: string[], q: string) {
     .sort((a, b) => rank(a.n) - rank(b.n) || a.i - b.i)
     .map(({ n }) => ({ id: n.id, path: path(n) }))
     .filter((t) => t.path.toLowerCase().includes(q.trim().toLowerCase()));
+}
+
+/** Positions of `entries` in `ids` (sorted); an entry no longer there is skipped. */
+function positionsOf(ids: string[], entries: Entry[]) {
+  return entries.flatMap((e) => {
+    const p = ids.findIndex((t, i) => t === e.trackId && ids.slice(0, i).filter((x) => x === t).length === e.occurrence);
+    return p < 0 ? [] : [p];
+  }).sort((a, b) => a - b);
+}
+
+/** `ops` applied to the view as crate/playlists.py does (without its checks): shown at once while the engine queues
+ * them, until its answer replaces this guess. An op on a node that is gone is left out. */
+export function applyOps(view: PlView, ops: Op[]): PlView {
+  let nodes = view.nodes.map((n) => ({ ...n, trackIds: [...n.trackIds] }));
+  const get = (id: string) => nodes.find((n) => n.id === id);
+  /** `node` placed at `index` among the other children of `parent`, their seq renumbered. */
+  const place = (node: PlNode, parent: string, index: number) => {
+    const siblings = childrenOf(nodes, parent).filter((x) => x.id !== node.id);
+    siblings.splice(Math.min(index, siblings.length), 0, node);
+    node.parentId = parent;
+    siblings.forEach((x, i) => (x.seq = i + 1));
+    if (!nodes.includes(node)) nodes.push(node);
+  };
+  for (const op of ops) {
+    if (op.type === "createFolder" || op.type === "createList") {
+      const kind = op.type === "createFolder" ? "folder" : "list";
+      place({ id: op.tempId, name: op.name, parentId: op.parentId, kind, seq: 0, trackIds: [], locked: false, pending: true }, op.parentId, op.index);
+    } else if (op.type === "rename" && get(op.id)) {
+      Object.assign(get(op.id)!, { name: op.name, pending: true });
+    } else if (op.type === "moveNode" && get(op.id)) {
+      place(get(op.id)!, op.parentId, op.index);
+      get(op.id)!.pending = true;
+    } else if (op.type === "deleteNode") {
+      const gone = new Set(subtree(nodes, op.id).map((n) => n.id));
+      nodes = nodes.filter((n) => !gone.has(n.id));
+    } else if (op.type === "duplicate" && get(op.id)) {
+      // Children get `<tempId>/<id>` and smart lists are left out, as in the engine.
+      const copyId = (id: string) => (id === op.id ? op.tempId : `${op.tempId}/${id}`);
+      for (const n of subtree(nodes, op.id).filter((x) => x.kind !== "smart")) {
+        const top = n.id === op.id;
+        const copy = { ...n, id: copyId(n.id), name: top ? `${n.name} copy` : n.name, trackIds: [...n.trackIds], locked: false, pending: true };
+        place(copy, top ? op.parentId : copyId(n.parentId), top ? op.index : Infinity);
+      }
+    } else if ("listId" in op && get(op.listId)) {
+      const n = get(op.listId)!;
+      const ids = n.trackIds;
+      if (op.type === "addTracks") ids.splice(Math.min(op.index ?? ids.length, ids.length), 0, ...op.trackIds);
+      if (op.type === "removeTracks") {
+        const gone = positionsOf(ids, op.entries);
+        n.trackIds = ids.filter((_, p) => !gone.includes(p));
+      }
+      if (op.type === "moveTracks") {
+        const moved = positionsOf(ids, op.entries);
+        const rest = ids.map((_, p) => p).filter((p) => !moved.includes(p));
+        const at = Math.max(0, Math.min(rest.length, Math.min(op.toIndex, ids.length) - moved.filter((p) => p < op.toIndex).length));
+        n.trackIds = [...rest.slice(0, at), ...moved, ...rest.slice(at)].map((p) => ids[p]);
+      }
+      if (op.type === "setOrder") {
+        const free = ids.map((_, p) => p);
+        const perm = op.trackIds.flatMap((t) => {
+          const k = free.findIndex((p) => ids[p] === t);
+          return k < 0 ? [] : free.splice(k, 1);
+        });
+        n.trackIds = [...perm, ...free].map((p) => ids[p]);
+      }
+      n.pending = true;
+    }
+  }
+  return { ...view, nodes, pending: view.pending + ops.length };
+}
+
+/** The engine's answer to an edit: the tree and the change list as they are after it (ops, undo, redo, dismiss). */
+export type Answer = { ok: boolean; error?: string; ids?: string[]; view?: PlView; changes?: PlChange[] };
+
+/** Optimistic playlist edits: an edit shows at once (`onShow`), is sent after the ones before it (the engine applies them
+ * in order), and the engine's view replaces the guess as it answers; a refused or failed edit drops out again. */
+export function editQueue(onShow: (view: PlView | null, changes?: PlChange[]) => void) {
+  let confirmed: PlView | null = null;
+  const inflight: Op[][] = [];
+  let chain: Promise<unknown> = Promise.resolve();
+  const current = () => confirmed && inflight.reduce(applyOps, confirmed);
+  const queue = (send: () => Promise<Answer>, ops?: Op[]) => {
+    const done = chain
+      .then(send)
+      .catch((e): Answer => ({ ok: false, error: String(e) }))
+      .then((a) => {
+        if (ops) inflight.splice(inflight.indexOf(ops), 1);
+        if (a.ok && a.view) confirmed = a.view;
+        onShow(current(), a.ok ? a.changes : undefined);
+        return a;
+      });
+    chain = done;
+    return done;
+  };
+  return {
+    current,
+    reset(view: PlView, changes?: PlChange[]) {
+      confirmed = view;
+      onShow(current(), changes);
+    },
+    apply(ops: Op[], send: (ops: Op[]) => Promise<Answer>) {
+      inflight.push(ops);
+      onShow(current());
+      return queue(() => send(ops), ops);
+    },
+    /** An edit the view cannot guess (undo, redo, dismiss): sent in turn, shown when the engine answers. */
+    run: (send: () => Promise<Answer>) => queue(send),
+  };
 }

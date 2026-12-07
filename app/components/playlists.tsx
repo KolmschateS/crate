@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { plural, send, useJson } from "@/lib/client";
-import { addOps, addTargets, alreadyIn, blockedBy, copyToCratesOps, trackDropOps, type Dragged, type Op, type PlChange, type PlView } from "@/lib/playlists";
+import { addOps, addTargets, alreadyIn, blockedBy, copyToCratesOps, editQueue, trackDropOps, type Answer, type Dragged, type Op, type PlChange, type PlView } from "@/lib/playlists";
 import type { Job, RekordboxWriteStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -28,8 +28,13 @@ export function usePlaylists() {
   const [changes, setChanges] = useState<PlChange[]>([]);
   const [writing, setWriting] = useState(false);
   const [recent, setRecent] = useState<string[]>([]);
-  // How many ops each gesture queued, so ⌘Z undoes a whole gesture (the engine undoes one op at a time).
+  // How many ops each gesture queued, so ⌘Z undoes a whole gesture (in one engine call).
   const batches = useRef<{ done: number[]; undone: number[] }>({ done: [], undone: [] });
+  // Edits show at once and go to the engine in order; its answer (the new tree and change list) replaces the guess.
+  const [edits] = useState(() => editQueue((v, c) => {
+    if (v) setView(v);
+    if (c) setChanges(c);
+  }));
   useEffect(() => {
     // localStorage is only there in the browser, after the first render.
     try { setRecent(JSON.parse(localStorage.getItem(RECENT) ?? "[]")); } catch {} // eslint-disable-line react-hooks/set-state-in-effect
@@ -40,20 +45,21 @@ export function usePlaylists() {
     const body = v ? await v.json().catch(() => ({})) : {};
     if (!v?.ok) return setError(body.error ?? "Playlists are not available.");
     setError(null);
-    setView(body);
-    if (c?.ok) setChanges(((await c.json()) as { changes: PlChange[] }).changes);
-  }, []);
+    edits.reset(body, c?.ok ? ((await c.json()) as { changes: PlChange[] }).changes : undefined);
+  }, [edits]);
   useEffect(() => { load(); }, [load]); // eslint-disable-line react-hooks/set-state-in-effect
 
-  const post = async (url: string, body: unknown, what: string) => {
-    const r = await send<{ error?: string; ids?: string[] }>(url, body);
+  /** One engine call; its error as a toast. */
+  const call = async (url: string, body: unknown, what: string): Promise<Answer> => {
+    const r = await send<Answer>(url, body);
     if (!r.ok) toast.error(`Could not ${what}`, { description: r.data.error });
-    return r.ok ? r.data : null;
+    return { ...r.data, ok: r.ok };
   };
 
   const apply = async (ops: Op[]): Promise<boolean> => {
-    if (!view || !ops.length) return false;
-    const b = blockedBy(view.nodes, ops);
+    const now = edits.current();
+    if (!now || !ops.length) return false;
+    const b = blockedBy(now.nodes, ops);
     if (b?.reason === "smart") {
       toast("Smart lists are read-only", { description: b.node.rules ?? "Rekordbox does not store their tracks." });
       return false;
@@ -61,16 +67,13 @@ export function usePlaylists() {
     if (b) {
       toast(`${b.node.name} is built by Crate`, {
         description: "Crate rebuilds it on every write; edit a copy in 04 Crates instead.",
-        action: { label: "Make an editable copy", onClick: () => apply(copyToCratesOps(view.nodes, b.node.id)) },
+        action: { label: "Make an editable copy", onClick: () => apply(copyToCratesOps(now.nodes, b.node.id)) },
       });
       return false;
     }
-    const r = await post("/api/playlists/ops", { ops }, "change the playlists");
-    if (!r) return false;
-    batches.current = { done: [...batches.current.done, r.ids?.length ?? ops.length], undone: [] };
     for (const o of ops) {
       if (o.type !== "addTracks") continue;
-      const list = view.nodes.find((n) => n.id === o.listId);
+      const list = now.nodes.find((n) => n.id === o.listId);
       const dupes = list ? alreadyIn(list.trackIds, o.trackIds) : [];
       if (dupes.length) toast.warning(`Already in ${list!.name} at #${dupes[0].position}${dupes.length > 1 ? ` (and ${dupes.length - 1} more)` : ""}`, { description: "Added again." });
     }
@@ -80,27 +83,28 @@ export function usePlaylists() {
       setRecent(next);
       localStorage.setItem(RECENT, JSON.stringify(next));
     }
-    await load();
-    return true;
+    const r = await edits.apply(ops, (o) => call("/api/playlists/ops", { ops: o }, "change the playlists"));
+    if (r.ok) batches.current = { done: [...batches.current.done, r.ids?.length ?? ops.length], undone: [] };
+    return r.ok;
   };
 
   /** Dropped tracks on list `listId` (index undefined: the end): add, ⌥-move or reorder. */
   const drop = (listId: string, d: Dragged, index: number | undefined, alt: boolean) => {
     warnSkipped(d.skipped);
-    if (view && d.trackIds.length) apply(trackDropOps(view.nodes, listId, d, index, alt));
+    const now = edits.current();
+    if (now && d.trackIds.length) apply(trackDropOps(now.nodes, listId, d, index, alt));
   };
 
   const step = async (back: boolean) => {
     const b = batches.current;
-    const n = (back ? b.done : b.undone).at(-1) ?? 1;
-    batches.current = back ? { done: b.done.slice(0, -1), undone: [...b.undone, n] } : { done: [...b.done, n], undone: b.undone.slice(0, -1) };
-    for (let i = 0; i < n; i++) if (!(await post(`/api/playlists/${back ? "undo" : "redo"}`, {}, back ? "undo" : "redo"))) break;
-    await load();
+    const count = (back ? b.done : b.undone).at(-1) ?? 1;
+    batches.current = back ? { done: b.done.slice(0, -1), undone: [...b.undone, count] } : { done: [...b.done, count], undone: b.undone.slice(0, -1) };
+    await edits.run(() => call(`/api/playlists/${back ? "undo" : "redo"}`, { count }, back ? "undo" : "redo"));
   };
   /** Drops one queued change, wherever it is (a delete comes back). */
   const dismiss = async (id: string) => {
     batches.current = { done: [], undone: [] };
-    if (await post("/api/playlists/ops", { dismiss: id }, "undo that change")) await load();
+    await edits.run(() => call("/api/playlists/ops", { dismiss: id }, "undo that change"));
   };
 
   const write = async () => {

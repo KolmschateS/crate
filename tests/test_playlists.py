@@ -327,7 +327,7 @@ def test_cli_appends_views_undoes_and_redoes(cfg, capsys, monkeypatch):
     code, out = run(capsys, monkeypatch, "playlist-ops", *s, stdin=json.dumps(body))
     assert code == 0 and out["ok"] and out["pending"] == 2 and len(out["ids"]) == 2
     code, out = run(capsys, monkeypatch, "playlist-undo", *s)
-    assert out == {"ok": True, "undone": 'Renamed 02 Gigs › Vrijdag › peak to "b"', "pending": 1}
+    assert (out["ok"], out["undone"], out["pending"]) == (True, ['Renamed 02 Gigs › Vrijdag › peak to "b"'], 1)
     code, v = run(capsys, monkeypatch, "playlists-view", *s)
     assert nodes(v)["l2"]["name"] == "peak" and v["pending"] == 1 and v["tracks"]["1"] == {"title": "t1"}
     code, out = run(capsys, monkeypatch, "playlist-redo", *s)
@@ -367,7 +367,7 @@ def test_cli_dismiss_and_errors(cfg, capsys, monkeypatch):
         capsys, monkeypatch, "playlist-ops", *s, stdin=json.dumps({"ops": [{"type": "deleteNode", "id": "l1"}]})
     )
     code, out = run(capsys, monkeypatch, "playlist-ops", *s, stdin=json.dumps({"dismiss": out["ids"][0]}))
-    assert code == 0 and out == {"ok": True, "pending": 0}
+    assert code == 0 and out["ok"] and out["pending"] == 0
     code, out = run(capsys, monkeypatch, "playlist-ops", *s, stdin=json.dumps({"dismiss": "nope"}))
     assert code == 1 and out == {"error": "Unknown change: nope"}
     code, out = run(capsys, monkeypatch, "playlist-ops", *s, stdin="[]")
@@ -380,3 +380,17 @@ def test_view_needs_a_sync_first(cfg, capsys, monkeypatch):
     settings.load(cfg)["rekordboxIndex"].unlink()
     code, out = run(capsys, monkeypatch, "playlists-view", "--settings", str(cfg))
     assert code == 1 and out == {"error": "Sync Rekordbox first"}
+
+
+def test_edits_answer_with_the_new_view_and_changes_and_undo_takes_a_count(cfg, capsys, monkeypatch):
+    s = ["--settings", str(cfg)]
+    body = {"ops": [{"type": "rename", "id": "l1", "name": "a"}, {"type": "rename", "id": "l2", "name": "b"}]}
+    code, out = run(capsys, monkeypatch, "playlist-ops", *s, stdin=json.dumps(body))
+    assert nodes(out["view"])["l2"]["name"] == "b" and len(out["changes"]) == 2
+    code, out = run(capsys, monkeypatch, "playlist-undo", *s, "--count", "2")
+    assert code == 0 and out["pending"] == 0 and len(out["undone"]) == 2 and out["changes"] == []
+    assert nodes(out["view"])["l1"]["name"] == "opener"
+    code, out = run(capsys, monkeypatch, "playlist-redo", *s, "--count", "2")
+    assert out["pending"] == 2 and nodes(out["view"])["l2"]["name"] == "b"
+    code, out = run(capsys, monkeypatch, "playlist-redo", *s, "--count", "1")
+    assert code == 1 and out == {"error": "Nothing to redo"}

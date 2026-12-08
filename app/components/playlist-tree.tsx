@@ -51,7 +51,7 @@ export function PlaylistTree({ pl, active, onOpen, onNewGig }: { pl: Playlists; 
     return (
       <li key={n.id}>
         <div
-          className={cn("group/n relative flex items-center rounded-md", hit === "inside" || hit === "tracks" ? "bg-primary/10 ring-1 ring-primary/40" : "", selected === n.id && "bg-muted/60")}
+          className={cn("group/n relative flex min-h-11 items-center", hit === "inside" || hit === "tracks" ? "bg-primary/10 ring-1 ring-primary/40" : "", selected === n.id && "bg-muted/60")}
           style={{ paddingLeft: depth * 12 }}
           draggable={renaming !== n.id}
           onDragStart={(e) => { draggedNode = n.id; e.dataTransfer.setData(NODE, n.id); e.dataTransfer.effectAllowed = "move"; }}
@@ -76,7 +76,7 @@ export function PlaylistTree({ pl, active, onOpen, onNewGig }: { pl: Playlists; 
         >
           {(hit === "before" || hit === "after") && <span aria-hidden className={cn("pointer-events-none absolute inset-x-0 h-0.5 bg-primary", hit === "before" ? "top-0" : "bottom-0")} />}
           {folder ? (
-            <button aria-label={isOpen ? `Collapse ${n.name}` : `Expand ${n.name}`} aria-expanded={isOpen} className="rounded p-0.5 text-muted-foreground hover:text-foreground" onClick={() => expand(n.id, !isOpen)}>
+            <button aria-label={isOpen ? `Collapse ${n.name}` : `Expand ${n.name}`} aria-expanded={isOpen} className="relative hit-44 rounded p-0.5 text-muted-foreground hover:text-foreground" onClick={() => expand(n.id, !isOpen)}>
               <ChevronRight className={cn("size-3.5 transition-transform", isOpen && "rotate-90")} />
             </button>
           ) : (
@@ -99,7 +99,7 @@ export function PlaylistTree({ pl, active, onOpen, onNewGig }: { pl: Playlists; 
               disabled={smart}
               title={smart ? (n.rules ? `Smart list: ${n.rules}` : "Smart list — read-only") : `${n.name} · ⌘/Ctrl-click to open in a new pane`}
               aria-current={active === n.id ? "true" : undefined}
-              className={cn("flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left text-sm hover:bg-muted", active === n.id && "bg-muted font-medium", smart && "cursor-default text-muted-foreground/50 hover:bg-transparent")}
+              className={cn("flex h-11 w-full min-w-0 items-center gap-1.5 px-1.5 text-left text-sm hover:bg-muted", active === n.id && "bg-muted font-medium", smart && "cursor-default text-muted-foreground/50 hover:bg-transparent")}
               onClick={(e) => { setSelected(n.id); onOpen(n, e.metaKey || e.ctrlKey); if (folder && !isOpen) expand(n.id); }}
               onDoubleClick={() => !n.locked && setRenaming(n.id)}
             >
@@ -112,7 +112,7 @@ export function PlaylistTree({ pl, active, onOpen, onNewGig }: { pl: Playlists; 
             </button>
           )}
           <DropdownMenu open={menu === n.id} onOpenChange={(o) => setMenu(o ? n.id : null)}>
-            <DropdownMenuTrigger aria-label={`${n.name} options`} className={cn("rounded p-1 text-muted-foreground opacity-40 group-hover/n:opacity-100 group-focus-within/n:opacity-100 hover:text-foreground focus-visible:opacity-100", menu === n.id && "opacity-100")}>
+            <DropdownMenuTrigger aria-label={`${n.name} options`} className={cn("grid size-11 shrink-0 place-items-center rounded-full text-muted-foreground opacity-40 group-hover/n:opacity-100 group-focus-within/n:opacity-100 hover:text-foreground focus-visible:opacity-100", menu === n.id && "opacity-100")}>
               <MoreHorizontal className="size-3.5" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-auto min-w-48">
@@ -137,13 +137,13 @@ export function PlaylistTree({ pl, active, onOpen, onNewGig }: { pl: Playlists; 
     <section className="space-y-1" aria-label="Rekordbox playlists">
       <div className="flex items-center gap-1 px-1.5">
         <h2 className="flex-1 text-xs font-medium text-muted-foreground">Rekordbox folders</h2>
-        <button aria-label="New folder" title="New folder" disabled={!pl.view} className="rounded p-1 text-muted-foreground hover:text-foreground" onClick={() => create("folder", selected)}>
+        <button aria-label="New folder" title="New folder" disabled={!pl.view} className="relative hit-44 rounded p-1 text-muted-foreground hover:text-foreground" onClick={() => create("folder", selected)}>
           <FolderPlus className="size-3.5" />
         </button>
-        <button aria-label="New playlist" title="New playlist" disabled={!pl.view} className="rounded p-1 text-muted-foreground hover:text-foreground" onClick={() => create("list", selected)}>
+        <button aria-label="New playlist" title="New playlist" disabled={!pl.view} className="relative hit-44 rounded p-1 text-muted-foreground hover:text-foreground" onClick={() => create("list", selected)}>
           <ListPlus className="size-3.5" />
         </button>
-        <button aria-label="New playlist from description" title="New playlist from description (gig maker)" disabled={!pl.view} className="rounded p-1 text-muted-foreground hover:text-foreground" onClick={onNewGig}>
+        <button aria-label="New playlist from description" title="New playlist from description (gig maker)" disabled={!pl.view} className="relative hit-44 rounded p-1 text-muted-foreground hover:text-foreground" onClick={onNewGig}>
           <Sparkles className="size-3.5" />
         </button>
       </div>
@@ -154,9 +154,9 @@ export function PlaylistTree({ pl, active, onOpen, onNewGig }: { pl: Playlists; 
           <h3 className="px-1.5 text-xs font-medium text-muted-foreground">Recently deleted</h3>
           <ul>
             {pl.view.recentlyDeleted.map((d) => (
-              <li key={d.opId} className="flex h-7 items-center gap-1.5 px-1.5 text-sm text-muted-foreground">
+              <li key={d.opId} className="flex h-11 items-center gap-1.5 px-1.5 text-sm text-muted-foreground">
                 <span className="min-w-0 flex-1 truncate line-through decoration-muted-foreground/40" title={d.kind === "folder" ? `${d.path} · ${plural(d.lists, "list")}` : d.path}>{d.name}</span>
-                <button className="text-xs hover:text-foreground" onClick={() => pl.dismiss(d.opId)}>Restore</button>
+                <button className="relative hit-44 text-xs hover:text-foreground" onClick={() => pl.dismiss(d.opId)}>Restore</button>
               </li>
             ))}
           </ul>

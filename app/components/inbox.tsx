@@ -286,13 +286,13 @@ function InboxDetail({ t, twin, lib, onAnswer, onDrop, onSaved }: {
       <div className="sticky bottom-0 -mx-5 space-y-2 border-t bg-popover px-5 py-4">
         <div className="flex flex-wrap gap-2">
           <Button disabled={done} aria-pressed={t.answer === "approve"} onClick={() => onAnswer("approve")}>
-            <Check /> Approve <kbd className="ml-1 text-[10px] opacity-60 max-md:hidden">A</kbd>
+            <Check /> Approve <kbd className="ml-1 text-[13px] opacity-60 max-md:hidden">A</kbd>
           </Button>
           <Button variant="secondary" disabled={done} aria-pressed={t.answer === "quarantine"} onClick={() => onAnswer("quarantine")}>
-            <ShieldAlert /> Quarantine <kbd className="ml-1 text-[10px] opacity-60 max-md:hidden">Q</kbd>
+            <ShieldAlert /> Quarantine <kbd className="ml-1 text-[13px] opacity-60 max-md:hidden">Q</kbd>
           </Button>
           <Button variant="ghost" disabled={done} aria-pressed={t.answer === "skip"} onClick={() => onAnswer("skip")}>
-            <SkipForward /> Skip <kbd className="ml-1 text-[10px] opacity-60 max-md:hidden">S</kbd>
+            <SkipForward /> Skip <kbd className="ml-1 text-[13px] opacity-60 max-md:hidden">S</kbd>
           </Button>
         </div>
         <p className="text-xs text-muted-foreground">

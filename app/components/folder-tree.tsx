@@ -26,7 +26,7 @@ export function ViewList({ views, active, onOpen, onExport, onDelete }: {
         <li key={id} className="group/v flex items-center">
           <button className={cn(ROW, active === id && "bg-muted font-medium")} aria-current={active === id ? "true" : undefined} onClick={(e) => onOpen(id, e.metaKey || e.ctrlKey)}>
             <span className="min-w-0 flex-1 truncate">{v.name}</span>
-            {v.exportToRekordbox && <span className="text-[11px] text-muted-foreground" title="Also in Rekordbox (04 Crates)">RB</span>}
+            {v.exportToRekordbox && <span className="text-[13px] text-muted-foreground" title="Also in Rekordbox (04 Crates)">RB</span>}
           </button>
           <DropdownMenu>
             <DropdownMenuTrigger aria-label={`${v.name} options`} className="rounded p-1 text-muted-foreground hover:text-foreground">

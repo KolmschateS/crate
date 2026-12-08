@@ -544,7 +544,7 @@ export function LibraryView() {
               <PanelLeft />
             </Button>
             <div className="min-w-0">
-              <h1 className="text-xl font-semibold tracking-tight">Library</h1>
+              <h1 className="text-2xl font-semibold tracking-tight">Library</h1>
               <p className="truncate text-xs text-muted-foreground tabular-nums">
                 {updated && !isNaN(+updated) ? `Indexed ${updated.toLocaleString()}` : page ? "" : "Loading…"}
                 {sync && ` · ${sync.tagged.toLocaleString("en")} tagged of ${sync.inRekordbox.toLocaleString("en")} in Rekordbox`}

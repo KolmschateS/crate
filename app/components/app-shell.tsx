@@ -80,7 +80,7 @@ function MobileNav({ path, inbox }: { path: string; inbox: number | null }) {
   const [more, setMore] = useState(false);
   const inMore = MORE.some((n) => path.startsWith(n.href));
   return (
-    <nav className="print:hidden fixed inset-x-0 bottom-0 z-40 flex border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden" aria-label="Main">
+    <nav className="print:hidden fixed inset-x-0 bottom-0 z-40 flex border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur font-heading md:hidden" aria-label="Main">
       {MOBILE.map(({ href, label, icon: Icon, count }) => (
         <Link key={href} href={href} aria-current={path.startsWith(href) ? "page" : undefined} className={TAB}>
           <Icon className="size-5" />
@@ -99,7 +99,7 @@ function MobileNav({ path, inbox }: { path: string; inbox: number | null }) {
           <SheetHeader className="pb-2">
             <SheetTitle>More</SheetTitle>
           </SheetHeader>
-          <nav className="flex flex-col px-2" aria-label="More">
+          <nav className="flex flex-col px-2 font-heading" aria-label="More">
             {MORE.map(({ href, label, icon: Icon }) => (
               <Link key={href} href={href} onClick={() => setMore(false)} aria-current={path.startsWith(href) ? "page" : undefined}
                 className="flex h-12 items-center gap-3 rounded-md px-3 text-sm text-muted-foreground hover:bg-muted aria-[current=page]:font-medium aria-[current=page]:text-foreground">
@@ -127,7 +127,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <span className="font-semibold tracking-tight">Crate</span>
         </div>
-        <nav className="flex flex-col gap-0.5" aria-label="Main">
+        <nav className="flex flex-col gap-0.5 font-heading" aria-label="Main">
           {NAV.map(({ href, label, icon: Icon, count }) => {
             const active = path.startsWith(href);
             const n = count ? counts[count] : null;

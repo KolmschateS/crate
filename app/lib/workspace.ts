@@ -6,7 +6,8 @@ import type { LibraryTrack } from "@/lib/types";
 export type PaneSource = { type: "playlist" | "folder" | "view" | "similar" | "spectrum" | "gig"; id: string; label?: string; trackIds?: string[] };
 /** `set`: the pane shows its playlist or folder in Set view (sections, flow chart, transitions, next-track suggestions). */
 export type Pane = { id: string; source: PaneSource; sort: Sort | null; cols: string[]; width: number; set?: boolean };
-export type Workspace = { panes: Pane[]; focus: string; collection: { cols: string[]; width: number } };
+/** `v`: 2 once saved columns include the label disc (added on load to workspaces saved before it). */
+export type Workspace = { v?: 2; panes: Pane[]; focus: string; collection: { cols: string[]; width: number } };
 
 export const MAX_PANES = 3;
 export const SOURCES: PaneSource["type"][] = ["playlist", "folder", "view", "similar", "spectrum", "gig"];
@@ -28,7 +29,11 @@ export function fitCols(chosen: string[], width: number, numbered: boolean): str
   return cols;
 }
 
-const cols = (c: unknown) => (Array.isArray(c) ? c.filter((x) => COLUMNS.includes(x)) : DEFAULT_COLS);
+const cols = (c: unknown, old = false) => {
+  if (!Array.isArray(c)) return DEFAULT_COLS;
+  const kept = c.filter((x) => COLUMNS.includes(x));
+  return old && !kept.includes("disc") ? kept.flatMap((x) => (x === "cover" ? ["cover", "disc"] : [x])) : kept;
+};
 const width = (w: unknown) => (typeof w === "number" && w > 0 && w < 100 ? w : 1);
 
 /** The workspace saved in localStorage, without anything it does not know. */
@@ -42,11 +47,12 @@ export function loadWorkspace(raw: string | null): Workspace {
   const panes = (Array.isArray(d.panes) ? d.panes : [])
     .filter((p) => typeof p?.id === "string" && SOURCES.includes(p.source?.type as PaneSource["type"]) && typeof p.source?.id === "string")
     .slice(0, MAX_PANES)
-    .map((p) => ({ id: p.id!, source: p.source!, sort: p.sort ?? null, cols: cols(p.cols), width: width(p.width), ...(p.set === true ? { set: true } : {}) }));
+    .map((p) => ({ id: p.id!, source: p.source!, sort: p.sort ?? null, cols: cols(p.cols, d.v !== 2), width: width(p.width), ...(p.set === true ? { set: true } : {}) }));
   return {
+    v: 2,
     panes,
     focus: panes.some((p) => p.id === d.focus) ? d.focus! : "collection",
-    collection: { cols: cols(d.collection?.cols), width: width(d.collection?.width) },
+    collection: { cols: cols(d.collection?.cols, d.v !== 2), width: width(d.collection?.width) },
   };
 }
 

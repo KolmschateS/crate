@@ -69,7 +69,7 @@ describe("keyboard", () => {
 describe("pane state", () => {
   const ws: Workspace = loadWorkspace(null);
   it("starts with the collection pane only", () => {
-    expect(ws).toEqual({ panes: [], focus: "collection", collection: { cols: DEFAULT_COLS, width: 1 } });
+    expect(ws).toEqual({ v: 2, panes: [], focus: "collection", collection: { cols: DEFAULT_COLS, width: 1 } });
   });
   it("opens in a new pane from the collection, then replaces the focused pane", () => {
     const one = openIn(ws, { type: "playlist", id: "p1" }, false, () => "a");
@@ -99,9 +99,17 @@ describe("pane state", () => {
       focus: "gone", collection: { cols: "x" },
     });
     expect(loadWorkspace(junk)).toEqual({
-      panes: [{ id: "b", source: { type: "playlist", id: "p" }, sort: null, cols: ["artist"], width: 1 }], focus: "collection", collection: { cols: DEFAULT_COLS, width: 1 },
+      v: 2, panes: [{ id: "b", source: { type: "playlist", id: "p" }, sort: null, cols: ["artist"], width: 1 }], focus: "collection", collection: { cols: DEFAULT_COLS, width: 1 },
     });
     expect(loadWorkspace("{not json")).toEqual(ws);
+  });
+  it("adds the label disc after the cover once, for workspaces saved before it", () => {
+    const old = JSON.stringify({ panes: [{ id: "b", source: { type: "playlist", id: "p" }, cols: ["cover", "artist"] }], collection: { cols: ["cover", "title"] } });
+    const w = loadWorkspace(old);
+    expect(w.collection.cols).toEqual(["cover", "disc", "title"]);
+    expect(w.panes[0].cols).toEqual(["cover", "disc", "artist"]);
+    const off = { ...w, collection: { ...w.collection, cols: ["cover", "title"] } };
+    expect(loadWorkspace(JSON.stringify(off)).collection.cols).toEqual(["cover", "title"]);
   });
   it("remembers a pane's set view, and opening something else in it keeps the choice", () => {
     const w = openIn(ws, { type: "folder", id: "f1" }, true, () => "a");

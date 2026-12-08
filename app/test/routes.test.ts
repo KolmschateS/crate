@@ -237,7 +237,7 @@ describe("library with rekordbox", () => {
   it("counts tagged tracks and returns the tag vocabulary and families", async () => {
     const d = await get("");
     expect(d.rekordbox).toMatchObject({ tagged: 1, inRekordbox: 3, tags: { family: ["techno"], style: ["deep"] } });
-    expect(d.families.techno).toEqual({ color: "Blue", symbol: "●" });
+    expect(d.families.techno).toEqual({ color: "Blue", symbol: "●", swatch: { dark: "#E2653F", light: "#A53A1A" } });
   });
   it("counts family-tagged tracks as tagged when the sync wrote no families", async () => {
     const rb = JSON.parse(readFileSync(fx.p("rekordbox.json"), "utf8"));

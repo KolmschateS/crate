@@ -116,6 +116,9 @@ describe("columns that fit", () => {
   it("keeps every chosen column when the pane is wide, in column order", () => {
     expect(fitCols(["added", "artist", "title", "bpm"], 1200, false)).toEqual(["artist", "title", "bpm", "added"]);
   });
+  it("shows the label disc by default, right after the cover", () => {
+    expect(fitCols(DEFAULT_COLS, 1200, false).slice(0, 3)).toEqual(["cover", "disc", "artist"]);
+  });
   it("drops the least important columns first in a narrow pane, never artist and title", () => {
     expect(fitCols(DEFAULT_COLS, 390, true)).toEqual(["cover", "artist", "title", "bpm"]);
     expect(fitCols(DEFAULT_COLS, 100, false)).toEqual(["artist", "title"]);

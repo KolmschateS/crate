@@ -3,6 +3,8 @@
 import { Popover } from "@base-ui/react/popover";
 import { Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { LabelDisc } from "@/components/label-disc";
+import type { Families } from "@/lib/types";
 import { VIEW, arrowPoints, bpmTick, describeGlyph, familyShares, grainDots, grainLevel, outlineWidth, moodLayer, radii, shapePath, trackGlyph, type Compass, type Glyph } from "@/lib/fingerprint";
 
 // The shape fills up to 0.85 of the 3 × 3 view box; the edge around it carries the colour ring, BPM tick, bars and arrows.
@@ -79,8 +81,34 @@ const LEGEND: [string, string, Example[]][] = [
 // A fixed compass for the examples, so they look the same for everyone.
 const EXAMPLES: Compass = { angles: { techno: 0, house: 90 }, kind: { techno: "family", house: "family" } };
 
-/** What the fingerprint's layers and the label's family symbols mean. */
-export function FingerprintLegend({ families }: { families: { name: string; symbol: string }[] }) {
+/** The label disc's three layers, each with example discs in the user's families. */
+function DiscLegend({ families }: { families: Families }) {
+  const first = Object.keys(families)[0] ?? "";
+  const rows: [string, string, string[][]][] = [
+    ["Label", "Main family as colour and pattern: " + Object.keys(families).join(", ") + ".", Object.keys(families).map((f) => [f])],
+    ["Notches", "Energy: e1–e5 notches lit.", [[first, "e1"], [first, "e3"], [first, "e5"]]],
+    ["Hole", "Mood: filled for dark, ringed for bright, a dot for neutral.", [[first, "dark"], [first, "bright"], [first, "neutral"]]],
+  ];
+  return (
+    <div className="space-y-1.5 border-t pt-2">
+      <p className="font-medium">Label disc</p>
+      <dl className="space-y-1.5">
+        {rows.map(([k, v, examples]) => (
+          <div key={k} className="grid grid-cols-[3.5rem_1fr] items-start gap-2">
+            <dt className="text-muted-foreground">{k}</dt>
+            <dd className="space-y-1">
+              <p>{v}</p>
+              <span className="flex flex-wrap gap-1">{examples.map((tags) => <LabelDisc key={tags.join()} tags={tags} families={families} size={24} />)}</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+/** What the fingerprint's layers and the label's family symbols mean; with `disc`, the label disc's layers too. */
+export function FingerprintLegend({ families, disc }: { families: { name: string; symbol: string }[]; disc?: Families }) {
   return (
     <Popover.Root>
       <Popover.Trigger render={<Button variant="ghost" size="icon-sm" aria-label="What the fingerprints mean" />}>
@@ -105,6 +133,7 @@ export function FingerprintLegend({ families }: { families: { name: string; symb
               <span className="text-muted-foreground">On the label</span>, each track shows its family symbols:{" "}
               {families.map(({ name, symbol }) => `${symbol} ${name}`).join(", ")}. V is vocal, ♥ after the key the best track.
             </p>
+            {disc && <DiscLegend families={disc} />}
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

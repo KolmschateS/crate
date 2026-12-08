@@ -57,3 +57,10 @@ def test_vocab_publishes_settings_and_synced_tags(tmp_path, capsys):
     out = vocab_out(tmp_path, capsys, {"families": fams, "tagSets": sets, "styleMap": {"Dub": ["dub"]}})
     assert (out["families"], out["tagSets"], out["styles"], out["tags"]) == (fams, sets, ["Dub"], {"style": ["deep"]})
     assert out["keys"]["1m"] == "8A"
+
+
+def test_vocab_gives_default_families_their_swatch_unless_recoloured(tmp_path, capsys):
+    fams = {"house": {"color": "Yellow", "symbol": "▲"}, "techno": {"color": "Red", "symbol": "●"}}
+    out = vocab_out(tmp_path, capsys, {"families": fams})["families"]
+    assert out["house"]["swatch"] == {"dark": "#E0B43C", "light": "#B8860B"}
+    assert out["techno"] == fams["techno"]

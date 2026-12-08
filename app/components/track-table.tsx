@@ -7,11 +7,12 @@ import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMe
 import { VerdictBadge } from "@/components/track-sheet";
 import { FamilyDot } from "@/components/tag-editor";
 import { Cover } from "@/components/cover";
-import { TrackFingerprint } from "@/components/fingerprint";
+import { LabelDisc } from "@/components/label-disc";
+import { KeyClock } from "@/components/key-clock";
 import type { Sort } from "@/lib/browse";
 import type { Compass } from "@/lib/fingerprint";
 import type { Dragged } from "@/lib/playlists";
-import { COLOR_HEX, effectiveTags, familyOf } from "@/lib/rekordbox";
+import { effectiveTags, familyColor, familyOf } from "@/lib/rekordbox";
 import type { Families, LibraryTrack } from "@/lib/types";
 import { COL_PX, COLUMNS, clickSelect, dropIndex, fitCols, keyAction, stepSelect, type KeyAction, type Selection } from "@/lib/workspace";
 import { cn } from "@/lib/utils";
@@ -21,7 +22,7 @@ export const ROW = 44;
 export type Row = LibraryTrack & { pos?: number };
 
 const LABEL: Record<string, string> = {
-  "#": "#", cover: "Cover", artist: "Artist", title: "Title", tags: "Tags", bpm: "BPM", key: "Key", energy: "Energy", rating: "Rating",
+  "#": "#", cover: "Cover", disc: "Label disc", artist: "Artist", title: "Title", tags: "Tags", bpm: "BPM", key: "Key", energy: "Energy", rating: "Rating",
   time: "Time", added: "Added", label: "Label", year: "Year", format: "Format", cutoff: "Cutoff",
 };
 const NUM = ["#", "bpm", "year", "cutoff", "time"];
@@ -46,7 +47,9 @@ export type Ctx = { families: Families; styles: string[]; energy: string[]; comp
 function cell(t: Row, key: string, ctx: Ctx, i: number) {
   const tags = effectiveTags(t.myTags ?? [], t.pending);
   if (key === "#") return (t.pos ?? i) + 1;
-  if (key === "cover") return <Cover scope="library" id={t.id} size={32} fallback={<TrackFingerprint tags={tags} bpm={t.bpm} compass={ctx.compass} size={20} />} />;
+  if (key === "cover") return <Cover scope="library" id={t.id} size={32} fallback={<LabelDisc tags={tags} families={ctx.families} size={32} />} />;
+  if (key === "disc") return <LabelDisc tags={tags} families={ctx.families} size={32} />;
+  if (key === "key") return <KeyClock code={t.camelot} size={20} />;
   if (key === "tags") return <CrateTags tags={tags} families={ctx.families} styles={ctx.styles} />;
   if (key === "cutoff") return <span className="inline-flex items-center gap-1.5">{t.verdict && t.verdict !== "ok" && <VerdictBadge verdict={t.verdict} />}{t.cutoffKhz ?? "–"}</span>;
   if (key === "energy") return ctx.energy.find((e) => tags.includes(e)) ?? "–";
@@ -57,7 +60,7 @@ function cell(t: Row, key: string, ctx: Ctx, i: number) {
     const fam = familyOf(tags, ctx.families);
     return (
       <span className="flex min-w-0 items-center gap-1.5">
-        {fam && <FamilyDot color={ctx.families[fam].color} label={fam} />}
+        {fam && <FamilyDot color={familyColor(ctx.families[fam])} label={fam} />}
         <span className="min-w-12 truncate">{t.title || "–"}</span>
         {t.inRekordbox === false && <span className="inline-flex h-5 min-w-0 items-center truncate rounded-md border px-1.5 text-xs font-normal text-muted-foreground">Not in Rekordbox</span>}
       </span>
@@ -74,7 +77,7 @@ function CrateTags({ tags, families, styles }: { tags: string[]; families: Famil
   if (!fams.length && !style.length) return "–";
   return (
     <span className="flex h-5 min-w-0 flex-wrap items-center gap-x-1 overflow-hidden">
-      {fams.map((f) => <span key={f} title={f} aria-label={f} className="shrink-0 text-sm" style={{ color: COLOR_HEX[families[f].color] }}>{families[f].symbol}</span>)}
+      {fams.map((f) => <span key={f} title={f} aria-label={f} className="shrink-0 text-sm" style={{ color: familyColor(families[f]) }}>{families[f].symbol}</span>)}
       {style.map((t) => <span key={t} className="inline-flex h-5 shrink-0 items-center rounded-full bg-muted px-1.5 text-xs">{t}</span>)}
     </span>
   );
@@ -157,11 +160,11 @@ export function TrackTable({
             title={c === "#" ? "Manual order" : undefined}
             onClick={() => onSort(c)}
             className={cn("flex h-9 min-w-0 items-center gap-1 text-left hover:text-foreground", NUM.includes(c) && "justify-end", (sort?.key === c || (c === "#" && !sort)) && "text-foreground")}>
-            <span className="truncate">{c === "cover" ? "" : LABEL[c]}</span>
+            <span className="truncate">{c === "cover" || c === "disc" ? "" : LABEL[c]}</span>
             {sort?.key === c && (sort.dir === "asc" ? <ArrowUp className="size-3 shrink-0" /> : <ArrowDown className="size-3 shrink-0" />)}
           </button>
         ) : (
-          <span key={c} role="columnheader" className="flex h-9 min-w-0 items-center">{c === "cover" ? "" : LABEL[c]}</span>
+          <span key={c} role="columnheader" className="flex h-9 min-w-0 items-center">{c === "cover" || c === "disc" ? "" : LABEL[c]}</span>
         ))}
       </div>
       <div

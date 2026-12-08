@@ -3,7 +3,7 @@ import { trackGlyph } from "@/lib/fingerprint";
 import { compatible } from "@/lib/browse";
 import { childrenOf, crossMoveOps, moveTrackOps, type Op, type PlNode } from "@/lib/playlists";
 import { effectiveTags, familyOf } from "@/lib/rekordbox";
-import type { LibraryTrack } from "@/lib/types";
+import type { Families, LibraryTrack } from "@/lib/types";
 
 /** Mirrors crate/sets.py: the gig planner's sections, in play order. */
 export const SECTIONS = ["opener", "start", "middle", "end", "close"] as const;
@@ -17,7 +17,7 @@ export type SetInfo = {
  * info of those tracks and of `?ids=a,b`. */
 export type SetsPage = {
   sets: Record<string, { name: string; tracks: { id: string; section: string }[] }>;
-  tracks: Record<string, SetInfo>; families: Record<string, { color: string; symbol: string }>;
+  tracks: Record<string, SetInfo>; families: Families;
 };
 
 export const setInfo = (t: LibraryTrack, families: SetsPage["families"]): SetInfo => {

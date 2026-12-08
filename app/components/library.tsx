@@ -720,7 +720,7 @@ export function LibraryTrackSheet({
           <div className="flex items-center gap-4">
             <Fingerprint glyph={trackGlyph(tagsOf(selected), selected.bpm)} compass={compass} size={120} />
             <p className="min-w-0 flex-1 text-sm text-muted-foreground">{describeGlyph(trackGlyph(tagsOf(selected), selected.bpm), compass)}</p>
-            <FingerprintLegend families={Object.entries(families).map(([name, f]) => ({ name, symbol: f.symbol }))} />
+            <FingerprintLegend families={Object.entries(families).map(([name, f]) => ({ name, symbol: f.symbol }))} disc={families} />
           </div>
         </Section>
       )}

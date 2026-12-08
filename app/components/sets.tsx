@@ -6,6 +6,7 @@ import { GripVertical, Lock, LockOpen, Play, Plus, RefreshCw, Search, Sparkles, 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Cover } from "@/components/cover";
+import { KeyClock } from "@/components/key-clock";
 import { announcePlan, Constraints, planGig } from "@/components/gig";
 import { usePlayer } from "@/components/player";
 import { warnSkipped, type Playlists } from "@/components/playlists";
@@ -15,7 +16,7 @@ import { trackName } from "@/components/track-sheet";
 import { send, useJson } from "@/lib/client";
 import { regenOps, swapOps, type GigConstraints, type GigMeta, type GigPick } from "@/lib/gig";
 import { addOps, removeOps, type PlNode } from "@/lib/playlists";
-import { COLOR_HEX } from "@/lib/rekordbox";
+import { familyColor } from "@/lib/rekordbox";
 import { fitsStyle, flowData, hintParts, nudgeOps, rankNext, setInfo, setSections, setStyle, totalTime, trackCount, type SetInfo, type SetsPage } from "@/lib/sets";
 import type { LibraryPage, SimilarResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -48,7 +49,7 @@ function FlowChart({ infos }: { infos: (SetInfo | undefined)[] }) {
 
 function Glyph({ family, families }: { family: string | null; families: Families }) {
   const f = family ? families[family] : undefined;
-  return <span title={family ?? undefined} className="w-3 shrink-0 text-center text-xs" style={{ color: f ? COLOR_HEX[f.color] : undefined }}>{f?.symbol ?? ""}</span>;
+  return <span title={family ?? undefined} className="w-3 shrink-0 text-center text-xs" style={{ color: familyColor(f) }}>{f?.symbol ?? ""}</span>;
 }
 
 function Hint({ a, b }: { a?: SetInfo; b?: SetInfo }) {
@@ -205,7 +206,7 @@ export function SetView({ pl, node, track, families, onPlay, onNewGig }: {
                           </button>
                           <span className="flex shrink-0 gap-1.5 text-xs @sm:gap-3 text-muted-foreground tabular-nums">
                             <span className="w-9 text-right">{r.info.bpm ? r.info.bpm.toFixed(1).replace(/\.0$/, "") : "–"}</span>
-                            <span className="w-7">{r.info.key ?? "–"}</span>
+                            <span className="w-11"><KeyClock code={r.info.key} size={16} /></span>
                             <span className="w-5 @max-sm:hidden">{r.info.energy ? `e${r.info.energy}` : ""}</span>
                             <span className="w-9 text-right @max-sm:hidden">{fmt(r.info.duration)}</span>
                           </span>

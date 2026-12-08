@@ -6,7 +6,7 @@ import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Cover } from "@/components/cover";
-import { TrackFingerprint } from "@/components/fingerprint";
+import { LabelDisc } from "@/components/label-disc";
 import { useJobs } from "@/components/jobs";
 import { PlayControls, usePlayer } from "@/components/player";
 import { SimilarSection, SuggestionChips, useRoute } from "@/components/similar";
@@ -287,7 +287,7 @@ export function TagStudio() {
             <>
               <div className="space-y-1">
                 <div className="flex items-center gap-3">
-                  {!vid && <Cover scope="library" id={current.id} size={64} fallback={<TrackFingerprint tags={on} bpm={track?.bpm} compass={page?.compass} size={40} />} />}
+                  {!vid && <Cover scope="library" id={current.id} size={64} fallback={<LabelDisc tags={on} families={page?.families ?? {}} size={64} />} />}
                   <h2 className="text-lg leading-snug font-medium">{trackName(current)}</h2>
                 </div>
                 <p className="text-sm text-muted-foreground tabular-nums">

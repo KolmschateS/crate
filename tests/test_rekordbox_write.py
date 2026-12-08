@@ -86,8 +86,12 @@ def test_running_names_any_process_holding_the_library_open(monkeypatch, tmp_pat
         assert rw.running(tmp_path) == [me.name]
 
 
-@pytest.mark.parametrize("argv", [["rekordbox-write"], ["rekordbox-restore", "--name", "master-20260101-000000"]])
-def test_write_and_restore_refuse_while_the_library_is_open(cfg, capsys, monkeypatch, tmp_path, argv):
+@pytest.mark.parametrize(
+    "argv", [["rekordbox-write"], ["playlist-write"], ["rekordbox-restore", "--name", "master-20260101-000000"]]
+)
+def test_writes_and_restore_refuse_while_the_library_is_open_and_take_no_backup(
+    cfg, capsys, monkeypatch, tmp_path, argv
+):
     (tmp_path / "pioneer" / "master.db").write_bytes(b"db")
     monkeypatch.setattr(rw, "running", lambda src: ["rekordbox", "rekordboxAgent"])
     code, out = run(capsys, *argv, "--settings", cfg)
@@ -442,6 +446,7 @@ def fake_write(cfg, tmp_path, monkeypatch):
     owned = tmp_path / "crate" / "rekordbox-owned.json"
     owned.write_text(json.dumps({"ids": ["OLD"], "migrated": False}))
     monkeypatch.setattr(rw, "apply_queue", lambda db, q: (0, 0))
+    monkeypatch.setattr(rw, "new_tags", lambda db, sets: {})
     monkeypatch.setattr(rw, "ensure_groups", lambda db, sets: 0)
     monkeypatch.setattr(rw, "dedupe", lambda db: 0)
     monkeypatch.setattr(rekordbox, "rows", lambda db: [])
@@ -465,34 +470,114 @@ def fake_write(cfg, tmp_path, monkeypatch):
     return owned, use
 
 
-def test_write_saves_ownership_before_commit(cfg, capsys, fake_write):
+# Ownership each entry point holds when it commits (only write() rebuilds Crate's playlists).
+ENTRY_OWNED = {
+    "rekordbox-write": {"ids": ["NEW"], "migrated": True},
+    "playlist-write": {"ids": ["OLD"], "migrated": False},
+}
+
+
+@pytest.mark.parametrize("command", ENTRY_OWNED)
+def test_every_write_saves_ownership_before_commit(cfg, capsys, fake_write, command):
     owned, use = fake_write
     seen = []
     use(FakeDb(on_commit=lambda: seen.append(json.loads(owned.read_text()))))
-    code, out = run(capsys, "rekordbox-write", "--settings", cfg)
+    code, out = run(capsys, command, "--settings", cfg)
     assert code == 0, out
-    assert seen == [{"ids": ["NEW"], "migrated": True}]
+    assert seen == [ENTRY_OWNED[command]]
 
 
-def test_write_restores_ownership_when_commit_fails(cfg, fake_write):
+@pytest.mark.parametrize("command", ENTRY_OWNED)
+def test_every_write_restores_ownership_when_commit_fails(cfg, fake_write, monkeypatch, command):
     owned, use = fake_write
+    synced = []
+    monkeypatch.setattr(rekordbox, "sync", lambda c: synced.append(1))
 
     def boom():
+        owned.write_text(json.dumps({"ids": ["HALF"]}))  # whatever was saved before the commit
         raise RuntimeError("commit failed")
 
     use(FakeDb(on_commit=boom))
     with pytest.raises(RuntimeError):
-        rw.write(settings.load(cfg))
+        main([command, "--settings", str(cfg)])
     assert json.loads(owned.read_text()) == {"ids": ["OLD"], "migrated": False}
+    assert synced == []
 
 
-def test_write_refuses_my_tag_names_used_in_two_groups(cfg, capsys, fake_write):
+def test_write_refuses_my_tag_names_used_in_two_groups_before_the_backup(cfg, capsys, fake_write, tmp_path):
     _, use = fake_write
     tags = [FakeTag("family", "root"), FakeTag("style", "root"), FakeTag("acid", "f"), FakeTag("acid", "s")]
     db = use(FakeDb(tags))
     code, out = run(capsys, "rekordbox-write", "--settings", cfg)
     assert code == 1 and out == {"error": "My Tag names must be unique across groups; duplicated: acid"}
     assert not db.committed
+    assert rw.backups(tmp_path / "backups") == []
+
+
+# --- the session every write goes through --------------------------------------------------------------------------
+
+
+def test_session_backs_up_before_the_steps_change_anything(cfg, fake_write, tmp_path):
+    _, use = fake_write
+    use(FakeDb())
+    seen = []
+
+    def steps(db, owned):
+        seen.append([b["name"] for b in rw.backups(tmp_path / "backups")])
+        return {"done": 1}, None
+
+    out = rw.session(settings.load(cfg), steps)
+    assert seen == [[out["backup"]]]
+    assert out == {"ok": True, "backup": out["backup"], "done": 1}
+
+
+def test_session_check_refuses_before_the_backup_and_runs_no_steps(cfg, fake_write, tmp_path):
+    _, use = fake_write
+    db = use(FakeDb())
+    out = rw.session(settings.load(cfg), lambda db, owned: pytest.fail("steps ran"), check=lambda db: "no good")
+    assert out == {"error": "no good"}
+    assert not db.committed
+    assert rw.backups(tmp_path / "backups") == []
+
+
+def test_session_refuses_a_missing_library_without_a_backup(cfg, tmp_path):
+    out = rw.session(settings.load(cfg), lambda db, owned: pytest.fail("steps ran"))
+    assert out == {"error": f"Rekordbox library not found: {tmp_path / 'pioneer' / 'master.db'}"}
+    assert rw.backups(tmp_path / "backups") == []
+
+
+def test_session_saves_ownership_before_commit_then_runs_after_and_syncs(cfg, fake_write, monkeypatch):
+    owned, use = fake_write
+    order = []
+    monkeypatch.setattr(rekordbox, "sync", lambda c: order.append("sync"))
+    use(FakeDb(on_commit=lambda: order.append(("commit", json.loads(owned.read_text())))))
+
+    def steps(db, state):
+        state["ids"] = ["NEW"]
+        return {}, lambda: order.append("after")
+
+    assert rw.session(settings.load(cfg), steps)["ok"]
+    assert order == [("commit", {"ids": ["NEW"], "migrated": False}), "after", "sync"]
+
+
+def test_session_restores_ownership_when_commit_fails_and_does_not_sync(cfg, fake_write, monkeypatch):
+    owned, use = fake_write
+    synced = []
+    monkeypatch.setattr(rekordbox, "sync", lambda c: synced.append(1))
+
+    def boom():
+        raise RuntimeError("commit failed")
+
+    use(FakeDb(on_commit=boom))
+
+    def steps(db, state):
+        state["ids"] = ["NEW"]
+        return {}, lambda: pytest.fail("after ran")
+
+    with pytest.raises(RuntimeError):
+        rw.session(settings.load(cfg), steps)
+    assert json.loads(owned.read_text()) == {"ids": ["OLD"], "migrated": False}
+    assert synced == []
 
 
 def test_write_drops_written_changes_from_the_queue_under_the_lock(cfg, tmp_path, fake_write):
@@ -711,17 +796,18 @@ def test_ensure_groups_refuses_to_pass_rekordbox_128_tag_limit():
     assert len(db.rows) == 4 + 117
 
 
-def test_write_reports_a_tag_set_error_without_committing(cfg, capsys, fake_write, monkeypatch):
+def test_write_reports_a_tag_set_error_before_the_backup(cfg, capsys, fake_write, monkeypatch, tmp_path):
     _, use = fake_write
     db = use(FakeDb())
 
     def missing(db, sets):
         raise ValueError('My Tag category "use" is missing')
 
-    monkeypatch.setattr(rw, "ensure_groups", missing)
+    monkeypatch.setattr(rw, "new_tags", missing)
     code, out = run(capsys, "rekordbox-write", "--settings", cfg)
     assert code == 1 and out == {"error": 'My Tag category "use" is missing'}
     assert not db.committed
+    assert rw.backups(tmp_path / "backups") == []
 
 
 @needs_snapshot
@@ -740,14 +826,6 @@ def test_dedupe_keeps_one_row_per_track_and_tag(copy):
 
 
 # --- playlist changes ----------------------------------------------------------------------------------------------
-
-
-def test_playlist_write_refuses_while_the_library_is_open(cfg, capsys, monkeypatch, tmp_path):
-    (tmp_path / "pioneer" / "master.db").write_bytes(b"db")
-    monkeypatch.setattr(rw, "running", lambda src: ["rekordboxAgent"])
-    code, out = run(capsys, "playlist-write", "--settings", cfg)
-    assert code == 1 and out == {"error": "Close Rekordbox first (rekordboxAgent still has the library open)"}
-    assert not (tmp_path / "backups").exists()
 
 
 def test_status_counts_pending_playlist_changes(cfg, capsys, tmp_path):

@@ -91,7 +91,7 @@ describe("spectrum colours", () => {
 
 describe("spectrum hover and BPM filter", () => {
   it("names BPM, Camelot key and energy", () => {
-    expect(pointInfo({ tags: ["house", "e4"], bpm: "124.5", key: "Am" })).toBe("124.5 BPM · 8A · e4");
+    expect(pointInfo({ tags: ["house", "e4"], bpm: "124.5", key: "8A" })).toBe("124.5 BPM · 8A · e4");
     expect(pointInfo({ tags: [], bpm: null, key: null })).toBe("");
   });
   it("keeps points inside the BPM range; an open end is no limit", () => {
@@ -129,7 +129,7 @@ describe("map route", () => {
     expect(d.tags.family).toEqual(["techno", "house"]);
     expect(d.points).toEqual([
       { id: "l1", x: 0.1, y: 0.2, kind: "digital", scope: "library", artist: "Charlotte de Witte", title: "Selected", bpm: 132, key: "8A",
-        tags: ["techno", "deep", "house"], families: ["techno", "house"], rbId: "r1", myTags: ["techno", "deep"], rating: 4,
+        tags: ["techno", "deep", "house"], families: ["house", "techno"], rbId: "r1", myTags: ["techno", "deep"], rating: 4,
         pending: { myTags: { add: ["house"], remove: [] } } },
       { id: "t1", x: 0.3, y: 0.4, kind: "digital", scope: "inbox", artist: "A", title: "B", tags: [], families: [] },
       { id: "vinyl:7:A1", x: 0.5, y: 0.6, kind: "vinyl", scope: "vinyl", artist: "V2", title: "Side Track", bpm: "124", key: "8A",

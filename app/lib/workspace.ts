@@ -1,4 +1,4 @@
-import { CAMELOT, camelot, type Sort } from "@/lib/browse";
+import { CAMELOT, type Sort } from "@/lib/browse";
 import { effectiveTags } from "@/lib/rekordbox";
 import type { LibraryTrack } from "@/lib/types";
 
@@ -104,7 +104,7 @@ const blank = (v: unknown) => v === null || v === undefined || v === "";
 export function sortRows<T extends LibraryTrack>(rows: T[], sort: Sort | null, energy: string[]): T[] {
   if (!sort) return rows;
   const value: (t: T) => unknown = {
-    key: (t: T) => { const i = CAMELOT.indexOf(camelot(t.key) ?? ""); return i < 0 ? null : i; },
+    key: (t: T) => { const i = CAMELOT.indexOf(t.camelot ?? ""); return i < 0 ? null : i; },
     time: (t: T) => t.duration,
     rating: (t: T) => t.pending?.rating ?? t.rating,
     energy: (t: T) => { const i = energy.findIndex((e) => effectiveTags(t.myTags ?? [], t.pending).includes(e)); return i < 0 ? null : i; },

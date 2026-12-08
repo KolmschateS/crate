@@ -22,6 +22,7 @@ from crate import (
     settings,
     state,
     views,
+    vocab,
 )
 from crate.scan import scan
 from crate.sort import apply
@@ -399,6 +400,10 @@ COMMANDS = {
     "playlist-write": Command(
         "back up master.db, then write only the queued playlist changes",
         lambda a: rekordbox_write.playlist_write(cfg(a)),
+    ),
+    "vocab": Command(
+        "the vocabulary the app reads: families, tag sets, styles, synced My Tags and the key notation table",
+        lambda a: vocab.publish(cfg(a)),
     ),
     "compass": Command(
         "fix an angle per My Tag for the fingerprints into compass.json (once)",

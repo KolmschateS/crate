@@ -2,6 +2,7 @@ import { parseJson, runCrate } from "@/lib/server/crate";
 import { readIndex, readQueue, readRekordbox } from "@/lib/server/data";
 import { json } from "@/lib/server/http";
 import { libraryTracks } from "@/lib/server/library";
+import { readVocab } from "@/lib/server/vocab";
 import { GIGS } from "@/lib/gig";
 import { childrenOf, ROOT, type PlView } from "@/lib/playlists";
 import { setInfo, setSections, type SetInfo, type SetsPage } from "@/lib/sets";
@@ -14,7 +15,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   const asked = (new URL(req.url).searchParams.get("ids") ?? "").split(",").filter(Boolean);
   const rb = await readRekordbox();
-  const families = rb?.families ?? {};
+  const { families } = await readVocab();
   const index = await readIndex();
   const lib = index ? libraryTracks(index, rb, await readQueue()) : [];
   const sets: SetsPage["sets"] = {};

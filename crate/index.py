@@ -6,6 +6,7 @@ from pathlib import Path
 
 from crate.scan import analyze, audio_files, parallel
 from crate.state import fmt, save
+from crate.vocab import camelot
 
 
 def entry(path, cache):
@@ -16,6 +17,7 @@ def entry(path, cache):
         "path": t["path"],
         "file": path.name,
         **t["tags"],
+        "camelot": camelot(t["tags"].get("key")),
         "format": fmt(t),
         "duration": t["duration"],
         "cutoffKhz": t["cutoff_khz"],

@@ -11,8 +11,9 @@ import { useJobs } from "@/components/jobs";
 import { AddToPlaylist } from "@/components/add-to-playlist";
 import { FamilyDot, TagChips } from "@/components/tag-editor";
 import { Detail as VinylDetail } from "@/components/vinyl";
-import { plural, send, useJson } from "@/lib/client";
-import { DEFAULT_TAG_SETS, toggleTag, withTag } from "@/lib/rekordbox";
+import { send, useJson } from "@/lib/client";
+import { plural } from "@/lib/utils";
+import { toggleTag, withTag } from "@/lib/rekordbox";
 import { GREY, bpmScale, colourBy, colourOf, fitCam, inBox, inBpm, pick, pointInfo, nearest, project, projectAll, setLine, spreadLabels, toScreen, zOf, zTicks, zoomAt, type Cam, type View, type ZBy } from "@/lib/spectrum";
 import type { SetsPage } from "@/lib/sets";
 import type { LibraryPage, LibraryTrack, QueueEntry, SpectrumMap, SpectrumPoint, Vinyl } from "@/lib/types";
@@ -446,7 +447,7 @@ export function SpectrumView() {
               <X />
             </Button>
           </div>
-          {adding && <TagChips compact vocab={data?.tags ?? {}} sets={data?.tagSets ?? DEFAULT_TAG_SETS} on={[]} families={families} disabled={busy} onToggle={addTag} />}
+          {adding && <TagChips compact vocab={data?.tags ?? {}} sets={data?.tagSets ?? {}} on={[]} families={families} disabled={busy} onToggle={addTag} />}
         </div>
       )}
 
@@ -456,13 +457,13 @@ export function SpectrumView() {
         open={!!sheet}
         onOpenChange={(o) => !o && setSheet(null)}
         tags={data?.tags ?? null}
-        tagSets={data?.tagSets ?? DEFAULT_TAG_SETS}
+        tagSets={data?.tagSets ?? {}}
         families={families}
         onPending={onPending}
       />
       <Sheet open={!!item} onOpenChange={(o) => !o && setRelease(null)}>
         <SheetContent side="right" className="gap-0 overflow-y-auto p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl" initialFocus={false}>
-          {item && <VinylDetail key={item.id} item={item} tags={vinyl.data?.tags ?? {}} sets={vinyl.data?.tagSets ?? DEFAULT_TAG_SETS} reload={() => { vinyl.reload(); map.reload(); }} />}
+          {item && <VinylDetail key={item.id} item={item} tags={vinyl.data?.tags ?? {}} sets={vinyl.data?.tagSets ?? {}} families={vinyl.data?.families ?? []} keys={vinyl.data?.keys ?? {}} reload={() => { vinyl.reload(); map.reload(); }} />}
         </SheetContent>
       </Sheet>
     </div>

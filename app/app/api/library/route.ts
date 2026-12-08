@@ -1,12 +1,13 @@
 import { readCompass, readIndex, readQueue, readRekordbox } from "@/lib/server/data";
 import { guard, json, readBody } from "@/lib/server/http";
 import { libraryTracks, queryLibrary } from "@/lib/server/library";
+import { readVocab } from "@/lib/server/vocab";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
-  const page = queryLibrary(await readIndex(), new URL(req.url).searchParams, await readRekordbox(), await readQueue());
+  const page = queryLibrary(await readIndex(), new URL(req.url).searchParams, await readVocab(), await readRekordbox(), await readQueue());
   delete page.all;
   return json({ ...page, compass: await readCompass() });
 }

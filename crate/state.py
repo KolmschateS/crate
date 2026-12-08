@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from crate.sort import apply, family_genre, library_path
+from crate.vocab import camelot
 
 # Thread lock for the server's threads, flock on <state>.lock for other processes (scan, patch).
 # Claude editing the JSON file by hand still bypasses both: use `crate patch`.
@@ -102,6 +103,7 @@ def scan_fields(t):
         "title": t["tags"]["title"],
         "bpm": t["tags"].get("bpm") or None,
         "key": t["tags"].get("key") or None,
+        "camelot": camelot(t["tags"].get("key")),
         "format": fmt(t),
         "cutoffKhz": t["cutoff_khz"],
         "verdict": t["verdict"],

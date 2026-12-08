@@ -111,7 +111,7 @@ def test_sync_writes_index_and_counts(tmp_path, capsys, monkeypatch):
     rows = [
         dict(zip(keys, r))
         for r in [
-            (1, NFD, "T", "A", 12800, "8A", None, 3, "7", "2026-12-04"),
+            (1, NFD, "T", "A", 12800, "1m", None, 3, "7", "2026-12-04"),
             (2, str(song), None, None, 0, None, "", 0, "0", None),
             (3, "/m/a.aiff", None, None, 0, None, None, 0, None, None),
         ]
@@ -144,7 +144,8 @@ def test_sync_writes_index_and_counts(tmp_path, capsys, monkeypatch):
         "title": "T",
         "artist": "A",
         "bpm": 128.0,
-        "key": "8A",
+        "key": "1m",
+        "camelot": "8A",
         "genre": None,
         "rating": 3,
         "exists": False,
@@ -156,7 +157,7 @@ def test_sync_writes_index_and_counts(tmp_path, capsys, monkeypatch):
     assert data["tracks"]["2"]["bpm"] is None and data["tracks"]["2"]["exists"] is True
     assert data["tracks"]["2"]["genre"] is None and data["tracks"]["2"]["color"] is None
     assert data["tracks"]["3"]["color"] is None and data["tracks"]["3"]["added"] is None
-    assert data["tracks"]["3"]["updated"] is None
+    assert data["tracks"]["3"]["updated"] is None and data["tracks"]["3"]["camelot"] is None
 
 
 def test_sync_without_master_db_is_an_error(tmp_path, capsys):

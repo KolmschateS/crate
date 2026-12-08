@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ctx, makeFixture, postJson, req } from "./fixture";
+import { ctx, makeFixture, postJson, req, VOCAB } from "./fixture";
 import * as audio from "@/app/api/audio/[scope]/[id]/route";
 import * as spectrogram from "@/app/api/spectrogram/[scope]/[id]/route";
 import * as stateRoute from "@/app/api/state/route";
@@ -17,7 +17,6 @@ import * as rbStatus from "@/app/api/rekordbox/status/route";
 import * as rbRestore from "@/app/api/rekordbox/restore/route";
 import { readJsonCached } from "@/lib/server/config";
 import { sendFile } from "@/lib/server/http";
-import { DEFAULT_TAG_SETS } from "@/lib/rekordbox";
 
 let fx: ReturnType<typeof makeFixture>;
 beforeEach(() => {
@@ -236,16 +235,22 @@ describe("library with rekordbox", () => {
     expect(t.l3.rbId).toBeUndefined();
   });
   it("counts tagged tracks and returns the tag vocabulary and families", async () => {
-    expect((await get("")).rekordbox).toMatchObject({
-      tagged: 1, inRekordbox: 3, tags: { family: ["techno"], style: ["deep"] }, families: { techno: { color: "Blue", symbol: "●" } },
-    });
+    const d = await get("");
+    expect(d.rekordbox).toMatchObject({ tagged: 1, inRekordbox: 3, tags: { family: ["techno"], style: ["deep"] } });
+    expect(d.families.techno).toEqual({ color: "Blue", symbol: "●" });
   });
-  it("returns the tag sets from the sync, the defaults before a sync wrote them", async () => {
-    expect((await get("")).rekordbox.tagSets).toEqual(DEFAULT_TAG_SETS);
+  it("counts family-tagged tracks as tagged when the sync wrote no families", async () => {
     const rb = JSON.parse(readFileSync(fx.p("rekordbox.json"), "utf8"));
+    delete rb.families;
+    writeFileSync(fx.p("rekordbox.json"), JSON.stringify(rb));
+    expect((await get("")).rekordbox.tagged).toBe(1);
+  });
+  it("returns the families and tag sets of settings, edits included, also before a sync", async () => {
+    unlinkSync(fx.p("rekordbox.json"));
+    expect(await get("")).toMatchObject({ families: VOCAB.families, tagSets: VOCAB.tagSets });
     const tagSets = { energy: { category: "use", tags: ["low", "high"], oneOf: true } };
-    writeFileSync(fx.p("rekordbox.json"), JSON.stringify({ ...rb, tagSets }));
-    expect((await get("")).rekordbox.tagSets).toEqual(tagSets);
+    writeFileSync(fx.p("settings.json"), JSON.stringify({ ...JSON.parse(readFileSync(fx.p("settings.json"), "utf8")), tagSets }));
+    expect((await get("")).tagSets).toEqual(tagSets);
   });
   it("returns the frozen compass for the fingerprints, null before crate compass ran", async () => {
     expect((await get("")).compass).toBeNull();

@@ -4,6 +4,7 @@ import { parseJson, runCrate } from "@/lib/server/crate";
 import { readIndex, readQueue, readRekordbox, readViews } from "@/lib/server/data";
 import { guard, json, readBody } from "@/lib/server/http";
 import { queryLibrary } from "@/lib/server/library";
+import { readVocab } from "@/lib/server/vocab";
 import type { SavedView } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -48,7 +49,7 @@ export async function POST(req: Request) {
   const { filters } = parseBrowse(sp);
   const exported = b.exportToRekordbox === true;
   sp.set("limit", "0");
-  const trackIds = exported ? (queryLibrary(await readIndex(), sp, await readRekordbox(), await readQueue()).all ?? []).flatMap((t) => (t.rbId ? [t.id] : [])) : [];
+  const trackIds = exported ? (queryLibrary(await readIndex(), sp, await readVocab(), await readRekordbox(), await readQueue()).all ?? []).flatMap((t) => (t.rbId ? [t.id] : [])) : [];
   const view: SavedView = { name: b.name.trim(), filters, sort: { key: sort.key as string, dir: sort.dir as "asc" | "desc" }, exportToRekordbox: exported, trackIds, updatedAt: new Date().toISOString() };
   return store((b.id as string | undefined) ?? randomUUID().slice(0, 8), view);
 }

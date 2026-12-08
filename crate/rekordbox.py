@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from crate.state import save
+from crate.vocab import camelot
 
 DB_FILES = ("master.db", "master.db-wal", "master.db-shm")
 # Rekordbox's fixed track colour IDs (djmdColor.ID; the user may rename them, the IDs stay).
@@ -104,6 +105,7 @@ def track(row):
         "artist": row["ArtistName"] or None,
         "bpm": row["BPM"] / 100 if row["BPM"] else None,
         "key": row["KeyName"] or None,
+        "camelot": camelot(row["KeyName"]),
         "genre": row["GenreName"] or None,
         "rating": row["Rating"] or 0,
         "exists": os.path.exists(path),

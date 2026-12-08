@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GigConstraints } from "@/lib/gig";
 import { applyOps, trackDropOps, type PlNode } from "@/lib/playlists";
-import { fitsStyle, flowData, hintParts, keysMix, nudgeOps, rankNext, setInfo, setSections, setStyle, totalTime, transition, type SetInfo } from "@/lib/sets";
+import { fitsStyle, flowData, hintParts, nudgeOps, rankNext, setInfo, setSections, setStyle, totalTime, transition, type SetInfo } from "@/lib/sets";
 import type { LibraryTrack } from "@/lib/types";
 
 const info = (bpm: number | null, key: string | null, energy: number | null, duration = 300): SetInfo =>
@@ -40,8 +40,8 @@ describe("set view sections", () => {
     expect(nudgeOps(setSections(nodes, "gig"), 0, 0, -1)).toBeNull();
     expect(nudgeOps(setSections(nodes, "gig"), 1, 0, 1)).toBeNull();
   });
-  it("describes a library track for the set rows", () => {
-    const t = { id: "l1", rbId: "9", artist: "A", title: "T", bpm: 128, key: "Am", duration: 300, myTags: ["techno", "e4"] } as LibraryTrack;
+  it("describes a library track for the set rows, its key as Camelot", () => {
+    const t = { id: "l1", rbId: "9", artist: "A", title: "T", bpm: 128, key: "1m", camelot: "8A", duration: 300, myTags: ["techno", "e4"] } as LibraryTrack;
     expect(setInfo(t, { techno: { color: "Blue", symbol: "●" } })).toEqual({
       artist: "A", title: "T", bpm: 128, key: "8A", energy: 4, family: "techno", tags: ["techno", "e4"], duration: 300, rbId: "9",
     });
@@ -54,15 +54,10 @@ describe("transition hints", () => {
     expect(transition(info(130, "8A", 3), info(124, "8A", 3)).bpm).toBe(-4.6);
     expect(transition(info(null, "8A", 3), info(124, "8A", 3)).bpm).toBeNull();
   });
-  it("checks Camelot compatibility: same, ±1 on the wheel, relative major/minor", () => {
-    expect(keysMix("8A", "8A")).toBe(true);
-    expect(keysMix("8A", "9A")).toBe(true);
-    expect(keysMix("12A", "1A")).toBe(true);
-    expect(keysMix("8A", "8B")).toBe(true);
-    expect(keysMix("Am", "C")).toBe(true); // 8A → 8B
-    expect(keysMix("8A", "10A")).toBe(false);
-    expect(keysMix("8A", "9B")).toBe(false);
-    expect(keysMix("8A", null)).toBeNull();
+  it("checks Camelot compatibility, unknown without both keys", () => {
+    expect(transition(info(125, "8A", 3), info(125, "9A", 3)).key).toBe(true);
+    expect(transition(info(125, "8A", 3), info(125, "10A", 3)).key).toBe(false);
+    expect(transition(info(125, "8A", 3), info(125, null, 3)).key).toBeNull();
   });
   it("gives the energy step", () => {
     expect(transition(info(125, "8A", 2), info(125, "8A", 4)).energy).toBe(2);

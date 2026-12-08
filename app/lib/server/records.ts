@@ -1,9 +1,9 @@
 import path from "node:path";
-import { paths, readJsonCached, readSettings } from "./config";
+import { paths, readJsonCached } from "./config";
 import { readCompass, readIndex, readRekordbox, readState } from "./data";
-import { DEFAULT_FAMILIES } from "@/lib/families";
 import { haveIn } from "@/lib/have";
-import { COLOR_HEX, DEFAULT_TAG_SETS, vocabulary } from "@/lib/rekordbox";
+import { readVocab } from "./vocab";
+import { COLOR_HEX, vocabulary } from "@/lib/rekordbox";
 import type { RecordItem, Release, Vinyl, VinylNote, Wantlist } from "@/lib/types";
 
 type WantFile = { updatedAt?: string; username?: string; items?: Record<string, RecordItem>; likes?: Record<string, boolean> };
@@ -37,7 +37,8 @@ export async function readVinyl(): Promise<Vinyl> {
   const v = await readJsonCached<VinylFile>(await file("vinyl.json"));
   const releases = await readReleases();
   // settings.json `families` is the engine's {name: {color, symbol}} with Rekordbox colour names; labels need hex.
-  const families = Object.entries((await readSettings()).families ?? DEFAULT_FAMILIES).map(([name, f]) => ({ name, symbol: f.symbol, color: COLOR_HEX[f.color] }));
+  const { families: fams, tagSets, keys } = await readVocab();
+  const families = Object.entries(fams).map(([name, f]) => ({ name, symbol: f.symbol, color: COLOR_HEX[f.color] }));
   const items = Object.entries(v?.items ?? {}).map(([id, it]) => {
     const note = v?.notes?.[id] ?? {};
     const counts: Record<string, number> = {};
@@ -45,6 +46,5 @@ export async function readVinyl(): Promise<Vinyl> {
     return { ...it, id, note, tracks: releases[id]?.tracks ?? null, families: counts };
   });
   const rb = await readRekordbox();
-  const tagSets = rb?.tagSets ?? DEFAULT_TAG_SETS;
-  return { updatedAt: v?.updatedAt ?? null, items: items.sort(byArtist), families, tags: vocabulary(rb?.tags ?? {}, tagSets), tagSets, compass: await readCompass() };
+  return { updatedAt: v?.updatedAt ?? null, items: items.sort(byArtist), families, tags: vocabulary(rb?.tags ?? {}, tagSets), tagSets, compass: await readCompass(), keys };
 }

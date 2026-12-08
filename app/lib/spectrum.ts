@@ -1,6 +1,5 @@
 import { COLOR_HEX } from "@/lib/rekordbox";
 import { trackGlyph } from "@/lib/fingerprint";
-import { camelot } from "@/lib/labels";
 import type { Families, QueueEntry } from "@/lib/types";
 
 /** Zoom `k` and pan (`x`, `y`, CSS pixels): screen = canvas position × k + pan. */
@@ -69,10 +68,10 @@ export function colourBy(p: { tags: string[]; bpm?: number | string | null }, by
   return [ramp(by === "bpm" ? (v - lo) / Math.max(1, hi - lo) : (v - 1) / 4), 0.9];
 }
 
-/** "124 BPM · 8A · e4" for the hover. */
+/** "124 BPM · 8A · e4" for the hover (`key` is Camelot where known). */
 export const pointInfo = (p: { tags: string[]; bpm?: number | string | null; key?: string | null }) => {
   const e = energyOf(p.tags), bpm = bpmOf(p.bpm);
-  return [bpm && `${+bpm.toFixed(1)} BPM`, camelot(p.key ?? "") || p.key, e && `e${e}`].filter(Boolean).join(" · ");
+  return [bpm && `${+bpm.toFixed(1)} BPM`, p.key, e && `e${e}`].filter(Boolean).join(" · ");
 };
 
 /** Whether the point's BPM lies within min–max (inputs as typed; an empty end is open). */

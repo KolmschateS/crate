@@ -39,10 +39,6 @@ export function useJson<T>(url: string | null, ms?: number, deps: unknown[] = []
   return { data, error, reload };
 }
 
-export const safeUrl = (u: unknown): u is string => typeof u === "string" && /^https:\/\//i.test(u);
-
-export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-
 /** Controls Space activates (it should not also play or pause). */
 export const CONTROLS = "button,a,[role=button],[role=checkbox],[role=switch],[role=slider],[role=tab],[role=combobox],[role=menuitem]";
 

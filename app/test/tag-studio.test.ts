@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_TAG_SETS, setTags } from "@/lib/rekordbox";
+import { setTags } from "@/lib/rekordbox";
+import { VOCAB } from "./fixture";
 import { acceptTags, addTags, adoptTags, bumpToday, isStrong, keyAction, neighbourSuggestions, parseVinylId, queueView, smartLists, step, withTrackTags } from "@/lib/tag-studio";
 import type { Families, LibraryTrack, Vinyl } from "@/lib/types";
 
 const families: Families = { house: { color: "Yellow", symbol: "▲" }, techno: { color: "Blue", symbol: "●" }, electro: { color: "Purple", symbol: "■" } };
 const t = (id: string, over: Partial<LibraryTrack> = {}): LibraryTrack => ({ id, rbId: id.replace(/\D/g, ""), myTags: [], rating: 0, ...over });
 const vinyl = (notes: Record<string, string[]>): Vinyl => ({
-  updatedAt: "2026-12-01", compass: null, tags: {}, tagSets: DEFAULT_TAG_SETS, families: [{ name: "house", symbol: "▲", color: "#eab308" }],
+  updatedAt: "2026-12-01", compass: null, keys: {}, tags: {}, tagSets: VOCAB.tagSets, families: [{ name: "house", symbol: "▲", color: "#eab308" }],
   items: [{
     id: "9", artist: "Moodymann", title: "Black Mahogani", label: null, catno: null, year: null, formats: [], styles: ["Deep House"], thumb: null, uri: "", families: {},
     note: { tracks: Object.fromEntries(Object.entries(notes).map(([p, tags]) => [p, { tags }])) },
@@ -105,10 +106,10 @@ describe("keyAction", () => {
 describe("copy tags", () => {
   const vocab = { family: ["house", "techno"], style: ["deep", "acid"], energy: ["e1", "e2"], mood: ["dark", "bright"], mix: ["tool"] };
   it("copies family, style and mix tags, replacing the family and keeping the one-of sets (energy, mood)", () => {
-    expect(adoptTags(["techno", "acid", "e2", "dark"], ["house", "deep", "tool", "e1", "bright"], vocab, DEFAULT_TAG_SETS)).toEqual(["acid", "e2", "dark", "house", "deep", "tool"]);
+    expect(adoptTags(["techno", "acid", "e2", "dark"], ["house", "deep", "tool", "e1", "bright"], vocab, VOCAB.tagSets)).toEqual(["acid", "e2", "dark", "house", "deep", "tool"]);
   });
   it("keeps the family when the other track has none", () => {
-    expect(adoptTags(["techno"], ["deep"], vocab, DEFAULT_TAG_SETS)).toEqual(["techno", "deep"]);
+    expect(adoptTags(["techno"], ["deep"], vocab, VOCAB.tagSets)).toEqual(["techno", "deep"]);
   });
   it("setTags queues the difference against the synced tags", () => {
     const synced = { myTags: ["techno", "acid"], rating: 0 };
@@ -122,14 +123,14 @@ describe("copy tags", () => {
 
 describe("addTags (accept suggestions)", () => {
   it("adds each tag once, one energy and one mood", () => {
-    expect(addTags(["e1", "dark", "deep"], ["house", "e2", "deep", "bright"], DEFAULT_TAG_SETS)).toEqual(["deep", "house", "e2", "bright"]);
+    expect(addTags(["e1", "dark", "deep"], ["house", "e2", "deep", "bright"], VOCAB.tagSets)).toEqual(["deep", "house", "e2", "bright"]);
   });
   it("queues a suggested energy chip as a swap, never a second energy (Lijkt op)", () => {
     const tr = { myTags: ["house", "e2"], rating: 0 };
-    expect(setTags(tr, undefined, addTags(tr.myTags, ["e4"], DEFAULT_TAG_SETS)).send).toEqual({ myTags: { add: ["e4"], remove: ["e2"] } });
+    expect(setTags(tr, undefined, addTags(tr.myTags, ["e4"], VOCAB.tagSets)).send).toEqual({ myTags: { add: ["e4"], remove: ["e2"] } });
   });
   it("lets mix tags stack", () => {
-    expect(addTags(["tool"], ["long intro"], DEFAULT_TAG_SETS)).toEqual(["tool", "long intro"]);
+    expect(addTags(["tool"], ["long intro"], VOCAB.tagSets)).toEqual(["tool", "long intro"]);
   });
 });
 
@@ -140,19 +141,19 @@ describe("accept suggestions (Enter)", () => {
     expect([s("a", "neighbours", 0.5), s("a", "neighbours", 0.4), s("a", "discogs", 0.3), s("a", "discogs", 0.29)].map(isStrong)).toEqual([true, false, true, false]);
   });
   it("takes only strong suggestions", () => {
-    expect(acceptTags(["house"], [s("deep", "neighbours", 0.6), s("acid", "neighbours", 0.4), s("dub", "discogs", 0.12)], fams, DEFAULT_TAG_SETS)).toEqual(["house", "deep"]);
+    expect(acceptTags(["house"], [s("deep", "neighbours", 0.6), s("acid", "neighbours", 0.4), s("dub", "discogs", 0.12)], fams, VOCAB.tagSets)).toEqual(["house", "deep"]);
   });
   it("never adds a family to a track that has one", () => {
-    expect(acceptTags(["house"], [s("techno", "neighbours", 0.9)], fams, DEFAULT_TAG_SETS)).toEqual(["house"]);
+    expect(acceptTags(["house"], [s("techno", "neighbours", 0.9)], fams, VOCAB.tagSets)).toEqual(["house"]);
   });
   it("adds only the strongest family to a track without one", () => {
-    expect(acceptTags(["deep"], [s("house", "neighbours", 0.6), s("techno", "neighbours", 0.8), s("electro", "discogs", 0.5)], fams, DEFAULT_TAG_SETS)).toEqual(["deep", "techno"]);
+    expect(acceptTags(["deep"], [s("house", "neighbours", 0.6), s("techno", "neighbours", 0.8), s("electro", "discogs", 0.5)], fams, VOCAB.tagSets)).toEqual(["deep", "techno"]);
   });
   it("adds one energy and one mood, the strongest", () => {
-    expect(acceptTags([], [s("e2", "neighbours", 0.6), s("e4", "neighbours", 0.7), s("dark", "neighbours", 0.5), s("bright", "neighbours", 0.6)], fams, DEFAULT_TAG_SETS)).toEqual(["e4", "bright"]);
+    expect(acceptTags([], [s("e2", "neighbours", 0.6), s("e4", "neighbours", 0.7), s("dark", "neighbours", 0.5), s("bright", "neighbours", 0.6)], fams, VOCAB.tagSets)).toEqual(["e4", "bright"]);
   });
   it("never replaces an energy or mood the track already has", () => {
-    expect(acceptTags(["e2", "dark"], [s("e4", "neighbours", 0.9), s("bright", "neighbours", 0.8), s("deep", "neighbours", 0.6)], fams, DEFAULT_TAG_SETS)).toEqual(["e2", "dark", "deep"]);
+    expect(acceptTags(["e2", "dark"], [s("e4", "neighbours", 0.9), s("bright", "neighbours", 0.8), s("deep", "neighbours", 0.6)], fams, VOCAB.tagSets)).toEqual(["e2", "dark", "deep"]);
   });
 });
 

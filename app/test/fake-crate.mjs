@@ -143,6 +143,13 @@ const fakes = {
   },
   token: secret,
   "bandcamp-cookie": secret,
+  // The real engine's default answer (tests/test_vocab.py keeps the fixture true), with settings' own sets and the synced tags.
+  vocab: () => {
+    const read = (f) => (existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : {});
+    const s = read(settings);
+    const v = read(path.join(import.meta.dirname, "../../tests/fixtures/vocab.json"));
+    answer({ ...v, families: s.families ?? v.families, tagSets: s.tagSets ?? v.tagSets, tags: read(s.rekordboxIndex ?? "").tags ?? {} });
+  },
   answer: () => {
     const body = JSON.parse(stdin);
     if (body.answer === "bad") fail("answer not allowed");

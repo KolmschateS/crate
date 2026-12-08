@@ -182,17 +182,9 @@ def test_models_download_checks_size_and_checksum(tmp_path, monkeypatch):
 # --- similar -------------------------------------------------------------------------------------------------------
 
 
-def test_camelot_from_rekordbox_and_musical_key_names():
-    names = {"8A": "8A", "Am": "8A", "F#m": "11A", "Gbm": "11A", "Dbm": "12A", "Abm": "1A", "C": "8B", "E": "12B",
-             "Bb": "6B", "12b": "12B", "": None, "x": None, None: None}  # fmt: skip
-    assert {k: audio.camelot(k) for k in names} == names
-    assert audio.compatible("8A", "8A") and audio.compatible("8A", "9A") and audio.compatible("12A", "1A")
-    assert audio.compatible("8A", "8B") and not audio.compatible("8A", "10A") and not audio.compatible("8A", "9B")
-
-
-def similar_home(tmp_path, capsys, monkeypatch, embed):
+def similar_home(tmp_path, capsys, monkeypatch, embed, key="8A"):
     path = build(tmp_path, [
-        {"id": "q", "tags": ["house", "deep"], "rbBpm": 128, "rbKey": "8A"},
+        {"id": "q", "tags": ["house", "deep"], "rbBpm": 128, "rbKey": key},
         {"id": "a", "tags": ["house", "deep", "vocal"], "bpm": "128", "rbBpm": 120, "rbKey": "8A"},
         {"id": "b", "tags": ["techno"], "rbBpm": 130, "rbKey": "Em"},
         {"id": "c", "bpm": "126", "key": "3A"},
@@ -234,6 +226,12 @@ def test_similar_mix_keeps_bpm_within_six_percent_and_camelot_neighbours(tmp_pat
     # a: Rekordbox BPM 120 beats its tag (-6.25%); b: 130 BPM, 9A; c: 3A clashes; d: tag BPM 127 and Am (inbox)
     assert [(r["id"], r["scope"]) for r in out["results"]] == [("b", "library"), ("d", "inbox")]
     assert out["results"][0]["reason"] == "130 BPM · 9A"
+
+
+def test_similar_mix_reads_an_open_key(tmp_path, capsys, monkeypatch, embed):
+    path = similar_home(tmp_path, capsys, monkeypatch, embed, key="1m")  # Open Key 1m is 8A
+    _, out = run(capsys, monkeypatch, "similar", "--settings", path, "--id", "q", "--mode", "mix")
+    assert [r["id"] for r in out["results"]] == ["b", "d"]
 
 
 def test_similar_mix_without_bpm_or_key_errors(tmp_path, capsys, monkeypatch, embed):

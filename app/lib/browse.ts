@@ -1,5 +1,3 @@
-import { camelot as keyCode } from "@/lib/labels";
-
 /** The Library browser's filters and sort, as stored in the URL and in saved views. */
 export type Filters = {
   q: string;
@@ -24,17 +22,16 @@ export const SORTS = ["added", "rating", "bpm", "key", "energy", "updated", "art
 export const DEFAULT_SORT: Sort = { key: "added", dir: "desc" };
 
 export const CAMELOT = Array.from({ length: 24 }, (_, i) => `${(i >> 1) + 1}${i % 2 ? "B" : "A"}`);
-/** Camelot value of a Camelot (8A), Open Key (1m = 8A, 1d = 8B) or musical (Am, F#min, Emaj, Db) key; null if unknown. */
-export function camelot(key: string | null | undefined): string | null {
-  const open = /^(1[0-2]|[1-9])([dm])$/.exec((key ?? "").trim());
-  if (open) return `${((+open[1] + 6) % 12) + 1}${open[2] === "m" ? "A" : "B"}`;
-  return keyCode(key ?? undefined) || null;
-}
+/** The Camelot code of a key in any notation, from the engine's key table (`crate vocab` keys); null when unknown. */
+export const toCamelot = (keys: Record<string, string>, key: string | null | undefined) => {
+  const k = (key ?? "").replace(/\s+/g, "");
+  return Object.hasOwn(keys, k) ? keys[k] : null;
+};
 
-/** The key, its neighbours on the wheel (±1, same letter) and its relative (other letter). */
-export function compatible(c: string): string[] {
-  const n = parseInt(c), l = c.slice(-1);
-  return [c, `${((n + 10) % 12) + 1}${l}`, `${(n % 12) + 1}${l}`, `${n}${l === "A" ? "B" : "A"}`];
+/** Same key, one step on the wheel or the relative major/minor (Camelot codes; crate/vocab.py compatible). */
+export function compatible(a: string, b: string) {
+  const [na, nb] = [parseInt(a), parseInt(b)];
+  return na === nb || (a.at(-1) === b.at(-1) && [1, 11].includes((((na - nb) % 12) + 12) % 12));
 }
 
 const list = (v: string | null) => (v ? v.split(",").filter(Boolean) : []);
@@ -52,7 +49,7 @@ export function parseBrowse(sp: URLSearchParams): { filters: Filters; sort: Sort
   const d = sp.get("dir");
   return {
     filters: {
-      q: sp.get("q") ?? "", tags, bpm: [num(lo), num(hi)], key: camelot(sp.get("key")) ?? "", compat: sp.get("compat") === "1",
+      q: sp.get("q") ?? "", tags, bpm: [num(lo), num(hi)], key: CAMELOT.find((c) => c === sp.get("key")?.toUpperCase()) ?? "", compat: sp.get("compat") === "1",
       rating: Number.isInteger(rating) && rating >= 1 && rating <= 5 ? rating : 0,
       format: list(sp.get("format")), verdict: list(sp.get("verdict")), rekordbox: sp.get("rekordbox") ?? "", playlist: sp.get("playlist") ?? "",
     },

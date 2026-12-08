@@ -1,0 +1,20 @@
+{
+  "families": {"house": {"color": "Yellow", "symbol": "▲"}, "techno": {"color": "Blue", "symbol": "●"}, "ambient": {"color": "Aqua", "symbol": "○"}},
+  "tagSets": {
+    "energy": {"category": "use", "tags": ["e1", "e2", "e3", "e4", "e5"], "oneOf": true},
+    "mood": {"category": "sound", "tags": ["dark", "neutral", "bright"], "oneOf": true},
+    "mix": {"category": "use", "tags": ["tool", "track", "long intro", "long outro"], "oneOf": false}
+  },
+  "familyOf": [
+    {"tags": ["deep", "techno", "house"], "family": "house"},
+    {"tags": ["ambient", "techno"], "family": "techno"},
+    {"tags": ["deep"], "family": null},
+    {"tags": [], "family": null}
+  ],
+  "rivals": [
+    {"tag": "e3", "rivals": ["e1", "e2", "e3", "e4", "e5"]},
+    {"tag": "bright", "rivals": ["dark", "neutral", "bright"]},
+    {"tag": "tool", "rivals": []},
+    {"tag": "house", "rivals": []}
+  ]
+}

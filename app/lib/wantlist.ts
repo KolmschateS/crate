@@ -1,4 +1,4 @@
-import { plural } from "@/lib/client";
+import { plural } from "@/lib/utils";
 import type { WantItem } from "@/lib/types";
 
 export type WantFilters = { q: string; label: string; year: string; liked: boolean; missing: boolean };

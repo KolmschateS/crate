@@ -3,7 +3,6 @@
 import { Popover } from "@base-ui/react/popover";
 import { Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { DEFAULT_FAMILIES } from "@/lib/families";
 import { VIEW, arrowPoints, bpmTick, describeGlyph, familyShares, grainDots, grainLevel, outlineWidth, moodLayer, radii, shapePath, trackGlyph, type Compass, type Glyph } from "@/lib/fingerprint";
 
 // The shape fills up to 0.85 of the 3 × 3 view box; the edge around it carries the colour ring, BPM tick, bars and arrows.
@@ -81,7 +80,7 @@ const LEGEND: [string, string, Example[]][] = [
 const EXAMPLES: Compass = { angles: { techno: 0, house: 90 }, kind: { techno: "family", house: "family" } };
 
 /** What the fingerprint's layers and the label's family symbols mean. */
-export function FingerprintLegend() {
+export function FingerprintLegend({ families }: { families: { name: string; symbol: string }[] }) {
   return (
     <Popover.Root>
       <Popover.Trigger render={<Button variant="ghost" size="icon-sm" aria-label="What the fingerprints mean" />}>
@@ -104,7 +103,7 @@ export function FingerprintLegend() {
             </dl>
             <p className="border-t pt-2">
               <span className="text-muted-foreground">On the label</span>, each track shows its family symbols:{" "}
-              {Object.entries(DEFAULT_FAMILIES).map(([name, { symbol }]) => `${symbol} ${name}`).join(", ")}. V is vocal, ♥ after the key the best track.
+              {families.map(({ name, symbol }) => `${symbol} ${name}`).join(", ")}. V is vocal, ♥ after the key the best track.
             </p>
           </Popover.Popup>
         </Popover.Positioner>

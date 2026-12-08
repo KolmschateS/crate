@@ -47,14 +47,6 @@ export function setTags(t: Synced, p: QueueEntry | undefined, tags: string[]): C
   return apply(t, p, { myTags: { add: tags.filter((x) => !have.includes(x)), remove: have.filter((x) => !tags.includes(x)) } });
 }
 
-/** Used until a Rekordbox sync wrote settings.json `tagSets`; the engine's defaults (crate/settings.py). Rekordbox
- * allows 4 My Tag categories, so each set's tags live in an existing `category` (rekordbox-write adds missing ones). */
-export const DEFAULT_TAG_SETS: TagSets = {
-  energy: { category: "use", tags: ["e1", "e2", "e3", "e4", "e5"], oneOf: true },
-  mood: { category: "sound", tags: ["dark", "neutral", "bright"], oneOf: true },
-  mix: { category: "use", tags: ["tool", "track", "long intro", "long outro"], oneOf: false },
-};
-
 /** The editor's rows: each synced category without the tag sets' tags, then one row per tag set. */
 export function vocabulary(tags: Record<string, string[]>, sets: TagSets) {
   const inSet = new Set(Object.values(sets).flatMap((s) => s.tags));

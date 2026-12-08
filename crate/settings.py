@@ -1,10 +1,11 @@
 """The settings file: created with defaults when missing, ~ expanded on read."""
 
+import copy
 import json
 from pathlib import Path
 
+from crate import store
 from crate.rekordbox import COLORS
-from crate.state import save
 
 DEFAULT_PATH = "~/Music/Crate/.crate/settings.json"
 DEFAULTS = {
@@ -81,6 +82,7 @@ DEFAULTS = {
         "Experimental": ["experimental"],
     },
 }
+PAGE = ("sources", "library", "quarantine", "bandcampFan")  # what the app's Settings page edits
 NOT_PATHS = (
     "sources",
     "importFrom",
@@ -98,19 +100,41 @@ def expand(p):
     return Path(p).expanduser().resolve()
 
 
-def load(path=DEFAULT_PATH):
+def update(path, fn):
+    """Change the settings file with fn(saved) through the store, a missing file starting from the defaults; returns
+    the saved settings."""
     path = Path(path).expanduser()
-    if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(DEFAULTS, indent=2, ensure_ascii=False))
-    saved = json.loads(path.read_text())
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    def change(saved):
+        if not saved:
+            saved.update(copy.deepcopy(DEFAULTS))
+        fn(saved)
+        return saved
+
+    return store.update(path, change)
+
+
+def migrate(saved):
     for key in ("bandcamp", "imports"):  # settings from before this folder: add it once, also as a source
         if key not in saved:
             saved[key] = DEFAULTS[key]
             sources = saved.setdefault("sources", list(DEFAULTS["sources"]))
             if saved[key] not in sources:
                 sources.append(saved[key])
-            save(path, saved)
+
+
+def set_page(path, body):
+    """Saves the Settings page's keys from body into the settings file; returns the saved settings or {error}."""
+    if not isinstance(body, dict):
+        return {"error": "body must be an object"}
+    return update(path, lambda saved: saved.update({k: body[k] for k in PAGE if k in body}))
+
+
+def load(path=DEFAULT_PATH):
+    saved = store.read(Path(path).expanduser(), {})
+    if not saved or any(k not in saved for k in ("bandcamp", "imports")):
+        saved = update(path, migrate)
     data = {**DEFAULTS, **saved}
     s = {k: expand(data[k]) for k in DEFAULTS if k not in NOT_PATHS}
     s["sources"] = [expand(p) for p in data["sources"]]

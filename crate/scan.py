@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import os
 import re
 import subprocess
 import sys
@@ -14,6 +13,8 @@ import mutagen
 import numpy as np
 from mutagen.id3 import ID3
 from mutagen.mp4 import MP4Tags
+
+from crate import store
 
 AUDIO_EXTS = {".mp3", ".flac", ".wav", ".aiff", ".aif", ".m4a", ".ogg"}
 TAG_KEYS = ("artist", "title", "genre", "bpm", "key", "label", "year")
@@ -324,7 +325,7 @@ def library_keys(library, index=None):
     """dup_key -> library path, from the library index when it exists, else from every library file's tags."""
     seen = {}
     if index and index.exists():
-        for t in json.loads(index.read_text())["tracks"].values():
+        for t in store.read(index, {})["tracks"].values():
             seen.setdefault(dup_key(t), t["path"])
         return seen
     for p in audio_files(library):
@@ -338,7 +339,7 @@ def scan(sources, library, cache, index=None, min_age=0, cache_file=None, refres
     cache.mkdir(parents=True, exist_ok=True)
     seen = library_keys(library, index)
     files = [(src, p.resolve()) for src in sources if src.is_dir() for p in audio_files(src, min_age)]
-    old = json.loads(cache_file.read_text()) if cache_file and cache_file.exists() and not refresh else {}
+    old = store.read(cache_file, {}) if cache_file and not refresh else {}
     stats = {p: p.stat() for _, p in files}
     tracks, todo = {}, []
     for _, p in files:
@@ -354,9 +355,7 @@ def scan(sources, library, cache, index=None, min_age=0, cache_file=None, refres
     if cache_file:
         new = {t["path"]: {"mtime": stats[p].st_mtime, "size": stats[p].st_size, **{k: t[k] for k in CACHE_KEYS}}
                for p, t in tracks.items()}  # fmt: skip
-        tmp = cache_file.with_name(cache_file.name + ".tmp")
-        tmp.write_text(json.dumps(new, ensure_ascii=False))
-        os.replace(tmp, cache_file)
+        store.write(cache_file, new, indent=None)
     result = [tracks[p] for _, p in files]
     for (src, p), t in zip(files, result):
         t["source"] = str(src)

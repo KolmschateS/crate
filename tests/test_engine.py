@@ -1,6 +1,5 @@
 """The settings-driven commands the UI calls: scan, index, apply-approved, answer, patch."""
 
-import fcntl
 import io
 import json
 import os
@@ -456,16 +455,6 @@ def test_patch_keeps_dj_answers(monkeypatch, capsys, tmp_path):
     assert "ghost" not in s["tracks"] and summary["skipped"] == ["ghost"]
     assert "q1" not in s["questions"] and "answer" not in s["questions"]["q2"]
     assert s["meta"]["summary"] == "S"
-
-
-def test_update_holds_cross_process_lock(tmp_path):
-    path = tmp_path / "state.json"
-
-    def fn(data):
-        with open(str(path) + ".lock") as other, pytest.raises(BlockingIOError):
-            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
-
-    state.update(path, fn)
 
 
 def test_apply_approved_skips_already_quarantined_tracks(capsys, monkeypatch, cfg):

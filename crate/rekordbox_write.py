@@ -14,10 +14,8 @@ from pathlib import Path
 from uuid import uuid4
 
 from crate import playlists as plist
-from crate import rekordbox, state
-from crate.records import update
+from crate import rekordbox, state, store
 from crate.sort import family_genre
-from crate.state import save
 
 BACKUP_FILES = (*rekordbox.DB_FILES, "masterPlaylists6.xml")
 KEEP = 20
@@ -57,8 +55,9 @@ def files(cfg):
     return folder / "rekordbox-queue.json", folder / "rekordbox-owned.json"
 
 
-def load(path):
-    return json.loads(path.read_text()) if path.exists() else {}
+def taken_file(queue_file):
+    """The queue a running write took; still there after a commit means that write was killed."""
+    return queue_file.with_name("rekordbox-queue.taken.json")
 
 
 # --- backups -------------------------------------------------------------------------------------------------------
@@ -123,7 +122,7 @@ def status(cfg):
     return {
         "ok": True,
         "running": bool(running(cfg["rekordbox"])),
-        "queued": len(load(queue)),
+        "queued": len(merge_queue(store.read(taken_file(queue), {}), store.read(queue, {}))),
         "pendingPlaylistOps": len(plist.load(cfg)["ops"]),
         "backups": backups(cfg["rekordboxBackups"]),
     }
@@ -182,7 +181,7 @@ def queue(cfg, change):
         data.update(out)
         result.update(ok=True, queued=len(out))
 
-    update(path, fn)
+    store.update(path, fn)
     return result
 
 
@@ -239,7 +238,7 @@ def carry(cfg, rb):
         queue.clear()
         queue.update(out)
 
-    update(queue_file, fn)
+    store.update(queue_file, fn)
 
     def mark(data):
         for i in found:
@@ -534,18 +533,18 @@ def session(cfg, steps, check=None):
     if not (src / "master.db").exists():
         return {"error": f"Rekordbox library not found: {src / 'master.db'}"}
     _, owned_file = files(cfg)
-    owned, before = load(owned_file), load(owned_file)
+    owned, before = store.read(owned_file, {}), store.read(owned_file, {})
     db = rekordbox.open_db(src / "master.db")  # only read until the backup is taken
     try:
         if check and (error := check(db)):
             return {"error": error}
         name = backup(src, cfg["rekordboxBackups"], owned_file)
         result, after = steps(db, owned)
-        save(owned_file, owned)
+        store.write(owned_file, owned)
         try:
             db.commit()  # pyrekordbox refuses this itself while Rekordbox runs
         except BaseException:
-            save(owned_file, before)
+            store.write(owned_file, before)
             raise
     finally:
         db.close()
@@ -570,10 +569,25 @@ def write(cfg):
     """Writes the queue, colours, the queued playlist changes and Crate's playlists (with the views marked
     exportToRekordbox). Gigs are ordinary playlists now: they reach Rekordbox as queued playlist changes."""
     queue_file, _ = files(cfg)
-    todo, pending = load(queue_file), plist.load(cfg)["ops"]
-    views = load(cfg["state"].parent / "views.json").get("views", {})
+    pending = plist.load(cfg)["ops"]
+    views = store.read(cfg["state"].parent / "views.json", {}).get("views", {})
+    taken, todo = taken_file(queue_file), {}
+
+    def take(queue):
+        """Under the queue's lock: a killed write's leftover first (newer edits on top), then the whole queue moves to
+        the taken file, so changes queued while this write runs wait for the next one and a kill loses nothing.
+        Re-applying an edit a killed write already committed is harmless: tags and ratings are idempotent."""
+        todo.update(merge_queue(store.read(taken, {}), queue))
+        store.write(taken, todo)
+        queue.clear()
+
+    def put_back(queue):  # the write failed: the taken changes go back, under the ones queued since
+        merged = merge_queue(todo, queue)
+        queue.clear()
+        queue.update(merged)
 
     def steps(db, owned):
+        store.update(queue_file, take)
         owned.pop("sets", None)  # set exports ended: crate/gig.py migrate() handed those folders to the user
         new = ensure_groups(db, cfg["tagSets"])
         duplicates = dedupe(db)
@@ -588,14 +602,6 @@ def write(cfg):
         crates, missing = view_lists(views, content_ids(tracks, library))
         playlists = rebuild(db, wanted + crates, owned)
 
-        def after():
-            def done(left):  # keep changes queued while this write ran
-                for cid in [c for c, v in left.items() if todo.get(c) == v]:
-                    del left[cid]
-
-            update(queue_file, done)
-            plist.written(cfg, ops)
-
         result = {
             "playlistOps": len(ops["applied"]),
             "playlistConflicts": ops["conflicts"],
@@ -609,9 +615,20 @@ def write(cfg):
             "duplicates": duplicates,
             "notInRekordbox": not_in_rekordbox(missing, library),
         }
+
+        def after():
+            taken.unlink(missing_ok=True)  # committed
+            plist.written(cfg, ops)
+
         return result, after
 
-    out = session(cfg, steps, check=lambda db: tag_error(db, cfg["tagSets"]))
+    try:
+        out = session(cfg, steps, check=lambda db: tag_error(db, cfg["tagSets"]))
+    except BaseException:
+        if todo:
+            store.update(queue_file, put_back)
+        taken.unlink(missing_ok=True)
+        raise
     if out.get("ok"):
         out["waitingForImport"] = waiting(cfg)  # after the re-sync, which carries what Rekordbox imported
     return out

@@ -1,17 +1,11 @@
-"""The review state file: read fresh every time, written atomically. Claude edits it while the server runs."""
+"""The review state file, through crate/store.py. Claude edits it while the server runs."""
 
-import fcntl
-import json
-import os
-import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
+from crate import store
 from crate.sort import apply, family_genre, library_path
 
-# Thread lock for the server's threads, flock on <state>.lock for other processes (scan, patch).
-# Claude editing the JSON file by hand still bypasses both: use `crate patch`.
-LOCK = threading.Lock()
 DONE = ("applied", "quarantined")
 DJ_KEYS = {"tracks": ("answer", "edit", "note"), "questions": ("answer", "note")}
 TRACK_ANSWERS = ("approve", "edit", "quarantine", "skip")
@@ -21,31 +15,19 @@ GENRE_MAX = 60
 TAG_MAX = 100
 
 
+def shape(data):
+    for k in ("meta", "tracks", "questions"):
+        data[k] = data.get(k) or {}
+    return data
+
+
 def load(path):
-    path = Path(path)
-    data = json.loads(path.read_text()) if path.exists() else {}
-    return {
-        "meta": data.get("meta") or {},
-        "tracks": data.get("tracks") or {},
-        "questions": data.get("questions") or {},
-    }
-
-
-def save(path, data):
-    path = Path(path)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False))
-    os.replace(tmp, path)
+    return shape(store.read(path, {}))
 
 
 def update(path, fn):
-    """Read, change with fn(data) and write under the lock; returns fn's result."""
-    with LOCK, open(f"{path}.lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        data = load(path)
-        result = fn(data)
-        save(path, data)
-        return result
+    """Read, change with fn(data) and write through the store; returns fn's result."""
+    return store.update(path, lambda data: fn(shape(data)))
 
 
 def deep_merge(dst, src):

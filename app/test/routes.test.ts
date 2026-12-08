@@ -592,6 +592,11 @@ describe("settings", () => {
     const saved = JSON.parse(readFileSync(fx.p("settings.json"), "utf8"));
     expect(saved).toMatchObject({ sources: ["~/Soulseek", "/Volumes/x"], library: "~/Music/DJ", state: fx.p("state.json") });
   });
+  it("saves through the engine, which locks the settings file", async () => {
+    const body = { sources: ["/a"], library: "/b", quarantine: "/c", bandcampFan: "fan" };
+    expect((await settings.PUT(postJson("/api/settings", body, {}, "PUT"))).status).toBe(200);
+    expect(calls()).toEqual([{ argv: ["settings-set", "--settings", fx.p("settings.json")], stdin: JSON.stringify(body) }]);
+  });
   it("rejects relative paths and wrong types", async () => {
     const put = (b: unknown) => settings.PUT(postJson("/api/settings", b, {}, "PUT"));
     expect((await put({ sources: ["music"], library: "/a", quarantine: "/b" })).status).toBe(400);

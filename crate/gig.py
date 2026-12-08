@@ -15,8 +15,8 @@ from uuid import uuid4
 import numpy as np
 
 from crate import audio, playlists, rekordbox, sets
-from crate.audio import camelot, load_json
-from crate.records import update
+from crate.audio import camelot
+from crate.store import read, update
 
 SECTIONS = sets.SECTIONS
 SPLIT = (0.1, 0.2, 0.4, 0.2, 0.1)  # default share of the duration per section
@@ -117,7 +117,7 @@ def split(given, minutes):
 
 
 def tag_groups(cfg):
-    groups = dict(load_json(cfg["rekordboxIndex"]).get("tags", {}))
+    groups = dict(read(cfg["rekordboxIndex"], {}).get("tags", {}))
     return groups | {name: s["tags"] for name, s in cfg["tagSets"].items()}
 
 
@@ -173,7 +173,7 @@ def at(points, f):
 def track_tags(cfg, tracks, vocab):
     """{id: tags} for the library tracks: their My Tags, plus for a track without a family tag the tags its Discogs
     styles (>= MIN_STYLE) map to through styleMap; `vocal` too when one of those styles is a sung one."""
-    styles = load_json(audio.store_dir(cfg, "effnet") / "styles.json")
+    styles = read(audio.store_dir(cfg, "effnet") / "styles.json", {})
     out = {}
     for i, t in tracks.items():
         if t["scope"] != "library":
@@ -306,7 +306,7 @@ def build(cfg, body):
     fid = body.get("id")
     if not (isinstance(fid, str) and 0 < len(fid) <= 200):
         return {"error": "id must be the playlist folder to plan into"}
-    old = load_json(path(cfg)).get("gigs", {}).get(fid, {})
+    old = read(path(cfg), {}).get("gigs", {}).get(fid, {})
     tracks = audio.catalogue(cfg)
     by_rb = {t["rbId"]: i for i, t in tracks.items() if t["rbId"]}
     current = [by_rb[r] for r in below(playlists.show(cfg).get("nodes", []), fid) if r in by_rb]
@@ -397,11 +397,11 @@ def migrate(cfg):
     the folder's sidecar entry. A set exported there before stays as it is and is handed to the user: it leaves
     rekordbox-owned.json, so writes no longer rebuild it (nor `02 Gigs`, so new gigs can go in it). sets.json stays."""
     nothing = {"ok": True, "migrated": 0, "skipped": 0}
-    if load_json(path(cfg)).get("migrated") or not playlists.context(cfg):
+    if read(path(cfg), {}).get("migrated") or not playlists.context(cfg):
         return nothing
-    old = load_json(sets.path(cfg)).get("sets", {})
+    old = read(sets.path(cfg), {}).get("sets", {})
     owned_file = cfg["rekordboxIndex"].parent / "rekordbox-owned.json"
-    exported = set(load_json(owned_file).get("sets", []))
+    exported = set(read(owned_file, {}).get("sets", []))
     nodes = playlists.show(cfg)["nodes"]
 
     def kids(p):
@@ -451,7 +451,7 @@ def migrate(cfg):
                 ops.append({"type": "addTracks", "listId": lid, "trackIds": cids, "index": 0})
                 k += 1
         side[fid] = meta(s)
-    if exported or release & set(load_json(owned_file).get("ids", [])):
+    if exported or release & set(read(owned_file, {}).get("ids", [])):
 
         def hand_over(d):
             d["ids"] = [i for i in d.get("ids", []) if i not in release]

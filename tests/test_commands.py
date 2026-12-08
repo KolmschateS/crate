@@ -1,6 +1,7 @@
 import io
 import json
 
+from crate import settings
 from crate.cli import main
 
 ENGINE = [
@@ -43,6 +44,7 @@ ENGINE = [
     "rekordbox-sync",
     "rekordbox-write",
     "scan",
+    "settings-set",
     "similar",
     "suggest",
     "tagcheck",
@@ -70,3 +72,26 @@ def test_invalid_json_stdin_answers_one_error_shape(capsys, monkeypatch):
         monkeypatch.setattr("sys.stdin", io.StringIO("{nope"))
         assert main([command]) == 1
         assert json.loads(capsys.readouterr().out) == {"error": error}
+
+
+def settings_set(monkeypatch, f, body):
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(body)))
+    return main(["settings-set", "--settings", str(f)])
+
+
+def test_settings_set_saves_the_settings_page_keys_and_keeps_the_rest(tmp_path, capsys, monkeypatch):
+    f = tmp_path / "settings.json"
+    f.write_text(json.dumps({"library": "~/Old", "rekordbox": "~/rb"}))
+    page = {"sources": ["~/S"], "library": "~/DJ", "quarantine": "~/Q", "bandcampFan": "fan"}
+    assert settings_set(monkeypatch, f, {**page, "state": "/elsewhere"}) == 0
+    saved = json.loads(f.read_text())
+    assert saved == {"rekordbox": "~/rb", **page}
+    assert json.loads(capsys.readouterr().out) == saved
+
+
+def test_settings_set_starts_a_missing_file_from_the_defaults(tmp_path, capsys, monkeypatch):
+    f = tmp_path / "crate" / "settings.json"
+    assert settings_set(monkeypatch, f, {"library": "~/DJ"}) == 0
+    assert json.loads(f.read_text()) == {**settings.DEFAULTS, "library": "~/DJ"}
+    assert settings_set(monkeypatch, f, ["nope"]) == 1
+    assert "error" in json.loads(capsys.readouterr().out.splitlines()[-1])

@@ -114,7 +114,8 @@ export type RekordboxTrack = {
 /** A node of the user's Rekordbox playlist tree; smart lists carry no track ids (membership is not stored). */
 export type Playlist = { id: string; name: string; parentId: string; kind: "folder" | "list" | "smart"; seq: number | null; trackIds: string[] };
 export type PlaylistNode = Omit<Playlist, "trackIds">;
-export type Families = Record<string, { color: string; symbol: string }>;
+/** `swatch`: the app's colour per theme, which the engine publishes for a default family in its default colour. */
+export type Families = Record<string, { color: string; symbol: string; swatch?: { dark: string; light: string } }>;
 /** settings.json `tagSets`: Crate's tag groups inside an existing My Tag category; `oneOf` keeps one tag per track. */
 export type TagSets = Record<string, { category: string; tags: string[]; oneOf: boolean }>;
 export type RekordboxIndex = {

@@ -71,3 +71,8 @@ export const familyOf = (tags: string[], families: Families) => Object.keys(fami
 export const COLOR_HEX: Record<string, string> = {
   Pink: "#ec4899", Red: "#ef4444", Orange: "#f97316", Yellow: "#eab308", Green: "#22c55e", Aqua: "#06b6d4", Blue: "#3b82f6", Purple: "#a855f7",
 };
+
+/** A family's colour in the app: its swatch per theme (CSS light-dark; next-themes sets color-scheme), else its
+ * Rekordbox colour. */
+export const familyColor = (f?: Families[string]) =>
+  f?.swatch ? `light-dark(${f.swatch.light}, ${f.swatch.dark})` : f && COLOR_HEX[f.color];

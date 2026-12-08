@@ -13,7 +13,7 @@ import { FamilyDot, TagChips } from "@/components/tag-editor";
 import { Detail as VinylDetail } from "@/components/vinyl";
 import { send, useJson } from "@/lib/client";
 import { plural } from "@/lib/utils";
-import { toggleTag, withTag } from "@/lib/rekordbox";
+import { COLOR_HEX, toggleTag, withTag } from "@/lib/rekordbox";
 import { GREY, bpmScale, colourBy, colourOf, fitCam, inBox, inBpm, pick, pointInfo, nearest, project, projectAll, setLine, spreadLabels, toScreen, zOf, zTicks, zoomAt, type Cam, type View, type ZBy } from "@/lib/spectrum";
 import type { SetsPage } from "@/lib/sets";
 import type { LibraryPage, LibraryTrack, QueueEntry, SpectrumMap, SpectrumPoint, Vinyl } from "@/lib/types";
@@ -417,7 +417,7 @@ export function SpectrumView() {
         ) : (
           <>
             {Object.entries(families).map(([f, { color }]) => (
-              <span key={f} className="inline-flex items-center gap-1.5"><FamilyDot color={color} label={f} />{f}</span>
+              <span key={f} className="inline-flex items-center gap-1.5"><FamilyDot color={COLOR_HEX[color]} label={f} />{f}</span>
             ))}
             <span className="inline-flex items-center gap-1.5">
               <span className="inline-block size-1.5 rounded-full" style={{ backgroundColor: GREY }} />no family

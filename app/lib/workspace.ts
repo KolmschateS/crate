@@ -10,14 +10,15 @@ export type Workspace = { panes: Pane[]; focus: string; collection: { cols: stri
 
 export const MAX_PANES = 3;
 export const SOURCES: PaneSource["type"][] = ["playlist", "folder", "view", "similar", "spectrum", "gig"];
-export const COLUMNS = ["cover", "artist", "title", "tags", "bpm", "key", "energy", "rating", "time", "added", "label", "year", "format", "cutoff"];
-export const DEFAULT_COLS = ["cover", "artist", "title", "tags", "bpm", "key", "added"];
+/** `disc`: the label disc glyph; `label`: the record label. */
+export const COLUMNS = ["cover", "disc", "artist", "title", "tags", "bpm", "key", "energy", "rating", "time", "added", "label", "year", "format", "cutoff"];
+export const DEFAULT_COLS = ["cover", "disc", "artist", "title", "tags", "bpm", "key", "added"];
 export const STORE = "crate.workspace";
 
 /** Column widths in px; artist, title, tags and label share the rest (at least FLEX px each). */
-export const COL_PX: Record<string, number> = { "#": 36, cover: 36, bpm: 52, key: 44, energy: 52, rating: 68, time: 52, added: 96, year: 52, format: 80, cutoff: 64 };
+export const COL_PX: Record<string, number> = { "#": 36, cover: 36, disc: 36, bpm: 64, key: 60, energy: 52, rating: 68, time: 52, added: 96, year: 52, format: 80, cutoff: 64 };
 export const FLEX = 96;
-const DROP_FIRST = ["label", "format", "cutoff", "year", "tags", "added", "energy", "rating", "time", "key", "bpm", "cover"];
+const DROP_FIRST = ["label", "format", "cutoff", "year", "tags", "added", "energy", "rating", "time", "disc", "key", "bpm", "cover"];
 
 /** The chosen columns that fit `width` px, the least important dropped first; artist and title always stay. */
 export function fitCols(chosen: string[], width: number, numbered: boolean): string[] {

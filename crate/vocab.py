@@ -14,6 +14,17 @@ FAMILIES = {
     "ambient": {"color": "Aqua", "symbol": "○"},
     "function": {"color": "Green", "symbol": "★"},
 }
+# The app's colour per default family, for dark and light theme; a family recoloured in settings keeps its Rekordbox
+# colour there.
+SWATCHES = {
+    "house": {"dark": "#E0B43C", "light": "#B8860B"},
+    "techno": {"dark": "#E2653F", "light": "#A53A1A"},
+    "ambient": {"dark": "#4FA3A5", "light": "#145B5E"},
+    "electro": {"dark": "#7FA7D9", "light": "#2F5F99"},
+    "function": {"dark": "#9DAA5A", "light": "#4B5A1E"},
+    "break": {"dark": "#C07A45", "light": "#8A4E22"},
+    "trance": {"dark": "#B98BC0", "light": "#6E3F78"},
+}
 # Crate's tag sets: tags rekordbox-write adds inside an existing My Tag category (Rekordbox allows at most 4
 # categories and 128 tags); `oneOf` sets keep one tag per track.
 TAG_SETS = {
@@ -69,10 +80,13 @@ def rivals(tag_sets, tag):
 
 def publish(cfg):
     """What the app reads of the vocabulary: families, tag sets and styleMap's styles from settings, the synced My Tag
-    categories from rekordbox.json and the key table."""
+    categories from rekordbox.json and the key table. A default family in its default colour gets its swatch."""
     rb = cfg["rekordboxIndex"]
     return {
-        "families": cfg["families"],
+        "families": {
+            n: {**f, "swatch": SWATCHES[n]} if n in FAMILIES and FAMILIES[n]["color"] == f["color"] else f
+            for n, f in cfg["families"].items()
+        },
         "tagSets": cfg["tagSets"],
         "styles": list(cfg["styleMap"]),
         "tags": json.loads(rb.read_text()).get("tags", {}) if rb.exists() else {},

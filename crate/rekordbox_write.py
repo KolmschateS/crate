@@ -55,6 +55,11 @@ def files(cfg):
     return folder / "rekordbox-queue.json", folder / "rekordbox-owned.json"
 
 
+def taken_file(queue_file):
+    """The queue a running write took; still there after a commit means that write was killed."""
+    return queue_file.with_name("rekordbox-queue.taken.json")
+
+
 # --- backups -------------------------------------------------------------------------------------------------------
 
 
@@ -117,7 +122,7 @@ def status(cfg):
     return {
         "ok": True,
         "running": bool(running(cfg["rekordbox"])),
-        "queued": len(store.read(queue, {})),
+        "queued": len(merge_queue(store.read(taken_file(queue), {}), store.read(queue, {}))),
         "pendingPlaylistOps": len(plist.load(cfg)["ops"]),
         "backups": backups(cfg["rekordboxBackups"]),
     }
@@ -566,10 +571,14 @@ def write(cfg):
     queue_file, _ = files(cfg)
     pending = plist.load(cfg)["ops"]
     views = store.read(cfg["state"].parent / "views.json", {}).get("views", {})
-    todo = {}
+    taken, todo = taken_file(queue_file), {}
 
-    def take(queue):  # consumed under the queue's lock: changes queued while this write runs wait for the next one
-        todo.update(queue)
+    def take(queue):
+        """Under the queue's lock: a killed write's leftover first (newer edits on top), then the whole queue moves to
+        the taken file, so changes queued while this write runs wait for the next one and a kill loses nothing.
+        Re-applying an edit a killed write already committed is harmless: tags and ratings are idempotent."""
+        todo.update(merge_queue(store.read(taken, {}), queue))
+        store.write(taken, todo)
         queue.clear()
 
     def put_back(queue):  # the write failed: the taken changes go back, under the ones queued since
@@ -606,13 +615,19 @@ def write(cfg):
             "duplicates": duplicates,
             "notInRekordbox": not_in_rekordbox(missing, library),
         }
-        return result, lambda: plist.written(cfg, ops)
+
+        def after():
+            taken.unlink(missing_ok=True)  # committed
+            plist.written(cfg, ops)
+
+        return result, after
 
     try:
         out = session(cfg, steps, check=lambda db: tag_error(db, cfg["tagSets"]))
     except BaseException:
         if todo:
             store.update(queue_file, put_back)
+        taken.unlink(missing_ok=True)
         raise
     if out.get("ok"):
         out["waitingForImport"] = waiting(cfg)  # after the re-sync, which carries what Rekordbox imported

@@ -596,6 +596,23 @@ def test_write_puts_the_queue_back_under_newer_changes_when_the_commit_fails(cfg
         "1": {"rating": 3, "myTags": {"add": ["a", "b"], "remove": []}},
         "2": {"rating": 1},
     }
+    assert not path.with_name("rekordbox-queue.taken.json").exists()
+
+
+def test_edits_taken_by_a_killed_write_come_back_on_the_next_read_and_write(cfg, fake_write, monkeypatch):
+    _, use = fake_write
+    c = settings.load(cfg)
+    path, _ = rw.files(c)
+    taken = path.with_name("rekordbox-queue.taken.json")
+    taken.write_text(json.dumps({"1": {"rating": 3, "myTags": {"add": ["a"], "remove": []}}}))  # killed after the take
+    path.write_text(json.dumps({"1": {"myTags": {"add": ["b"], "remove": []}}}))  # queued after the kill
+    assert rw.status(c)["queued"] == 1
+    applied = []
+    monkeypatch.setattr(rw, "apply_queue", lambda db, q: applied.append(json.loads(json.dumps(q))) or (0, 0))
+    use(FakeDb())
+    assert rw.write(c)["ok"]
+    assert applied == [{"1": {"rating": 3, "myTags": {"add": ["a", "b"], "remove": []}}}]
+    assert json.loads(path.read_text()) == {} and not taken.exists()
 
 
 # --- against a copy of the real library ----------------------------------------------------------------------------

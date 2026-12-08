@@ -1,20 +1,21 @@
 import path from "node:path";
 import { paths, readJsonCached } from "./config";
 import { inside } from "./http";
+import { withCamelot } from "./vocab";
 import type { Compass } from "@/lib/fingerprint";
 import type { BandcampIndex, CrateState, LibraryIndex, QueueEntry, RekordboxIndex, Views } from "@/lib/types";
 
 export async function readState(): Promise<CrateState> {
-  const s = await readJsonCached<CrateState>((await paths()).state);
+  const s = await withCamelot(await readJsonCached<CrateState>((await paths()).state));
   return { meta: s?.meta ?? {}, tracks: s?.tracks ?? {}, questions: s?.questions ?? {} };
 }
 
 export async function readIndex(): Promise<LibraryIndex | null> {
-  return readJsonCached<LibraryIndex>((await paths()).libraryIndex);
+  return withCamelot(await readJsonCached<LibraryIndex>((await paths()).libraryIndex));
 }
 
 export async function readRekordbox(): Promise<RekordboxIndex | null> {
-  return readJsonCached<RekordboxIndex>((await paths()).rekordboxIndex);
+  return withCamelot(await readJsonCached<RekordboxIndex>((await paths()).rekordboxIndex));
 }
 
 /** The engine keeps bandcamp.json next to the state file. */

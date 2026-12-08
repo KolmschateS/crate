@@ -1,10 +1,14 @@
 // Builds a throwaway crate home (settings, state, index, audio, cache) and points the app at it.
-import { mkdirSync, mkdtempSync, writeFileSync, chmodSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { Families, TagSets } from "@/lib/types";
 
 export const FAKE_CRATE = path.join(__dirname, "fake-crate.mjs");
 export const FAKE_FFMPEG = path.join(__dirname, "fake-ffmpeg.mjs");
+/** `crate vocab` with the engine's default settings (tests/test_vocab.py keeps it true); the fake engine answers it. */
+export const VOCAB: { families: Families; tagSets: TagSets; keys: Record<string, string> } =
+  JSON.parse(readFileSync(path.join(__dirname, "../../tests/fixtures/vocab.json"), "utf8"));
 
 const track = (over: Record<string, unknown>) => ({
   verdict: "ok", reason: "", format: "MP3 320", cutoffKhz: 19.8, spectrum: { khz: [1, 10, 20], db: [0, -20, -80] }, ...over,

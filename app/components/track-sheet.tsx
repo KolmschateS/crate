@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { PlayControls, usePlayer } from "@/components/player";
 import { AddToPlaylist } from "@/components/add-to-playlist";
 import { Cover } from "@/components/cover";
-import { camelot } from "@/lib/browse";
 import { downloadedDay } from "@/lib/inbox";
 import { cn } from "@/lib/utils";
 import type { Spectrum } from "@/lib/types";
@@ -60,6 +59,7 @@ export type SheetTrack = {
   hasAudio?: boolean;
   bpm?: number | string | null;
   key?: string | null;
+  camelot?: string | null;
   downloadedAt?: string;
 };
 
@@ -86,7 +86,7 @@ export function TrackSheet({
   const name = t ? trackName(t) : "";
   const p = usePlayer();
   const on = !!t && p.isCurrent(t) && p.playing;
-  const bpmKey = t ? [Number(t.bpm) ? `${Math.round(Number(t.bpm))} BPM` : "", t.key ? camelot(t.key) ?? t.key : ""].filter(Boolean).join(" · ") : "";
+  const bpmKey = t ? [Number(t.bpm) ? `${Math.round(Number(t.bpm))} BPM` : "", t.camelot ?? t.key ?? ""].filter(Boolean).join(" · ") : "";
   return (
     <Sheet open={open && !!t} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="gap-0 overflow-y-auto p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl" initialFocus={false}>

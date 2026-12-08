@@ -1,0 +1,8 @@
+{
+  "8A": "8A", "8a": "8A", "12b": "12B", "1A": "1A", " 8A ": "8A",
+  "1m": "8A", "1d": "8B", "12m": "7A", "6d": "1B", "4m": "11A",
+  "Am": "8A", "A minor": "8A", "Amin": "8A", "A": "11B", "C": "8B", "C major": "8B", "Cmaj": "8B", "Emaj": "12B",
+  "F#m": "11A", "F♯m": "11A", "Gbmin": "11A", "Gbm": "11A", "Ebm": "2A", "Bbm": "3A", "Dbm": "12A", "Abm": "1A",
+  "Db": "3B", "D♭": "3B", "Dbmaj": "3B", "Bb": "6B", "E": "12B",
+  "": null, "  ": null, "13A": null, "0B": null, "H": null, "8C": null, "Amm": null, "xx": null, "13m": null, "am": null
+}

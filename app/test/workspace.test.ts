@@ -124,9 +124,9 @@ describe("columns that fit", () => {
 
 describe("view-only sort", () => {
   const rows = [
-    { id: "1", artist: "b", bpm: 130, key: "8A", duration: 300 },
-    { id: "2", artist: "A", bpm: null, key: "1B", duration: 200 },
-    { id: "3", artist: "c", bpm: 120, key: "1A", duration: 400 },
+    { id: "1", artist: "b", bpm: 130, key: "1m", camelot: "8A", duration: 300 },
+    { id: "2", artist: "A", bpm: null, key: "1B", camelot: "1B", duration: 200 },
+    { id: "3", artist: "c", bpm: 120, key: "Abm", camelot: "1A", duration: 400 },
   ] as LibraryTrack[];
   it("sorts by a column, empty values last", () => {
     expect(sortRows(rows, { key: "artist", dir: "asc" }, []).map((r) => r.id)).toEqual(["2", "1", "3"]);

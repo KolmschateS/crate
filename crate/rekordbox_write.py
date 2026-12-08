@@ -16,6 +16,7 @@ from uuid import uuid4
 from crate import playlists as plist
 from crate import rekordbox, state, store
 from crate.sort import family_genre
+from crate.vocab import family_of, rivals
 
 BACKUP_FILES = (*rekordbox.DB_FILES, "masterPlaylists6.xml")
 KEEP = 20
@@ -217,7 +218,6 @@ def carry(cfg, rb):
     }
     if not found:
         return 0
-    one_of = [set(s["tags"]) for s in cfg["tagSets"].values() if s.get("oneOf")]
     queue_file, _ = files(cfg)
 
     def fn(queue):
@@ -228,7 +228,7 @@ def carry(cfg, rb):
             have = set(rb[cid]["myTags"]) - set(mine["remove"]) | set(mine["add"])
             add = []
             for n in x["myTags"]:
-                if n not in have and n not in mine["remove"] and not any(n in s and s & have for s in one_of):
+                if n not in have and n not in mine["remove"] and not have & set(rivals(cfg["tagSets"], n)):
                     add.append(n)
                     have.add(n)
             change[cid] = {"myTags": {"add": add, "remove": []}}
@@ -249,10 +249,6 @@ def carry(cfg, rb):
 
 
 # --- pure planning -------------------------------------------------------------------------------------------------
-
-
-def family_of(tags, families):
-    return next((f for f in families if f in tags), None)
 
 
 def canonical(name):

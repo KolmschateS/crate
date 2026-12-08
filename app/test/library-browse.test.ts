@@ -61,6 +61,15 @@ describe("library browser filters", () => {
     expect(await ids("key=8A&compat=1&sort=key")).toEqual(["l1", "l4"]);
     expect((await get("key=8A")).facets.key).toEqual({ "8A": 1, "5A": 1, "2A": 1, "9A": 1 });
   });
+  it("reads any key notation: the stored Camelot, else the engine's key table", async () => {
+    const lib = JSON.parse(readFileSync(fx.p("library.json"), "utf8"));
+    lib.tracks.l3.key = "1m"; // Open Key for 8A, indexed before the engine stored `camelot`
+    lib.tracks.l2 = { ...lib.tracks.l2, key: "F#m", camelot: "8A" };
+    writeFileSync(fx.p("library.json"), JSON.stringify(lib));
+    expect(await ids("key=8A&sort=artist")).toEqual(["l2", "l3", "l1"]);
+    expect((await get("key=8A")).facets.key).toEqual({ "8A": 3, "9A": 1 });
+    expect((await get("id=l3")).tracks[0]).toMatchObject({ key: "1m", camelot: "8A" });
+  });
   it("filters rating at least n and counts each threshold", async () => {
     expect(await ids("rating=4&sort=artist")).toEqual(["l4", "l1"]);
     expect((await get("")).facets.rating).toEqual({ 1: 3, 2: 3, 3: 2, 4: 2, 5: 1 });
@@ -110,7 +119,7 @@ describe("library browser sorting", () => {
 
 describe("saved views", () => {
   const calls = (): { argv: string[]; stdin: string }[] =>
-    existsSync(fx.p("calls.log")) ? readFileSync(fx.p("calls.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
+    (existsSync(fx.p("calls.log")) ? readFileSync(fx.p("calls.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []).filter((c: { argv: string[] }) => c.argv[0] !== "vocab"); // all but the read-only vocabulary
   const body = { name: "Peak techno", filters: { tags: { family: ["techno"] } }, sort: { key: "bpm", dir: "desc" }, exportToRekordbox: false };
 
   it("lists views.json, empty before the first save", async () => {

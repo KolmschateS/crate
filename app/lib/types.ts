@@ -31,6 +31,8 @@ export type InboxTrack = {
   /** The file's BPM and key tags. */
   bpm?: string | null;
   key?: string | null;
+  /** `key` as Camelot, stored by the engine (or filled from its key table); null when unknown. */
+  camelot?: string | null;
   format?: string;
   cutoffKhz?: number | null;
   verdict?: Verdict;
@@ -80,6 +82,8 @@ export type LibraryTrack = {
   year?: number | string | null;
   bpm?: number | null;
   key?: string | null;
+  /** `key` as Camelot, stored by the engine (or filled from its key table); null when unknown. */
+  camelot?: string | null;
   format?: string;
   duration?: number;
   cutoffKhz?: number | null;
@@ -104,7 +108,7 @@ export type LibraryIndex = {
 };
 
 export type RekordboxTrack = {
-  path: string; title: string | null; artist: string | null; bpm: number | null; key: string | null; genre: string | null; rating: number; exists: boolean;
+  path: string; title: string | null; artist: string | null; bpm: number | null; key: string | null; camelot?: string | null; genre: string | null; rating: number; exists: boolean;
   myTags?: string[]; color?: string | null; added?: string | null; updated?: string | null;
 };
 /** A node of the user's Rekordbox playlist tree; smart lists carry no track ids (membership is not stored). */
@@ -120,7 +124,7 @@ export type RekordboxIndex = {
 /** One track's queued edits in rekordbox-queue.json, keyed by Rekordbox content ID. */
 export type QueueEntry = { myTags?: { add: string[]; remove: string[] }; rating?: number };
 export type RekordboxStatus = {
-  syncedAt: string; notImported: number; missing: number; tagged: number; inRekordbox: number; tags: Record<string, string[]>; families: Families; tagSets: TagSets;
+  syncedAt: string; notImported: number; missing: number; tagged: number; inRekordbox: number; tags: Record<string, string[]>;
 };
 export type RekordboxWriteStatus = { ok: true; running: boolean; queued: number; pendingPlaylistOps: number; backups: { name: string; createdAt: string }[] };
 export type RekordboxMissing = { syncedAt: string | null; missing: { id: string; artist: string | null; title: string | null; path: string }[] };
@@ -133,6 +137,8 @@ export type Facets = {
 export type LibraryPage = {
   total: number; tracks: LibraryTrack[]; genres: string[]; formats: string[]; indexed: boolean; updatedAt?: string; rekordbox?: RekordboxStatus | null; compass?: Compass | null;
   facets?: Facets; playlists?: PlaylistNode[];
+  /** settings.json families and tag sets, through `crate vocab`. */
+  families: Families; tagSets: TagSets;
 };
 /** views.json: saved Library views; `trackIds` (library ids of tracks Rekordbox has) is the snapshot the 04 Crates export writes. */
 export type SavedView = { name: string; filters: Filters; sort: Sort; exportToRekordbox: boolean; trackIds: string[]; updatedAt: string };
@@ -156,7 +162,11 @@ export type VinylItem = RecordItem & {
   families: Record<string, number>;
 };
 export type Family = { name: string; symbol: string; color: string };
-export type Vinyl = { updatedAt: string | null; items: VinylItem[]; families: Family[]; tags: Record<string, string[]>; tagSets: TagSets; compass: Compass | null };
+export type Vinyl = {
+  updatedAt: string | null; items: VinylItem[]; families: Family[]; tags: Record<string, string[]>; tagSets: TagSets; compass: Compass | null;
+  /** The engine key table (`crate vocab` keys), to read a typed key. */
+  keys: Record<string, string>;
+};
 
 export type BandcampStatus = "in_library" | "in_inbox" | "downloaded" | "missing";
 export type BandcampItem = {

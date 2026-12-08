@@ -15,8 +15,8 @@ from uuid import uuid4
 import numpy as np
 
 from crate import audio, playlists, rekordbox, sets
-from crate.audio import camelot
 from crate.store import read, update
+from crate.vocab import camelot
 
 SECTIONS = sets.SECTIONS
 SPLIT = (0.1, 0.2, 0.4, 0.2, 0.1)  # default share of the duration per section

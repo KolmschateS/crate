@@ -5,7 +5,6 @@ tagcheck.json. Never writes tags: the app queues a chosen suggestion for rekordb
 import hashlib
 import json
 import os
-import re
 import shutil
 import sys
 import time
@@ -20,8 +19,8 @@ from urllib.request import urlopen
 import numpy as np
 
 from crate import rekordbox
-from crate.rekordbox_write import family_of
 from crate.store import read, update, write
+from crate.vocab import camelot, compatible, family_of
 
 NOT_INSTALLED = "The audio extra is not installed: run `make audio`"
 NO_MODELS = "The audio models are missing: run `make audio`"
@@ -339,30 +338,6 @@ def status(cfg):
 
 
 # --- similar -------------------------------------------------------------------------------------------------------
-
-CAMELOT = re.compile(r"(1[0-2]|[1-9])([AB])", re.IGNORECASE)
-MUSICAL = re.compile(r"([A-G])([#♯b♭]?)\s*(m|min|minor|maj|major)?")
-PITCH = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
-ACCIDENTAL = {"": 0, "#": 1, "♯": 1, "b": -1, "♭": -1}
-
-
-def camelot(name):
-    """Camelot code ("8A") for a Camelot or musical key name ("8A", "Am", "F#m", "Db"), else None."""
-    name = (name or "").strip()
-    if m := CAMELOT.fullmatch(name):
-        return f"{int(m[1])}{m[2].upper()}"
-    if not (m := MUSICAL.fullmatch(name)):
-        return None
-    pc = PITCH[m[1]] + ACCIDENTAL[m[2]]
-    minor = m[3] in ("m", "min", "minor")
-    # each step on the wheel is a fifth (7 semitones); A minor and C major are 8
-    return f"{((pc - (9 if minor else 0)) * 7 + 7) % 12 + 1}{'A' if minor else 'B'}"
-
-
-def compatible(a, b):
-    """Same key, one step on the wheel, or the relative major/minor."""
-    (na, la), (nb, lb) = (int(a[:-1]), a[-1]), (int(b[:-1]), b[-1])
-    return na == nb or (la == lb and (na - nb) % 12 in (1, 11))
 
 
 def ranked(cfg, tid, tracks):

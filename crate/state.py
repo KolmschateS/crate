@@ -5,6 +5,7 @@ from pathlib import Path
 
 from crate import store
 from crate.sort import apply, family_genre, library_path
+from crate.vocab import camelot
 
 DONE = ("applied", "quarantined")
 DJ_KEYS = {"tracks": ("answer", "edit", "note"), "questions": ("answer", "note")}
@@ -84,6 +85,7 @@ def scan_fields(t):
         "title": t["tags"]["title"],
         "bpm": t["tags"].get("bpm") or None,
         "key": t["tags"].get("key") or None,
+        "camelot": camelot(t["tags"].get("key")),
         "format": fmt(t),
         "cutoffKhz": t["cutoff_khz"],
         "verdict": t["verdict"],

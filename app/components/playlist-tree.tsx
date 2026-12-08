@@ -8,7 +8,7 @@ import type { Playlists } from "@/components/playlists";
 import {
   childrenOf, copyToCratesOps, createOp, createPlace, dropZone, duplicateOp, nodeDrop, renameOp, tmpId, type PlNode, type Zone,
 } from "@/lib/playlists";
-import { plural } from "@/lib/client";
+import { plural } from "@/lib/utils";
 import { cn } from "@/lib/utils";
 
 const NODE = "application/x-crate-node";

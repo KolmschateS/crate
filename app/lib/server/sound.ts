@@ -6,7 +6,7 @@ import { readIndex, readQueue, readRekordbox, readState } from "./data";
 import { json } from "./http";
 import { libraryTracks } from "./library";
 import { readVinyl } from "./records";
-import { DEFAULT_FAMILIES } from "@/lib/families";
+import { readVocab } from "./vocab";
 import { effectiveTags } from "@/lib/rekordbox";
 import type { LibraryIndex, SpectrumMap, SpectrumPoint } from "@/lib/types";
 
@@ -32,7 +32,7 @@ type Info = Omit<SpectrumPoint, "id" | "x" | "y">;
 export async function readMap(mode: SpectrumMap["mode"]): Promise<SpectrumMap> {
   const cache = await readJsonCached<{ points?: { id: string; x: number; y: number }[] }>(path.join(path.dirname((await paths()).state), `map-${mode}.json`));
   const [index, state, rb, queue, vinyl] = await Promise.all([readIndex(), readState(), readRekordbox(), readQueue(), readVinyl()]);
-  const families = rb?.families ?? DEFAULT_FAMILIES;
+  const { families } = await readVocab();
   const familiesOf = (tags: string[]) => Object.keys(families).filter((f) => tags.includes(f));
   const info = new Map<string, Info>();
   for (const [scope, idx] of [["library", index], ["inbox", { tracks: state.tracks } as LibraryIndex]] as const) {
@@ -40,7 +40,7 @@ export async function readMap(mode: SpectrumMap["mode"]): Promise<SpectrumMap> {
       if (info.has(t.id)) continue;
       const tags = effectiveTags(t.myTags ?? [], t.pending);
       const inRb = t.rbId ? { rbId: t.rbId, myTags: t.myTags, rating: t.rating, pending: t.pending } : {};
-      info.set(t.id, { kind: "digital", scope, artist: t.artist, title: t.title, bpm: t.bpm, key: t.key, tags, families: familiesOf(tags), ...inRb });
+      info.set(t.id, { kind: "digital", scope, artist: t.artist, title: t.title, bpm: t.bpm, key: t.camelot ?? t.key, tags, families: familiesOf(tags), ...inRb });
     }
   }
   for (const item of vinyl.items) {

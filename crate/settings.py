@@ -4,7 +4,7 @@ import copy
 import json
 from pathlib import Path
 
-from crate import store
+from crate import store, vocab
 from crate.rekordbox import COLORS
 
 DEFAULT_PATH = "~/Music/Crate/.crate/settings.json"
@@ -24,23 +24,8 @@ DEFAULTS = {
     "importFrom": ["~/Downloads"],
     "bandcampFan": "",
     "rekordboxBackups": "~/Music/Crate/Backups",
-    # Family My Tag -> Rekordbox track colour and sticker symbol; the first family in this order wins.
-    "families": {
-        "house": {"color": "Yellow", "symbol": "▲"},
-        "techno": {"color": "Blue", "symbol": "●"},
-        "electro": {"color": "Purple", "symbol": "■"},
-        "trance": {"color": "Pink", "symbol": "◆"},
-        "break": {"color": "Orange", "symbol": "✚"},
-        "ambient": {"color": "Aqua", "symbol": "○"},
-        "function": {"color": "Green", "symbol": "★"},
-    },
-    # Crate's tag sets: tags rekordbox-write adds inside an existing My Tag category (Rekordbox allows at most 4
-    # categories and 128 tags); `oneOf` sets keep one tag per track.
-    "tagSets": {
-        "energy": {"category": "use", "tags": ["e1", "e2", "e3", "e4", "e5"], "oneOf": True},
-        "mood": {"category": "sound", "tags": ["dark", "neutral", "bright"], "oneOf": True},
-        "mix": {"category": "use", "tags": ["tool", "track", "long intro", "long outro"], "oneOf": False},
-    },
+    "families": vocab.FAMILIES,
+    "tagSets": vocab.TAG_SETS,
     # Apply permanently deletes each original once its AIFF in the library is verified.
     "deleteOriginals": True,
     # rekordbox-write sets each family-tagged track's Genre to its families, e.g. "House / Techno".

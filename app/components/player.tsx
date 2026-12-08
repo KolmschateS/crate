@@ -12,7 +12,7 @@ import { useRoute } from "@/components/similar";
 import { trackName } from "@/components/track-sheet";
 import { CONTROLS, isTyping, useJson } from "@/lib/client";
 import { HISTORY_MAX, emptyPlayer, playError, playerReducer, plotCrop, seekFraction, type PlayerState, type PlayerTrack } from "@/lib/player";
-import { DEFAULT_TAG_SETS, effectiveTags } from "@/lib/rekordbox";
+import { effectiveTags } from "@/lib/rekordbox";
 import type { LibraryPage, SimilarResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -195,8 +195,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         open={!!sheet}
         onOpenChange={(o) => !o && setSheet(null)}
         tags={sync?.tags ?? null}
-        tagSets={sync?.tagSets ?? DEFAULT_TAG_SETS}
-        families={sync?.families ?? {}}
+        tagSets={page?.tagSets ?? {}}
+        families={page?.families ?? {}}
         onPending={() => sheetPage.reload()}
         onOpen={(r) => r.scope !== "vinyl" && open({ id: r.id, scope: r.scope, artist: r.artist, title: r.title })}
         compass={page?.compass ?? null}

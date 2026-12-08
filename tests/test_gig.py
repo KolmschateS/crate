@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 
 from crate import gig, playlists, settings
-from crate.audio import camelot, compatible
 from crate.cli import main
+from crate.vocab import camelot, compatible
 
 VOCAB = {"family": ["house", "techno"], "style": ["deep", "dub", "hypnotic", "peak"], "sound": ["vocal"], "use": []}
 
@@ -204,6 +204,14 @@ def test_transitions_mix_by_camelot_and_bpm(tmp_path):
     _, s = built(cfg, con(durationMin=25))
     ks = [camelot(keys[int(t["id"][1:])]) for t in s["tracks"]]
     assert all(compatible(a, b) for a, b in pairwise(ks)), ks
+
+
+def test_open_key_tracks_mix_like_camelot(tmp_path):
+    keys = ["1m", "2m", "8d", "3m", "10d", "4m", "6d", "5m", "12d", "6m", "11d", "7m"]  # the Camelot test's keys
+    cfg = home(tmp_path, [{"id": f"k{i}", "bpm": 124 + (i % 3) * 0.5, "key": k} for i, k in enumerate(keys)])
+    _, s = built(cfg, con(durationMin=25))
+    ks = [camelot(keys[int(t["id"][1:])]) for t in s["tracks"]]
+    assert None not in ks and all(compatible(a, b) for a, b in pairwise(ks)), ks
 
 
 def test_alternatives_and_why_per_slot(tmp_path):

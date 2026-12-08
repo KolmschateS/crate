@@ -1,6 +1,6 @@
 import type { GigConstraints } from "@/lib/gig";
 import { trackGlyph } from "@/lib/fingerprint";
-import { camelot } from "@/lib/labels";
+import { compatible } from "@/lib/browse";
 import { childrenOf, crossMoveOps, moveTrackOps, type Op, type PlNode } from "@/lib/playlists";
 import { effectiveTags, familyOf } from "@/lib/rekordbox";
 import type { LibraryTrack } from "@/lib/types";
@@ -23,7 +23,7 @@ export type SetsPage = {
 export const setInfo = (t: LibraryTrack, families: SetsPage["families"]): SetInfo => {
   const tags = effectiveTags(t.myTags ?? [], t.pending);
   return {
-    artist: t.artist ?? null, title: t.title ?? null, bpm: t.bpm ? Number(t.bpm) : null, key: t.key ? camelot(t.key) || t.key : null,
+    artist: t.artist ?? null, title: t.title ?? null, bpm: t.bpm ? Number(t.bpm) : null, key: t.camelot ?? null,
     energy: trackGlyph(tags).energy, family: familyOf(tags, families), tags, duration: t.duration ?? null, rbId: t.rbId ?? null,
   };
 };
@@ -45,13 +45,8 @@ export function nudgeOps(sections: PlNode[], s: number, pos: number, dir: -1 | 1
   return to ? crossMoveOps(list.id, list.trackIds, [pos], to.id, dir > 0 ? 0 : to.trackIds.length) : null;
 }
 
-/** Same key, one step on the Camelot wheel or the relative major/minor (crate/audio.py compatible); null when unknown. */
-export function keysMix(a: string | null, b: string | null) {
-  const [x, y] = [camelot(a ?? ""), camelot(b ?? "")];
-  if (!x || !y) return null;
-  const [na, nb] = [parseInt(x), parseInt(y)];
-  return na === nb || (x.at(-1) === y.at(-1) && [1, 11].includes((((na - nb) % 12) + 12) % 12));
-}
+/** Whether two Camelot keys mix; null when one is unknown. */
+const keysMix = (a: string | null, b: string | null) => (a && b ? compatible(a, b) : null);
 
 /** The hint between two rows: BPM jump in % (one decimal), key compatibility and energy step. */
 export const transition = (a: SetInfo, b: SetInfo) => ({

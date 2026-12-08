@@ -17,7 +17,8 @@ import { useJobs } from "@/components/jobs";
 import { useOpener, usePlayer } from "@/components/player";
 import { SuggestionChips, useRoute } from "@/components/similar";
 import { TagChips } from "@/components/tag-editor";
-import { CONTROLS, isTyping, plural, safeUrl, send, useJson } from "@/lib/client";
+import { CONTROLS, isTyping, send, useJson } from "@/lib/client";
+import { plural, safeUrl } from "@/lib/utils";
 import {
   ANSWER_LABEL, FILTERS, STATUS_LABEL, applyPrompt, approvedPairs, byOrder, downloadedDay, isAnswered, isApproved, isDone, isDuplicate, isUnmatched, isWaiting, needsLookup, needsReview, nextId,
   releaseInfo,
@@ -25,8 +26,8 @@ import {
 } from "@/lib/inbox";
 import type { Settings } from "@/lib/server/config";
 import { Cover } from "@/components/cover";
-import { DEFAULT_TAG_SETS, rivals, toggleIn, vocabulary, withTag } from "@/lib/rekordbox";
-import type { CrateState, InboxTrack, LibraryPage, Question, RekordboxStatus, TagSuggestion } from "@/lib/types";
+import { rivals, toggleIn, vocabulary, withTag } from "@/lib/rekordbox";
+import type { CrateState, InboxTrack, LibraryPage, Question, TagSuggestion } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Bulk = "approve" | "quarantine" | "skip";
@@ -186,12 +187,12 @@ function ReleaseBlock({ t }: { t: InboxTrack }) {
 }
 
 /** The DJ's My Tags and rating for an inbox track, carried into Rekordbox once it imported the applied file. */
-function InboxIntake({ t, rb, onSaved }: { t: InboxTrack; rb?: RekordboxStatus | null; onSaved: () => void }) {
+function InboxIntake({ t, lib, onSaved }: { t: InboxTrack; lib?: LibraryPage | null; onSaved: () => void }) {
   const [busy, setBusy] = useState(false);
   const myTags = t.intake?.myTags ?? [];
   const rating = t.intake?.rating ?? 0;
   const carried = !!t.intake?.carried;
-  const sets = rb?.tagSets ?? DEFAULT_TAG_SETS;
+  const sets = lib?.tagSets ?? {};
   const suggest = useRoute<{ suggestions: TagSuggestion[] }>(`/api/sound/suggest?id=${encodeURIComponent(t.id)}`);
   const save = async (next: { myTags: string[]; rating: number }) => {
     setBusy(true);
@@ -217,10 +218,10 @@ function InboxIntake({ t, rb, onSaved }: { t: InboxTrack; rb?: RekordboxStatus |
         ))}
       </div>
       <TagChips
-        vocab={vocabulary(rb?.tags ?? {}, sets)}
+        vocab={vocabulary(lib?.rekordbox?.tags ?? {}, sets)}
         sets={sets}
         on={myTags}
-        families={rb?.families ?? {}}
+        families={lib?.families ?? {}}
         disabled={busy || carried}
         onToggle={(n, r) => save({ myTags: toggleIn(myTags, n, r), rating })}
       />
@@ -264,8 +265,8 @@ function DuplicatePair({ t, twin, onDrop }: { t: InboxTrack; twin: InboxTrack; o
   );
 }
 
-function InboxDetail({ t, twin, rb, onAnswer, onDrop, onSaved }: {
-  t: InboxTrack; twin?: InboxTrack; rb?: RekordboxStatus | null; onAnswer: (a: Bulk) => void; onDrop: (drop: InboxTrack) => void; onSaved: () => void;
+function InboxDetail({ t, twin, lib, onAnswer, onDrop, onSaved }: {
+  t: InboxTrack; twin?: InboxTrack; lib?: LibraryPage | null; onAnswer: (a: Bulk) => void; onDrop: (drop: InboxTrack) => void; onSaved: () => void;
 }) {
   const done = isDone(t);
   return (
@@ -280,7 +281,7 @@ function InboxDetail({ t, twin, rb, onAnswer, onDrop, onSaved }: {
         {t.error && <p className="text-sm text-broken">Apply failed: {t.error}</p>}
       </Section>
       <Section title="Tags">
-        <InboxIntake t={t} rb={rb} onSaved={onSaved} />
+        <InboxIntake t={t} lib={lib} onSaved={onSaved} />
       </Section>
       <div className="sticky bottom-0 -mx-5 space-y-2 border-t bg-popover px-5 py-4">
         <div className="flex flex-wrap gap-2">
@@ -309,7 +310,7 @@ const StatusLine = ({ t }: { t: InboxTrack }) =>
 export function InboxView() {
   const { jobs, start, finished } = useJobs();
   const { data, reload } = useJson<CrateState>("/api/state", 3000, [finished]);
-  const rb = useJson<LibraryPage>("/api/library?limit=0", 0, [finished]).data?.rekordbox;
+  const lib = useJson<LibraryPage>("/api/library?limit=0", 0, [finished]).data;
   const settings = useJson<Settings>("/api/settings").data;
   const libraryDir = settings?.library;
   const [confirmApply, setConfirmApply] = useState(false);
@@ -612,7 +613,7 @@ export function InboxView() {
       <TrackSheet track={current} scope="inbox" open={open} onOpenChange={setOpen}>
         {current && (
           <InboxDetail
-            key={current.id} t={current} twin={tracks.find((x) => x.id === current.duplicateId)} rb={rb}
+            key={current.id} t={current} twin={tracks.find((x) => x.id === current.duplicateId)} lib={lib}
             onAnswer={(a) => respond(current, a)} onDrop={(drop) => respond(drop, "skip")} onSaved={reload}
           />
         )}

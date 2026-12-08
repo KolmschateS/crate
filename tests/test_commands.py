@@ -53,6 +53,7 @@ ENGINE = [
     "view",
     "views-export",
     "vinyl-note",
+    "vocab",
     "wantlist-like",
 ]
 

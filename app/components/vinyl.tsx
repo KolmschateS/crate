@@ -12,19 +12,23 @@ import { Section } from "@/components/track-sheet";
 import { ago } from "@/components/library";
 import { useTracklist } from "@/components/wantlist";
 import { useJobs } from "@/components/jobs";
-import { plural, safeUrl, send, useJson } from "@/lib/client";
+import { send, useJson } from "@/lib/client";
+import { plural, safeUrl } from "@/lib/utils";
 import { TagChips } from "@/components/tag-editor";
 import { Fingerprint, FingerprintLegend } from "@/components/fingerprint";
 import { describeGlyph, type Compass } from "@/lib/fingerprint";
-import { camelot, copyTags, parseBpm, recordTags, sides, vinylGlyph, withoutLegacy } from "@/lib/labels";
+import { toCamelot } from "@/lib/browse";
+import { copyTags, parseBpm, recordTags, sides, vinylGlyph, withoutLegacy } from "@/lib/labels";
 import { usePrintQueue } from "@/lib/print-queue";
-import { DEFAULT_TAG_SETS, toggleIn } from "@/lib/rekordbox";
-import type { TagSets, TrackNote, Vinyl, VinylItem, VinylNote } from "@/lib/types";
+import { toggleIn } from "@/lib/rekordbox";
+import type { Family, TagSets, TrackNote, Vinyl, VinylItem, VinylNote } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const RPMS = [33, 45];
 
-export function Detail({ item, tags, sets, compass = null, reload }: { item: VinylItem; tags: Record<string, string[]>; sets: TagSets; compass?: Compass | null; reload: () => void }) {
+export function Detail({ item, tags, sets, families, keys, compass = null, reload }: {
+  item: VinylItem; tags: Record<string, string[]>; sets: TagSets; families: Family[]; keys: Record<string, string>; compass?: Compass | null; reload: () => void;
+}) {
   const [note, setNote] = useState<VinylNote>(item.note);
   const [openTrack, setOpenTrack] = useState<string | null>(null);
   const [source, setSource] = useState<string | null>(null);
@@ -65,10 +69,10 @@ export function Detail({ item, tags, sets, compass = null, reload }: { item: Vin
     toast.success(`Tags of ${from} copied to all tracks`, { action: { label: "Undo", onClick: () => change({ tracks: before }) } });
   };
   // BPM and key: what is typed shows until blur; only a valid value is saved, normalised (key as Camelot).
-  const valid = (k: "bpm" | "key", v: string) => (k === "bpm" ? parseBpm(v) : camelot(v));
+  const valid = (k: "bpm" | "key", v: string) => (k === "bpm" ? parseBpm(v) : v.trim() ? toCamelot(keys, v) : "");
   const shown = (pos: string, k: "bpm" | "key") => {
     const stored = note.tracks?.[pos]?.[k] ?? "";
-    return draft[`${pos}:${k}`] ?? (k === "key" ? camelot(stored) || stored : stored);
+    return draft[`${pos}:${k}`] ?? (k === "key" ? toCamelot(keys, stored) ?? stored : stored);
   };
   const type = (pos: string, k: "bpm" | "key", v: string) => {
     const clean = valid(k, v);
@@ -102,7 +106,7 @@ export function Detail({ item, tags, sets, compass = null, reload }: { item: Vin
             <div className="flex items-center gap-4">
               <Fingerprint glyph={glyph} compass={compass} size={120} />
               <p className="min-w-0 flex-1 text-sm text-muted-foreground">{describeGlyph(glyph, compass)}</p>
-              <FingerprintLegend />
+              <FingerprintLegend families={families} />
             </div>
           </Section>
         )}
@@ -278,7 +282,7 @@ export function VinylView() {
       </ul>
       <Sheet open={!!selected} onOpenChange={(o) => !o && setOpenId(null)}>
         <SheetContent side="right" className="gap-0 overflow-y-auto p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl" initialFocus={false}>
-          {selected && <Detail key={selected.id} item={selected} tags={data?.tags ?? {}} sets={data?.tagSets ?? DEFAULT_TAG_SETS} compass={compass} reload={reload} />}
+          {selected && <Detail key={selected.id} item={selected} tags={data?.tags ?? {}} sets={data?.tagSets ?? {}} families={data?.families ?? []} keys={data?.keys ?? {}} compass={compass} reload={reload} />}
         </SheetContent>
       </Sheet>
     </div>

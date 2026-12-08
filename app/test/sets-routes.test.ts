@@ -14,7 +14,7 @@ beforeEach(() => {
 });
 
 const calls = (): { argv: string[]; stdin: string }[] =>
-  existsSync(fx.p("calls.log")) ? readFileSync(fx.p("calls.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
+  (existsSync(fx.p("calls.log")) ? readFileSync(fx.p("calls.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []).filter((c: { argv: string[] }) => c.argv[0] !== "vocab"); // all but the read-only vocabulary
 
 const node = (id: string, name: string, parentId: string, kind: string, trackIds: string[] = []) => ({ id, name, parentId, kind, seq: 1, trackIds, locked: false, pending: false });
 

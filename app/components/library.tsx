@@ -23,11 +23,12 @@ import { NewGigSheet } from "@/components/gig";
 import { SetView } from "@/components/sets";
 import { AddToDialog, ChangesPanel, usePlaylists, warnSkipped, type Playlists } from "@/components/playlists";
 import { ColumnMenu, fmtDuration, rbIds, TrackTable, type Ctx, type Row } from "@/components/track-table";
-import { isTyping, plural, send, useJson } from "@/lib/client";
+import { isTyping, send, useJson } from "@/lib/client";
+import { plural } from "@/lib/utils";
 import { activeFilters, browseParams, parseBrowse, SORTS, type Filters, type Sort } from "@/lib/browse";
 import { describeGlyph, trackGlyph, type Compass } from "@/lib/fingerprint";
 import { folderTrackIds, removeOps, type PlNode, type PlView } from "@/lib/playlists";
-import { DEFAULT_TAG_SETS, effectiveTags } from "@/lib/rekordbox";
+import { effectiveTags } from "@/lib/rekordbox";
 import type { Families, LibraryPage, LibraryTrack, QueueEntry, RekordboxMissing, RekordboxWriteStatus, SimilarResult, TagSets, Views } from "@/lib/types";
 import { closePane, keyAction, loadWorkspace, MAX_PANES, noSelection, openIn, sortRows, STORE, type KeyAction, type Pane, type PaneSource, type Selection, type Workspace } from "@/lib/workspace";
 import { cn } from "@/lib/utils";
@@ -394,7 +395,7 @@ export function LibraryView() {
   const sync = page?.rekordbox;
   const playlist = jobs.playlist?.status === "done" ? (jobs.playlist.result as { path?: string | null }).path : null;
   const rbs = useJson<RekordboxWriteStatus>(sync ? "/api/rekordbox/status" : null, 0, [finished]);
-  const families = sync?.families ?? {};
+  const families = page?.families ?? {};
   const compass = page?.compass;
   /** Opens a library track's sheet by id (?track= on arrival, a Similar title). */
   const openTrack = async (id: string) => {
@@ -457,7 +458,7 @@ export function LibraryView() {
     // A list row outside the DJ folder index (rb:<content id>) has no sheet or audio here.
     openTrack: (t) => { if (!t.id.startsWith("rb:")) { setSelected(t); setOpen(true); } }, openPane,
     play: (t) => !t.id.startsWith("rb:") && (player.isCurrent(t) ? player.toggle() : player.play({ id: t.id, scope: "library", artist: t.artist, title: t.title })),
-    ctx: { families, styles: sync?.tags.style ?? [], energy: (sync?.tagSets ?? DEFAULT_TAG_SETS).energy?.tags ?? [], compass },
+    ctx: { families, styles: sync?.tags.style ?? [], energy: page?.tagSets.energy?.tags ?? [], compass },
   };
 
   /** Drags the border between pane `i` and the next: their widths trade places, the rest stay. */
@@ -688,7 +689,7 @@ export function LibraryView() {
         </div>
       </div>
 
-      <LibraryTrackSheet track={selected} open={open} onOpenChange={setOpen} tags={sync?.tags ?? null} tagSets={sync?.tagSets ?? DEFAULT_TAG_SETS} families={families} onPending={onPending} compass={compass ?? null}
+      <LibraryTrackSheet track={selected} open={open} onOpenChange={setOpen} tags={sync?.tags ?? null} tagSets={page?.tagSets ?? {}} families={families} onPending={onPending} compass={compass ?? null}
         onOpen={(r) => (r.scope === "library" ? openTrack(r.id) : router.push(trackHref(r)))} />
       <AddToDialog pl={pl} trackIds={adding ?? []} open={!!adding} onOpenChange={(o) => !o && setAdding(null)} />
       <NewGigSheet pl={pl} open={gigSheet} onOpenChange={setGigSheet} onCreated={(id) => openPane({ type: "folder", id }, true, true)} />
@@ -721,7 +722,7 @@ export function LibraryTrackSheet({
           <div className="flex items-center gap-4">
             <Fingerprint glyph={trackGlyph(tagsOf(selected), selected.bpm)} compass={compass} size={120} />
             <p className="min-w-0 flex-1 text-sm text-muted-foreground">{describeGlyph(trackGlyph(tagsOf(selected), selected.bpm), compass)}</p>
-            <FingerprintLegend />
+            <FingerprintLegend families={Object.entries(families).map(([name, f]) => ({ name, symbol: f.symbol }))} />
           </div>
         </Section>
       )}

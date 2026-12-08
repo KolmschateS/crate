@@ -151,7 +151,7 @@ export type Release = { id: number; title: string | null; artist: string; styles
 export type RecordItem = {
   artist: string; title: string | null; label: string | null; catno: string | null; year: number | null; formats: string[]; styles: string[]; thumb: string | null; uri: string; folder?: string | null;
 };
-export type WantItem = RecordItem & { id: string; liked: boolean; have: Have; tracks: (ReleaseTrack & { have: Have })[] | null };
+export type WantItem = RecordItem & { id: string; liked: boolean; have: Have; tracks: (ReleaseTrack & { have: Have })[] | null; added?: string | null };
 export type Wantlist = { updatedAt: string | null; username: string | null; items: WantItem[] };
 export type TrackNote = { bpm?: string; key?: string; star?: boolean; tags?: string[] };
 /** `family`/`styles` are the old record-wide fields; the engine moves them onto every track's tags. */

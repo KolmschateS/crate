@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { soulseekQuery } from "@/lib/soulseek";
 import { haveIn, matchKey } from "@/lib/have";
-import { countText, filterWants, haveText } from "@/lib/wantlist";
+import { countText, filterWants, haveText, sortWants } from "@/lib/wantlist";
 import type { Have, WantItem } from "@/lib/types";
 import { L7160, copyTags, parseBpm, conditionText, familyBar, footerText, labelSlots, mainFamily, recordTags, rpmText, sides, trackMarks, vinylGlyph, withoutLegacy } from "@/lib/labels";
 
@@ -186,7 +186,7 @@ describe("wantlist filters", () => {
   const w = (id: string, extra: Partial<WantItem> = {}): WantItem => ({
     id, artist: "A", title: id, label: "L", catno: null, year: 2001, formats: [], styles: [], thumb: null, uri: "", liked: false, have: null, tracks: null, ...extra,
   });
-  const none = { q: "", label: "", year: "", liked: false, missing: false };
+  const none = { q: "", label: "", year: "", style: "", liked: false, missing: false };
   it("keeps releases with any missing track under Not yet in my library", () => {
     const items = [w("all", { have: "library" }), w("part", { have: null }), w("open", { have: "library" })];
     expect(filterWants(items, { ...none, missing: true }, new Set()).map((i) => i.id)).toEqual(["part"]);
@@ -201,6 +201,26 @@ describe("wantlist filters", () => {
     expect(haveText(w("x", { have: "library", tracks: [t("library")] }))).toBe("in library");
     expect(haveText(w("x", { have: "inbox", tracks: [t("inbox")] }))).toBe("in inbox");
     expect(haveText(w("x"))).toBeNull();
+  });
+  it("keeps releases whose styles include the chosen style", () => {
+    const items = [w("deep", { styles: ["Deep House", "House"] }), w("techno", { styles: ["Techno"] })];
+    expect(filterWants(items, { ...none, style: "House" }, new Set()).map((i) => i.id)).toEqual(["deep"]);
+  });
+  it("sorts newest added first with undated releases last", () => {
+    const items = [w("none"), w("old", { added: "2023-01-01T00:00:00-08:00" }), w("new", { added: "2024-06-01T00:00:00-08:00" })];
+    expect(sortWants(items, "added").map((i) => i.id)).toEqual(["new", "old", "none"]);
+  });
+  it("sorts by artist A–Z", () => {
+    const items = [w("b", { artist: "beta" }), w("a", { artist: "Alpha" })];
+    expect(sortWants(items, "artist").map((i) => i.id)).toEqual(["a", "b"]);
+  });
+  it("sorts by year newest first with unknown years last", () => {
+    const items = [w("none", { year: null }), w("old", { year: 1995 }), w("new", { year: 2020 })];
+    expect(sortWants(items, "year").map((i) => i.id)).toEqual(["new", "old", "none"]);
+  });
+  it("sorts by label A–Z", () => {
+    const items = [w("z", { label: "Zeta" }), w("a", { label: "alpha" })];
+    expect(sortWants(items, "label").map((i) => i.id)).toEqual(["a", "z"]);
   });
   it("counts the filtered releases against the total", () => {
     expect(countText(42, 688)).toBe("42 of 688 releases");

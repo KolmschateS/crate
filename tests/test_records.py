@@ -57,7 +57,7 @@ def test_wants_fetches_all_pages_and_keeps_likes(capsys, monkeypatch, home, api)
     api["routes"] = {
         "/oauth/identity": {"username": "dj"},
         "/users/dj/wants": [
-            page("wants", 1, 2, {"id": 1, "basic_information": basic(1, "First EP", year=0)}),
+            page("wants", 1, 2, {"id": 1, "date_added": "2024-03-01T10:00:00-08:00", "basic_information": basic(1, "First EP", year=0)}),
             page("wants", 2, 2, {"id": 2, "basic_information": basic(2, "Second EP")}),
         ],
     }
@@ -85,8 +85,9 @@ def test_wants_fetches_all_pages_and_keeps_likes(capsys, monkeypatch, home, api)
             "styles": ["Deep House"],
             "thumb": "https://i.discogs.com/1.jpg",
             "uri": "https://www.discogs.com/release/1",
+            "added": "2024-03-01T10:00:00-08:00",
         },
-        "2": {**data["items"]["2"], "title": "Second EP", "year": 2001},
+        "2": {**data["items"]["2"], "title": "Second EP", "year": 2001, "added": None},
     }
     assert '"done": 2' in err  # one progress line per page
 

@@ -76,7 +76,10 @@ def sync(path, token, collection):
         }
         releases = read(path.parent / "releases.json", {})
     else:
-        items = {str(r["id"]): item(r["basic_information"]) for r in pages(client, f"/users/{user}/wants", "wants")}
+        items = {
+            str(r["id"]): {**item(r["basic_information"]), "added": r.get("date_added")}
+            for r in pages(client, f"/users/{user}/wants", "wants")
+        }
 
     def fn(data):
         data.update(updatedAt=datetime.now(UTC).isoformat(timespec="seconds"), items=items)

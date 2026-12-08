@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronRight, Copy, Heart, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,7 @@ import { useJobs } from "@/components/jobs";
 import { send, useJson } from "@/lib/client";
 import { soulseekQuery } from "@/lib/soulseek";
 import type { WantItem, Wantlist } from "@/lib/types";
-import { HAVE, countText, filterWants, haveText } from "@/lib/wantlist";
+import { HAVE, WANT_SORTS, type WantSort, countText, filterWants, haveText, sortWants } from "@/lib/wantlist";
 import { cn } from "@/lib/utils";
 
 export async function copyQuery(q: string) {
@@ -103,17 +104,31 @@ function Row({ item, reload, onOpen }: { item: WantItem; reload: () => void; onO
 export function WantlistView() {
   const { jobs, start, finished } = useJobs();
   const { data, reload } = useJson<Wantlist>("/api/wantlist", 0, [finished]);
-  const [q, setQ] = useState("");
-  const [label, setLabel] = useState("");
-  const [year, setYear] = useState("");
-  const [liked, setLiked] = useState(false);
-  const [missing, setMissing] = useState(false);
+  const router = useRouter();
+  const sp = useSearchParams();
+  const q = sp.get("q") ?? "";
+  const label = sp.get("label") ?? "";
+  const year = sp.get("year") ?? "";
+  const style = sp.get("style") ?? "";
+  const liked = sp.has("liked");
+  const missing = sp.has("missing");
+  const sort: WantSort = (sp.get("sort") ?? "") in WANT_SORTS ? (sp.get("sort") as WantSort) : "added";
+  /** Filters and sort live in the URL, like the library: back/forward and links work. */
+  const set = (k: string, v: string | boolean) => {
+    const p = new URLSearchParams(sp.toString());
+    if (v === false || v === "" || (k === "sort" && v === "added")) p.delete(k);
+    else p.set(k, v === true ? "1" : v);
+    router.replace(p.size ? `/wantlist?${p}` : "/wantlist", { scroll: false });
+  };
   const [opened, setOpened] = useState(() => new Set<string>());
   const syncing = jobs.wantlist?.status === "running";
   const items = useMemo(() => data?.items ?? [], [data]);
-  const distinct = (k: "label" | "year") =>
-    Object.fromEntries([...new Set(items.map((i) => i[k]).filter((v) => v != null && v !== ""))].sort().map((v) => [String(v), String(v)]));
-  const shown = useMemo(() => filterWants(items, { q, label, year, liked, missing }, opened), [items, q, label, year, liked, missing, opened]);
+  const distinct = (k: "label" | "year" | "styles") =>
+    Object.fromEntries([...new Set(items.flatMap((i) => i[k]).filter((v) => v != null && v !== ""))].sort().map((v) => [String(v), String(v)]));
+  const shown = useMemo(
+    () => sortWants(filterWants(items, { q, label, year, style, liked, missing }, opened), sort),
+    [items, q, label, year, style, liked, missing, opened, sort],
+  );
 
   if (data && !data.updatedAt) {
     return (
@@ -143,12 +158,14 @@ export function WantlistView() {
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative w-full sm:w-72">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input type="search" aria-label="Search wantlist" placeholder="Search artist, title, label" className="border-transparent bg-muted/50 pl-8 shadow-none" value={q} onChange={(e) => setQ(e.target.value)} />
+          <Input type="search" aria-label="Search wantlist" placeholder="Search artist, title, label" className="border-transparent bg-muted/50 pl-8 shadow-none" value={q} onChange={(e) => set("q", e.target.value)} />
         </div>
-        <FilterSelect label="Label" value={label} onChange={setLabel} items={{ [ALL]: "All labels", ...distinct("label") }} />
-        <FilterSelect label="Year" value={year} onChange={setYear} items={{ [ALL]: "All years", ...distinct("year") }} />
-        <Button variant={liked ? "default" : "outline"} size="sm" aria-pressed={liked} onClick={() => setLiked(!liked)}>Liked only</Button>
-        <Button variant={missing ? "default" : "outline"} size="sm" aria-pressed={missing} onClick={() => setMissing(!missing)}>Not yet in my library</Button>
+        <FilterSelect label="Label" value={label} onChange={(v) => set("label", v)} items={{ [ALL]: "All labels", ...distinct("label") }} />
+        <FilterSelect label="Year" value={year} onChange={(v) => set("year", v)} items={{ [ALL]: "All years", ...distinct("year") }} />
+        <FilterSelect label="Style" value={style} onChange={(v) => set("style", v)} items={{ [ALL]: "All styles", ...distinct("styles") }} />
+        <Button variant={liked ? "default" : "outline"} size="sm" aria-pressed={liked} onClick={() => set("liked", !liked)}>Liked only</Button>
+        <Button variant={missing ? "default" : "outline"} size="sm" aria-pressed={missing} onClick={() => set("missing", !missing)}>Not yet in my library</Button>
+        <FilterSelect label="Sort" value={sort} onChange={(v) => set("sort", v)} items={WANT_SORTS} />
       </div>
       <ul>
         {data && shown.length === 0 && <li className="py-10 text-center text-sm text-muted-foreground">No releases match.</li>}

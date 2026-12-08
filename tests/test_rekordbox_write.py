@@ -1,10 +1,7 @@
-import fcntl
 import json
 import os
 import shutil
 import subprocess
-import threading
-import time
 from datetime import datetime
 from pathlib import Path
 
@@ -297,21 +294,6 @@ def test_queue_cli_merges_from_stdin(cfg, capsys, monkeypatch, tmp_path):
     assert code == 1 and "error" in out
 
 
-def test_queue_waits_for_the_queue_lock(cfg, tmp_path):
-    c = settings.load(cfg)
-    path, _ = rw.files(c)
-    done = []
-    with open(f"{path}.lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        t = threading.Thread(target=lambda: done.append(rw.queue(c, {"1": {"rating": 3}})))
-        t.start()
-        time.sleep(0.3)
-        assert done == []
-    t.join(5)
-    assert done == [{"ok": True, "queued": 1}]
-    assert json.loads(path.read_text()) == {"1": {"rating": 3}}
-
-
 # --- colours -------------------------------------------------------------------------------------------------------
 
 
@@ -580,27 +562,40 @@ def test_session_restores_ownership_when_commit_fails_and_does_not_sync(cfg, fak
     assert synced == []
 
 
-def test_write_drops_written_changes_from_the_queue_under_the_lock(cfg, tmp_path, fake_write):
+def test_write_takes_the_queue_and_keeps_changes_queued_meanwhile(cfg, fake_write):
     _, use = fake_write
     c = settings.load(cfg)
     path, _ = rw.files(c)
     path.write_text(json.dumps({"1": {"rating": 3}}))
-    holding = threading.Event()
-    with open(f"{path}.lock", "w") as lock:
+    during = []
 
-        def commit():  # someone else holds the queue lock and queues track 2 while the write runs
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            holding.set()
+    def commit():  # the DJ queues track 2 while the write runs
+        during.append(json.loads(path.read_text()))
+        rw.queue(c, {"2": {"rating": 1}})
 
-        use(FakeDb(on_commit=commit))
-        t = threading.Thread(target=rw.write, args=(c,))
-        t.start()
-        holding.wait(5)
-        time.sleep(0.3)
-        path.write_text(json.dumps({"1": {"rating": 3}, "2": {"rating": 1}}))
-        fcntl.flock(lock, fcntl.LOCK_UN)
-    t.join(5)
+    use(FakeDb(on_commit=commit))
+    assert rw.write(c)["ok"]
+    assert during == [{}]
     assert json.loads(path.read_text()) == {"2": {"rating": 1}}
+
+
+def test_write_puts_the_queue_back_under_newer_changes_when_the_commit_fails(cfg, fake_write):
+    _, use = fake_write
+    c = settings.load(cfg)
+    path, _ = rw.files(c)
+    path.write_text(json.dumps({"1": {"rating": 3, "myTags": {"add": ["a"], "remove": []}}}))
+
+    def boom():
+        rw.queue(c, {"1": {"myTags": {"add": ["b"]}}, "2": {"rating": 1}})
+        raise RuntimeError("commit failed")
+
+    use(FakeDb(on_commit=boom))
+    with pytest.raises(RuntimeError):
+        rw.write(c)
+    assert json.loads(path.read_text()) == {
+        "1": {"rating": 3, "myTags": {"add": ["a", "b"], "remove": []}},
+        "2": {"rating": 1},
+    }
 
 
 # --- against a copy of the real library ----------------------------------------------------------------------------

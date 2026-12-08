@@ -1,7 +1,6 @@
 """Read-only bridge to Rekordbox: reads a copy of master.db, writes rekordbox.json and Rekordbox XML playlists.
 Never opens, writes or locks anything in the Rekordbox folder or the library (writing lives in rekordbox_write)."""
 
-import json
 import logging
 import os
 import shutil
@@ -11,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
 
-from crate.state import save
+from crate import store
 
 DB_FILES = ("master.db", "master.db-wal", "master.db-shm")
 # Rekordbox's fixed track colour IDs (djmdColor.ID; the user may rename them, the IDs stay).
@@ -144,7 +143,7 @@ def build_xml(tracks, name):
 
 def library_tracks(cfg):
     path = cfg["libraryIndex"]
-    return json.loads(path.read_text())["tracks"] if path.exists() else {}
+    return store.read(path, {"tracks": {}})["tracks"]
 
 
 def sync(cfg):
@@ -158,7 +157,7 @@ def sync(cfg):
     updated = datetime.now(UTC).isoformat(timespec="seconds")
     data = {"updatedAt": updated, "source": str(src), "tracks": tracks, "tags": tags, "playlists": lists}
     data.update(families=cfg["families"], tagSets=cfg["tagSets"])
-    save(index, data)
+    store.write(index, data)
     from crate.rekordbox_write import carry  # rekordbox_write imports this module
 
     return {
@@ -177,7 +176,7 @@ def playlist(cfg, name=None):
         return {"error": "Sync Rekordbox first"}
     now = datetime.now()
     name = name or f"Crate {now:%Y-%m-%d}"
-    todo = not_imported(library_tracks(cfg), json.loads(index.read_text())["tracks"])
+    todo = not_imported(library_tracks(cfg), store.read(index, {})["tracks"])
     if not todo:
         return {"ok": True, "path": None, "count": 0, "name": name}
     out = cfg["rekordboxExport"] / f"crate-{now:%Y%m%d-%H%M%S}.xml"

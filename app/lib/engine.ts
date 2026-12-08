@@ -8,7 +8,7 @@ export const COMMANDS = [
   "rekordbox-write", "rekordbox-restore", "discogs-wants", "discogs-collection", "discogs-release", "wantlist-like", "vinyl-note", "view",
   "bandcamp-cookie", "bandcamp-sync", "bandcamp-download", "analyze", "similar", "suggest", "map", "tagcheck", "tagcheck-ignore", "dupes",
   "audio-status", "import-list", "import-move", "gig-context", "gig-check", "gig-build", "gig-save", "gig-migrate", "playlists-view",
-  "playlist-ops", "playlist-undo", "playlist-redo", "playlist-changes", "playlist-write",
+  "playlist-ops", "playlist-undo", "playlist-redo", "playlist-changes", "playlist-write", "settings-set",
 ] as const;
 export type Command = (typeof COMMANDS)[number];
 

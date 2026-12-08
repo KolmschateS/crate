@@ -148,6 +148,12 @@ const fakes = {
     if (body.answer === "bad") fail("answer not allowed");
     answer(body.kind === "bulk" ? { ok: true, count: body.ids.length } : { ok: true });
   },
+  "settings-set": () => {
+    const { sources, library, quarantine, bandcampFan } = JSON.parse(stdin);
+    const saved = { ...JSON.parse(readFileSync(settings, "utf8")), sources, library, quarantine, ...(bandcampFan !== undefined && { bandcampFan }) };
+    writeFileSync(settings, JSON.stringify(saved));
+    answer(saved);
+  },
 };
 
 if (process.env.FAKE_CRATE_FAIL) {

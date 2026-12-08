@@ -218,6 +218,11 @@ COMMANDS = {
         ),
     ),
     "index": Command("build or refresh the library index (read-only on the library)", run_index),
+    "settings-set": Command(
+        "save the Settings page's sources, library, quarantine and bandcampFan from stdin into the settings file",
+        lambda a: settings.set_page(a.settings, a.body),
+        stdin=True,
+    ),
     "apply-approved": Command("apply the approved and quarantined tracks in the state", run_apply_approved),
     "answer": Command("store the DJ's answer from stdin ({kind, id, answer, edit?, note?})", run_answer, stdin=True),
     "apply": Command(

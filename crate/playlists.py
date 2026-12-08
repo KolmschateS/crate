@@ -5,13 +5,12 @@ positions by an anchor (the sibling or track right before them, falling back to 
 the tree changed in Rekordbox since. An op whose node or track is gone is a conflict: skipped and kept until dismissed.
 Crate's own playlists (rekordbox-owned.json) are locked: they are rebuilt on every write, so ops on them are refused."""
 
-import json
 import re
 from collections import Counter
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from crate.records import update
+from crate.store import read, update
 
 SEP = " › "
 MAX_NAME = 128
@@ -466,8 +465,7 @@ def path(cfg):
 
 
 def load(cfg):
-    p = path(cfg)
-    return {"ops": [], "undone": [], **(json.loads(p.read_text()) if p.exists() else {})}
+    return {"ops": [], "undone": [], **read(path(cfg), {})}
 
 
 def context(cfg):
@@ -475,9 +473,9 @@ def context(cfg):
     index = cfg["rekordboxIndex"]
     if not index.exists():
         return None
-    rb = json.loads(index.read_text())
+    rb = read(index, {})
     owned = index.parent / "rekordbox-owned.json"
-    ids = json.loads(owned.read_text()).get("ids", []) if owned.exists() else []
+    ids = read(owned, {}).get("ids", [])
     return rb.get("playlists", []), rb.get("tracks", {}), set(ids)
 
 

@@ -1,6 +1,7 @@
 import path from "node:path";
 import { paths, readJson, readJsonCached } from "./config";
 import { errorText, parseJson, runCrate } from "./crate";
+import type { Command } from "@/lib/engine";
 import { readIndex, readQueue, readRekordbox, readState } from "./data";
 import { json } from "./http";
 import { libraryTracks } from "./library";
@@ -13,7 +14,7 @@ import type { LibraryIndex, SpectrumMap, SpectrumPoint } from "@/lib/types";
 export const validId = (v: string | null): v is string => !!v && /^[A-Za-z0-9][\w:.-]{0,63}$/.test(v);
 
 /** Runs a read-only engine command and answers with its JSON; the engine's own error message as 400. */
-export async function engineGet(cmd: string, args: string[] = []) {
+export async function engineGet(cmd: Command, args: string[] = []) {
   const r = await runCrate(cmd, { args });
   const out = parseJson(r.stdout);
   if (r.code === 0 && out && !("error" in out)) return json(out);

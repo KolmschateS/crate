@@ -13,6 +13,13 @@ function toEngine(b: Record<string, unknown> | undefined): object | string {
     if (!str(b.id) || !str(b.genre) || (b.genre as string).length > 60) return "body must be {kind: genre, id, genre} with genre at most 60 characters";
     return { kind: b.kind, id: b.id, genre: b.genre };
   }
+  if (b?.kind === "intake") {
+    const tags = b.myTags;
+    if (!str(b.id) || !Array.isArray(tags) || tags.length > 100 || !tags.every((t) => str(t) && t) || !Number.isInteger(b.rating) || (b.rating as number) < 0 || (b.rating as number) > 5) {
+      return "body must be {kind: intake, id, myTags: at most 100 tag names, rating: 0–5}";
+    }
+    return { kind: b.kind, id: b.id, myTags: tags, rating: b.rating };
+  }
   if (b?.kind === "bulk") {
     const ids = b.ids;
     if (!Array.isArray(ids) || !ids.length || ids.length > 1000 || !ids.every(str) || !BULK_ANSWERS.includes(b.answer as string)) {
@@ -21,7 +28,7 @@ function toEngine(b: Record<string, unknown> | undefined): object | string {
     return { kind: b.kind, ids, answer: b.answer };
   }
   if (!b || (b.kind !== "track" && b.kind !== "question") || !str(b.id) || !str(b.answer)) {
-    return "body must be {kind: track|question|genre|bulk, id, answer}";
+    return "body must be {kind: track|question|genre|intake|bulk, id, answer}";
   }
   if ((b.note !== undefined && !str(b.note)) || (b.edit !== undefined && (typeof b.edit !== "object" || b.edit === null))) {
     return "note must be a string and edit an object";

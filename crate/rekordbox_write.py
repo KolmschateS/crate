@@ -1,6 +1,7 @@
 """Writes My Tags, ratings, track colours and Crate's own playlists into Rekordbox's master.db.
 Only while Rekordbox is closed, and always after a backup. Never touches cues, beatgrids, analysis, file paths or
-playlists Crate did not create (except the one-time move of the old `01 Genre` children into `99 Legacy`)."""
+playlists Crate did not create (except the one-time move of the old `01 Genre` children into `99 Legacy`, and the
+playlist changes the user queued in playlist-ops.json)."""
 
 import json
 import os
@@ -12,15 +13,17 @@ from datetime import date, datetime
 from pathlib import Path
 from uuid import uuid4
 
-from crate import rekordbox
-from crate.records import update
-from crate.state import save
+from crate import playlists as plist
+from crate import rekordbox, state, store
+from crate.sort import family_genre
+from crate.vocab import family_of, rivals
 
 BACKUP_FILES = (*rekordbox.DB_FILES, "masterPlaylists6.xml")
 KEEP = 20
 COLOR_IDS = {name: cid for cid, name in rekordbox.COLORS.items()}
 BACKUP_NAME = re.compile(r"master-(\d{8}-\d{6})(?:-\d+)?")
 DAY_DUMP = re.compile(r"(\d{1,2})-(\d{1,2})-(\d{4}) dump")
+CRATES = "04 Crates"
 MAX_MY_TAGS = 128  # Rekordbox's limit (and at most 4 categories, which is why Crate never adds one)
 
 
@@ -53,8 +56,9 @@ def files(cfg):
     return folder / "rekordbox-queue.json", folder / "rekordbox-owned.json"
 
 
-def load(path):
-    return json.loads(path.read_text()) if path.exists() else {}
+def taken_file(queue_file):
+    """The queue a running write took; still there after a commit means that write was killed."""
+    return queue_file.with_name("rekordbox-queue.taken.json")
 
 
 # --- backups -------------------------------------------------------------------------------------------------------
@@ -119,7 +123,8 @@ def status(cfg):
     return {
         "ok": True,
         "running": bool(running(cfg["rekordbox"])),
-        "queued": len(load(queue)),
+        "queued": len(merge_queue(store.read(taken_file(queue), {}), store.read(queue, {}))),
+        "pendingPlaylistOps": len(plist.load(cfg)["ops"]),
         "backups": backups(cfg["rekordboxBackups"]),
     }
 
@@ -177,15 +182,73 @@ def queue(cfg, change):
         data.update(out)
         result.update(ok=True, queued=len(out))
 
-    update(path, fn)
+    store.update(path, fn)
     return result
 
 
+# --- carrying the inbox's My Tags and rating ----------------------------------------------------------------------
+
+
+def open_intake(cfg):
+    """Applied inbox tracks with My Tags or a rating from the DJ that are not carried into the queue yet."""
+    return {
+        i: t
+        for i, t in state.load(cfg["state"])["tracks"].items()
+        if t.get("status") == "applied"
+        and (x := t.get("intake"))
+        and not x.get("carried")
+        and (x["myTags"] or x["rating"])
+    }
+
+
+def waiting(cfg):
+    """How many applied inbox tracks wait for Rekordbox to import them before their tags can be carried."""
+    return len(open_intake(cfg))
+
+
+def carry(cfg, rb):
+    """Queue the intake My Tags and rating of applied tracks Rekordbox has imported (rb: content id -> track), without
+    overwriting Rekordbox: skips tags it has, tags queued for removal, a one-of tag when the track has one of that set
+    and a rating it already has. Marks those tracks carried; returns how many."""
+    by_path = {rekordbox.nfc(t["path"]): cid for cid, t in rb.items() if t["path"]}
+    found = {
+        i: (by_path[p], t["intake"])
+        for i, t in open_intake(cfg).items()
+        if (p := rekordbox.nfc(t.get("path") or "")) in by_path
+    }
+    if not found:
+        return 0
+    queue_file, _ = files(cfg)
+
+    def fn(queue):
+        change = {}
+        for cid, x in found.values():
+            q = queue.get(cid, {})
+            mine = q.get("myTags", {"add": [], "remove": []})
+            have = set(rb[cid]["myTags"]) - set(mine["remove"]) | set(mine["add"])
+            add = []
+            for n in x["myTags"]:
+                if n not in have and n not in mine["remove"] and not have & set(rivals(cfg["tagSets"], n)):
+                    add.append(n)
+                    have.add(n)
+            change[cid] = {"myTags": {"add": add, "remove": []}}
+            if x["rating"] and not rb[cid]["rating"] and "rating" not in q:
+                change[cid]["rating"] = x["rating"]
+        out = merge_queue(queue, change)
+        queue.clear()
+        queue.update(out)
+
+    store.update(queue_file, fn)
+
+    def mark(data):
+        for i in found:
+            data["tracks"][i]["intake"]["carried"] = True
+
+    state.update(cfg["state"], mark)
+    return len(found)
+
+
 # --- pure planning -------------------------------------------------------------------------------------------------
-
-
-def family_of(tags, families):
-    return next((f for f in families if f in tags), None)
 
 
 def canonical(name):
@@ -230,6 +293,20 @@ def plan(tracks, vocab, families, library):
     return out
 
 
+def view_lists(views, cid_of):
+    """Lists for the views marked exportToRekordbox (`04 Crates/<name>`, tracks in view order), as plan() returns them;
+    plus the library ids of their tracks that Rekordbox does not have (cid_of: library id -> content id), once each."""
+    out, missing = [], []
+    for v in views.values():
+        if not v.get("exportToRekordbox"):
+            continue
+        ids = v.get("trackIds", [])
+        missing.extend(dict.fromkeys(i for i in ids if i not in cid_of and i not in missing))
+        if cids := [cid_of[i] for i in ids if i in cid_of]:
+            out.append({"path": [CRATES], "name": v["name"], "ids": cids})
+    return out, missing
+
+
 def deletable(playlists, owned):
     """Owned playlists/folders whose whole subtree is owned, top-most only (deleting a folder deletes its children).
     An owned folder holding a user's playlist is kept."""
@@ -254,17 +331,13 @@ def duplicate_tags(db):
     return sorted(n for n, c in counts.items() if c > 1)
 
 
-def ensure_groups(db, sets):
-    """Add the tag sets' missing tags inside their existing My Tag categories, stored like Rekordbox's own (Attribute
-    0, random numeric ID, uuid4 UUID). Never creates a category, never changes an existing tag, and skips a name
-    already used anywhere. Raises ValueError when a category is missing or the tags would pass MAX_MY_TAGS. Returns
-    how many tags it added."""
-    from pyrekordbox.masterdb.models import DjmdMyTag
-
+def new_tags(db, sets):
+    """The tag sets' tags Rekordbox lacks, as {name: category}; a name already used anywhere counts as there. Raises
+    ValueError when a category is missing or the tags would pass MAX_MY_TAGS."""
     rows = db.get_my_tag().all()
-    groups = {t.Name: t for t in rows if t.ParentID == "root"}
+    groups = {t.Name for t in rows if t.ParentID == "root"}
     names = {t.Name for t in rows if t.ParentID != "root"}
-    todo = {}  # name -> category
+    todo = {}
     for s in sets.values():
         if s["category"] not in groups:
             raise ValueError(f'My Tag category "{s["category"]}" is missing; Crate never adds one (Rekordbox allows 4)')
@@ -273,6 +346,17 @@ def ensure_groups(db, sets):
                 todo.setdefault(name, s["category"])
     if len(names) + len(todo) > MAX_MY_TAGS:
         raise ValueError(f"Adding {len(todo)} tag set tags would pass Rekordbox's limit of {MAX_MY_TAGS} My Tags")
+    return todo
+
+
+def ensure_groups(db, sets):
+    """Add new_tags() inside their existing My Tag categories, stored like Rekordbox's own (Attribute 0, random
+    numeric ID, uuid4 UUID). Never creates a category and never changes an existing tag. Returns how many it added."""
+    from pyrekordbox.masterdb.models import DjmdMyTag
+
+    todo = new_tags(db, sets)
+    rows = db.get_my_tag().all()
+    groups = {t.Name: t for t in rows if t.ParentID == "root"}
     now = datetime.now()
     seqs = {g.ID: max((t.Seq or 0 for t in rows if t.ParentID == g.ID), default=0) for g in groups.values()}
     for name, category in todo.items():
@@ -351,6 +435,25 @@ def apply_colors(db, content, families):
     return n
 
 
+def apply_genres(db, content, families):
+    """Set the genre of each track with a family tag to its families ("House / Techno"), adding a genre row once per
+    new name; tracks without one keep theirs. Returns (tracks changed, genre names added)."""
+    by_id = {str(c.ID): c for c in db.get_content().all()}
+    genres, added, n = {}, [], 0
+    for r in content:
+        name = family_genre(r["MyTags"], families)
+        if not name or r["GenreName"] == name:
+            continue
+        if name not in genres:
+            genres[name] = db.get_genre(Name=name).first()
+            if genres[name] is None:
+                genres[name] = db.add_genre(name)
+                added.append(name)
+        by_id[str(r["ID"])].Genre = genres[name]
+        n += 1
+    return n, added
+
+
 def folder_at(db, path, owned):
     parent = "root"
     for name in path:
@@ -390,6 +493,14 @@ def rebuild(db, wanted, state):
     for pid in deletable(existing, owned):
         db.delete_playlist(db.get_playlist(ID=pid))
     owned &= {p.ID for p in db.get_playlist().all()}
+    created = create(db, wanted, owned)
+    state["ids"] = sorted(owned)
+    return created
+
+
+def create(db, wanted, owned):
+    """Create `wanted` (as plan() returns it) as playlists Crate owns (`owned` is updated); a name a user's list has
+    is skipped. Returns how many were created."""
     content = {str(c.ID): c for c in db.get_content().all()}
     created = 0
     for p in wanted:
@@ -403,56 +514,140 @@ def rebuild(db, wanted, state):
         for cid in p["ids"]:
             db.add_to_playlist(pl, content[cid])
         created += 1
-    state["ids"] = sorted(owned)
     return created
 
 
-def write(cfg):
+def session(cfg, steps, check=None):
+    """The one way Crate changes master.db. Refuses while Rekordbox has the library open or it is missing, and when
+    `check(db)` returns an error message: all before the backup, so a refused write leaves none. Then backs up, runs
+    `steps(db, owned)` (owned: Crate's ownership state, edited in place; returns (result, after)), saves the ownership
+    before the commit (a crash after it must not forget the playlists Crate made) and puts it back if the commit fails.
+    After the commit: `after()` (when given) and a re-sync. Returns {"ok", "backup", **result} or {"error"}."""
     src = cfg["rekordbox"]
     if names := running(src):
         return not_closed(names)
     if not (src / "master.db").exists():
         return {"error": f"Rekordbox library not found: {src / 'master.db'}"}
-    queue_file, owned_file = files(cfg)
-    todo, state, before = load(queue_file), load(owned_file), load(owned_file)
-    name = backup(src, cfg["rekordboxBackups"], owned_file)
-    db = rekordbox.open_db(src / "master.db")
+    _, owned_file = files(cfg)
+    owned, before = store.read(owned_file, {}), store.read(owned_file, {})
+    db = rekordbox.open_db(src / "master.db")  # only read until the backup is taken
     try:
-        if dupes := duplicate_tags(db):
-            return {"error": f"My Tag names must be unique across groups; duplicated: {', '.join(dupes)}"}
+        if check and (error := check(db)):
+            return {"error": error}
+        name = backup(src, cfg["rekordboxBackups"], owned_file)
+        result, after = steps(db, owned)
+        store.write(owned_file, owned)
         try:
-            new_tags = ensure_groups(db, cfg["tagSets"])
-        except ValueError as e:
-            return {"error": str(e)}
+            db.commit()  # pyrekordbox refuses this itself while Rekordbox runs
+        except BaseException:
+            store.write(owned_file, before)
+            raise
+    finally:
+        db.close()
+    if after:
+        after()
+    rekordbox.sync(cfg)
+    return {"ok": True, "backup": name, **result}
+
+
+def tag_error(db, sets):
+    """Why the My Tags refuse a write: a name used in two groups (the queue names tags without their group), a
+    missing tag set category or too many tags."""
+    if dupes := duplicate_tags(db):
+        return f"My Tag names must be unique across groups; duplicated: {', '.join(dupes)}"
+    try:
+        new_tags(db, sets)
+    except ValueError as e:
+        return str(e)
+
+
+def write(cfg):
+    """Writes the queue, colours, the queued playlist changes and Crate's playlists (with the views marked
+    exportToRekordbox). Gigs are ordinary playlists now: they reach Rekordbox as queued playlist changes."""
+    queue_file, _ = files(cfg)
+    pending = plist.load(cfg)["ops"]
+    views = store.read(cfg["state"].parent / "views.json", {}).get("views", {})
+    taken, todo, committed = taken_file(queue_file), {}, []
+
+    def take(queue):
+        """Under the queue's lock: a killed write's leftover first (newer edits on top), then the whole queue moves to
+        the taken file, so changes queued while this write runs wait for the next one and a kill loses nothing.
+        Re-applying an edit a killed write already committed is harmless: tags and ratings are idempotent."""
+        todo.update(merge_queue(store.read(taken, {}), queue))
+        store.write(taken, todo)
+        queue.clear()
+
+    def put_back(queue):  # the write failed: the taken changes go back, under the ones queued since
+        merged = merge_queue(todo, queue)
+        queue.clear()
+        queue.update(merged)
+
+    def steps(db, owned):
+        store.update(queue_file, take)
+        owned.pop("sets", None)  # set exports ended: crate/gig.py migrate() handed those folders to the user
+        new = ensure_groups(db, cfg["tagSets"])
         duplicates = dedupe(db)
         tags, ratings = apply_queue(db, todo)
         content = rekordbox.rows(db)
         colors = apply_colors(db, content, cfg["families"])
+        genres, new_genres = apply_genres(db, content, cfg["families"]) if cfg["writeGenre"] else (0, [])
         tracks = {str(r["ID"]): rekordbox.track(r) for r in content}
+        ops = plist.write_ops(db, pending, set(owned.get("ids", [])))  # never touches Crate's own lists
         wanted = plan(tracks, rekordbox.vocabulary(db), cfg["families"], cfg["library"])
-        playlists = rebuild(db, wanted, state)
-        save(owned_file, state)  # before the commit: a crash after it must not forget the playlists Crate made
-        try:
-            db.commit()  # pyrekordbox refuses this itself while Rekordbox runs
-        except BaseException:
-            save(owned_file, before)
-            raise
-    finally:
-        db.close()
+        library = rekordbox.library_tracks(cfg)
+        crates, missing = view_lists(views, content_ids(tracks, library))
+        playlists = rebuild(db, wanted + crates, owned)
 
-    def done(left):  # keep changes queued while this write ran
-        for cid in [c for c, v in left.items() if todo.get(c) == v]:
-            del left[cid]
+        result = {
+            "playlistOps": len(ops["applied"]),
+            "playlistConflicts": ops["conflicts"],
+            "tags": tags,
+            "ratings": ratings,
+            "colors": colors,
+            "genres": genres,
+            "newGenres": new_genres,
+            "playlists": playlists,
+            "newTags": new,
+            "duplicates": duplicates,
+            "notInRekordbox": not_in_rekordbox(missing, library),
+        }
 
-    update(queue_file, done)
-    rekordbox.sync(cfg)
-    return {
-        "ok": True,
-        "backup": name,
-        "tags": tags,
-        "ratings": ratings,
-        "colors": colors,
-        "playlists": playlists,
-        "newTags": new_tags,
-        "duplicates": duplicates,
-    }
+        def after():
+            committed.append(True)  # session only calls this after a successful commit
+            taken.unlink(missing_ok=True)
+            plist.written(cfg, ops)
+
+        return result, after
+
+    try:
+        out = session(cfg, steps, check=lambda db: tag_error(db, cfg["tagSets"]))
+    except BaseException:
+        if todo and not committed:
+            store.update(queue_file, put_back)
+        taken.unlink(missing_ok=True)
+        raise
+    if out.get("ok"):
+        out["waitingForImport"] = waiting(cfg)  # after the re-sync, which carries what Rekordbox imported
+    return out
+
+
+def content_ids(tracks, library):
+    """Library id -> Rekordbox content id, by path (tracks: content id -> rekordbox.track())."""
+    by_path = {rekordbox.nfc(t["path"]): cid for cid, t in tracks.items() if t["path"]}
+    return {i: by_path[p] for i, t in library.items() if (p := rekordbox.nfc(t.get("path") or "")) in by_path}
+
+
+def playlist_write(cfg):
+    """Writes only the queued playlist changes (no tags, ratings, colours, genres or Crate's playlists), with the same
+    session as write()."""
+    pending = plist.load(cfg)["ops"]
+
+    def steps(db, owned):
+        ops = plist.write_ops(db, pending, set(owned.get("ids", [])))
+        return {"applied": len(ops["applied"]), "conflicts": ops["conflicts"]}, lambda: plist.written(cfg, ops)
+
+    return session(cfg, steps)
+
+
+def not_in_rekordbox(missing, library):
+    return [{"id": i, **{k: library.get(i, {}).get(k) for k in ("artist", "title")}} for i in missing]

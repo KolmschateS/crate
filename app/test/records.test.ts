@@ -3,7 +3,7 @@ import { soulseekQuery } from "@/lib/soulseek";
 import { haveIn, matchKey } from "@/lib/have";
 import { countText, filterWants, haveText } from "@/lib/wantlist";
 import type { Have, WantItem } from "@/lib/types";
-import { L7160, camelot, copyTags, parseBpm, conditionText, familyBar, footerText, labelSlots, mainFamily, recordTags, rpmText, sides, trackMarks, vinylGlyph, withoutLegacy } from "@/lib/labels";
+import { L7160, copyTags, parseBpm, conditionText, familyBar, footerText, labelSlots, mainFamily, recordTags, rpmText, sides, trackMarks, vinylGlyph, withoutLegacy } from "@/lib/labels";
 
 describe("soulseekQuery", () => {
   it("joins artist and album title", () => {
@@ -168,23 +168,6 @@ describe("vinyl BPM and key", () => {
   });
   it("rejects other BPMs", () => {
     for (const b of ["59.9", "200.1", "12x", "124.55", "abc", "1e2", "-90", "."]) expect(parseBpm(b)).toBeNull();
-  });
-  it("normalises Camelot and standard notation to Camelot", () => {
-    expect(camelot("8a")).toBe("8A");
-    expect(camelot("12B")).toBe("12B");
-    expect(camelot("Am")).toBe("8A");
-    expect(camelot("F#m")).toBe("11A");
-    expect(camelot("Db")).toBe("3B");
-    expect(camelot("C")).toBe("8B");
-    expect(camelot("Ebm")).toBe("2A");
-    expect(camelot("A minor")).toBe("8A");
-    expect(camelot("Amin")).toBe("8A");
-    expect(camelot("C major")).toBe("8B");
-    expect(camelot("Dbmaj")).toBe("3B");
-    expect(camelot("")).toBe("");
-  });
-  it("rejects other keys", () => {
-    for (const k of ["13A", "0B", "H", "8C", "Amm", "xx"]) expect(camelot(k)).toBeNull();
   });
 });
 

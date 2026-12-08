@@ -4,12 +4,14 @@ bandcamp.com and never printed."""
 
 import html
 import json
+import os
 import re
 import shutil
 import sys
 import unicodedata
 import urllib.error
 import zipfile
+import zlib
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -19,7 +21,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from crate.discogs import norm
 from crate.sort import safe, unique
-from crate.state import save
+from crate.store import read, write
 
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 API = "https://bandcamp.com/api/fancollection/1/collection_items"
@@ -33,6 +35,9 @@ FORMAT = "aiff-lossless"
 NO_COOKIE = "Add your Bandcamp cookie in Settings"
 EXPIRED = "Your Bandcamp cookie has expired: paste a fresh one in Settings"
 FAILED = (OSError, ValueError, KeyError, TypeError)  # OSError covers URLError and timeouts
+KEEP = {".aiff", ".aif", ".flac", ".wav", ".mp3", ".m4a", ".ogg", ".opus", ".jpg", ".png"}  # what a zip gives up
+MAX_UNZIP = 4 << 30  # bytes unpacked per zip
+TRASH = Path.home() / ".Trash"
 
 
 class BandcampError(Exception):
@@ -41,6 +46,10 @@ class BandcampError(Exception):
 
 class Expired(BandcampError):
     pass
+
+
+# corrupt, truncated, encrypted (RuntimeError), unsupported compression, too big or unreadable
+UNZIP_FAILED = (BandcampError, zipfile.BadZipFile, OSError, EOFError, RuntimeError, NotImplementedError, zlib.error)
 
 
 def cookie_path(settings_path):
@@ -126,7 +135,7 @@ def keys(artist, title):
 
 def library_keys(cfg):
     path = cfg["libraryIndex"]
-    tracks = json.loads(path.read_text())["tracks"] if path.exists() else {}
+    tracks = read(path, {"tracks": {}})["tracks"]
     return {(nk(t.get("artist")), nk(t.get("title"))) for t in tracks.values()}
 
 
@@ -145,7 +154,7 @@ def album_tracks(client, it):
 
 
 def load(path):
-    data = json.loads(path.read_text()) if path.exists() else {}
+    data = read(path, {})
     return {"items": data.get("items") or {}, "downloads": data.get("downloads") or {}}
 
 
@@ -202,7 +211,7 @@ def sync(cfg, cookie=None):
     except FAILED:
         return {"error": "Bandcamp request failed"}
     updated = datetime.now(UTC).isoformat(timespec="seconds")
-    save(path, {"updatedAt": updated, "fan": fan, "items": items, "downloads": old["downloads"]})
+    write(path, {"updatedAt": updated, "fan": fan, "items": items, "downloads": old["downloads"]})
     if cookie and items and not links:
         return {"error": EXPIRED}
     counts = [v["status"] for v in items.values()]
@@ -251,13 +260,56 @@ def fetch(client, key, it, root):
         part.replace(folder / f"{folder.name}.aiff")
         return folder
     with zipfile.ZipFile(part) as z:
-        for m in z.infolist():
-            name = safe(Path(m.filename).name)  # flat, never outside the folder
-            if name and not m.is_dir():
-                with z.open(m) as src, open(unique(folder / name), "wb") as dst:
-                    shutil.copyfileobj(src, dst)
+        extract(z, folder)
     part.unlink()
     return folder
+
+
+def extract(z, folder):
+    """Audio and artwork from zip `z`, flat into `folder` (never outside it); hidden files, __MACOSX and anything else
+    stay behind. Returns the files written."""
+    keep = []
+    for m in z.infolist():
+        p = Path(m.filename)
+        name = safe(p.name)
+        hidden = p.name.startswith(".") or "__MACOSX" in p.parts
+        if name and not m.is_dir() and not hidden and Path(name).suffix.lower() in KEEP:
+            keep.append((m, name))
+    if not keep:
+        raise BandcampError("No audio in zip")
+    if sum(m.file_size for m, _ in keep) > MAX_UNZIP:
+        raise BandcampError(f"Zip unpacks to more than {MAX_UNZIP >> 30} GiB")
+    folder.mkdir(parents=True, exist_ok=True)
+    written = []
+    for m, name in keep:
+        with z.open(m) as src, open(dest := unique(folder / name), "wb") as dst:
+            shutil.copyfileobj(src, dst)
+        written.append(dest)
+    return written
+
+
+def unzip(roots):
+    """Unpacks every zip under `roots` (hidden folders skipped) into a folder beside it, then moves the zip to the
+    Trash. A zip that fails stays where it is, without a half-filled folder."""
+    zips = [
+        p for r in roots for p in sorted(r.rglob("*.zip")) if not any(s.startswith(".") for s in p.relative_to(r).parts)
+    ]
+    done, errors = 0, []
+    for i, path in enumerate(zips, 1):
+        folder = unique(path.with_suffix(""))
+        try:
+            with zipfile.ZipFile(path) as z:
+                files = extract(z, folder)
+            mtime = path.stat().st_mtime  # scan skips files younger than 30 s; these are as old as the download
+            for f in files:
+                os.utime(f, (mtime, mtime))
+            shutil.move(path, unique(TRASH / path.name))
+            done += 1
+        except UNZIP_FAILED as e:  # a bad zip must not stop the scan
+            shutil.rmtree(folder, ignore_errors=True)
+            errors.append({"file": str(path), "error": str(e) or type(e).__name__})
+        progress(i, len(zips), path.name)
+    return {"unzipped": done, "zipErrors": errors}
 
 
 def download(cfg, cookie, key=None):
@@ -265,7 +317,7 @@ def download(cfg, cookie, key=None):
     if "error" in out:
         return out
     path = index_path(cfg)
-    data = json.loads(path.read_text())
+    data = read(path, {})
     if key is not None and key not in data["items"]:
         return {"error": f"Unknown Bandcamp purchase: {key}"}
     todo = [key] if key else [k for k, v in data["items"].items() if v["status"] == "missing"]
@@ -284,7 +336,7 @@ def download(cfg, cookie, key=None):
             data["downloads"][k] = {"at": datetime.now(UTC).isoformat(timespec="seconds"), "folder": str(folder)}
             if it["status"] == "missing":
                 it["status"] = "downloaded"
-            save(path, data)
+            write(path, data)
             done += 1
         progress(i, len(todo), f"{it['artist']} - {it['title']}")
     return {"downloaded": done, "failed": failed}

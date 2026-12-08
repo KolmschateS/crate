@@ -1,23 +1,13 @@
 """Discogs wantlist, record collection and release tracklists, cached as JSON next to the state.
 Read-only on Discogs: likes and vinyl notes are stored locally only and survive every re-sync."""
 
-import fcntl
 import json
 import sys
 import urllib.error
 from datetime import UTC, datetime
 
 from crate.discogs import Client, clean, credited
-from crate.state import save
-
-
-def update(path, fn):
-    """Read, change with fn(data) and write under a flock, so a sync never drops a like or note saved meanwhile."""
-    with open(f"{path}.lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        data = json.loads(path.read_text()) if path.exists() else {}
-        fn(data)
-        save(path, data)
+from crate.store import read, update
 
 
 def item(info):
@@ -84,8 +74,7 @@ def sync(path, token, collection):
             str(r["id"]): {**item(r["basic_information"]), "folder": names.get(r.get("folder_id")), **graded(r, fields)}
             for r in rows
         }
-        releases = path.parent / "releases.json"
-        releases = json.loads(releases.read_text()) if releases.exists() else {}
+        releases = read(path.parent / "releases.json", {})
     else:
         items = {str(r["id"]): item(r["basic_information"]) for r in pages(client, f"/users/{user}/wants", "wants")}
 
@@ -119,10 +108,17 @@ def release(path, token, rid):
         for t in r.get("tracklist") or []
         if t.get("type_", "track") == "track"
     ]
-    out = {"id": r["id"], "title": r.get("title"), "artist": artist, "styles": r.get("styles") or [], "tracks": tracks}
+    out = {
+        "id": r["id"],
+        "title": r.get("title"),
+        "artist": artist,
+        "styles": r.get("styles") or [],
+        "thumb": r.get("thumb") or None,
+        "tracks": tracks,
+    }
     update(path, lambda data: data.update({str(r["id"]): out}))
     if (vinyl := path.parent / "vinyl.json").exists():
-        update(vinyl, lambda data: migrate(data.get("notes", {}), json.loads(path.read_text())))
+        update(vinyl, lambda data: migrate(data.get("notes", {}), read(path, {})))
     return out
 
 

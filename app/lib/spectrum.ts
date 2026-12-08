@@ -1,7 +1,6 @@
 import { COLOR_HEX } from "@/lib/rekordbox";
 import { trackGlyph } from "@/lib/fingerprint";
-import { camelot } from "@/lib/labels";
-import type { Families } from "@/lib/types";
+import type { Families, QueueEntry } from "@/lib/types";
 
 /** Zoom `k` and pan (`x`, `y`, CSS pixels): screen = canvas position × k + pan. */
 export type View = { k: number; x: number; y: number };
@@ -69,10 +68,10 @@ export function colourBy(p: { tags: string[]; bpm?: number | string | null }, by
   return [ramp(by === "bpm" ? (v - lo) / Math.max(1, hi - lo) : (v - 1) / 4), 0.9];
 }
 
-/** "124 BPM · 8A · e4" for the hover. */
+/** "124 BPM · 8A · e4" for the hover (`key` is Camelot where known). */
 export const pointInfo = (p: { tags: string[]; bpm?: number | string | null; key?: string | null }) => {
   const e = energyOf(p.tags), bpm = bpmOf(p.bpm);
-  return [bpm && `${+bpm.toFixed(1)} BPM`, camelot(p.key ?? "") || p.key, e && `e${e}`].filter(Boolean).join(" · ");
+  return [bpm && `${+bpm.toFixed(1)} BPM`, p.key, e && `e${e}`].filter(Boolean).join(" · ");
 };
 
 /** Whether the point's BPM lies within min–max (inputs as typed; an empty end is open). */
@@ -80,4 +79,103 @@ export function inBpm(p: { bpm?: number | string | null }, min: string, max: str
   if (!min && !max) return true;
   const b = bpmOf(p.bpm);
   return b != null && (!min || b >= Number(min)) && (!max || b <= Number(max));
+}
+
+/** The 3D camera: turn around the vertical axis, tilt (0 looks straight down, π/2 from the side) and zoom; `ox`/`oy`
+ * shift the picture (pixels at k = 1, growing with k) so a fitted cloud stays centred. */
+export type Cam = { yaw: number; pitch: number; k: number; ox?: number; oy?: number };
+export type ZBy = "bpm" | "energy" | "rating";
+const HEIGHT = 0.6, DIST = 3;
+
+/** [x, y, depth] of a 0..1 point at height z (0..1) in a w×h canvas; a larger depth is nearer the viewer. */
+export function project(p: XY, z: number, c: Cam, w: number, h: number): [number, number, number] {
+  const [wx, wy, wz] = [p.x - 0.5, p.y - 0.5, z * HEIGHT];
+  const rx = wx * Math.cos(c.yaw) - wy * Math.sin(c.yaw);
+  const ry = wx * Math.sin(c.yaw) + wy * Math.cos(c.yaw);
+  const d = ry * Math.sin(c.pitch) + wz * Math.cos(c.pitch);
+  const s = (Math.min(w, h) * 0.6 * c.k * DIST) / (DIST - d);
+  return [w / 2 + rx * s + (c.ox ?? 0) * c.k, h / 2 + (ry * Math.cos(c.pitch) - wz * Math.sin(c.pitch)) * s + (c.oy ?? 0) * c.k, d];
+}
+
+/** The points on screen, far to near (draw in this order); an unknown height sits on the floor. `f` grows with nearness. */
+export function projectAll<T extends XY>(points: T[], z: (p: T) => number | null, c: Cam, w: number, h: number) {
+  return points
+    .map((p) => {
+      const [x, y, d] = project(p, z(p) ?? 0, c, w, h);
+      return { p, x, y, d, f: DIST / (DIST - d) };
+    })
+    .sort((a, b) => a.d - b.d);
+}
+
+/** `c` centred on the points and zoomed so they span `fill` of the canvas on its tighter side. */
+export function fitCam<T extends XY>(points: T[], z: (p: T) => number | null, c: Cam, w: number, h: number, fill = 0.85): Cam {
+  if (!points.length) return c;
+  const one = { ...c, k: 1, ox: 0, oy: 0 };
+  const xy = points.map((p) => project(p, z(p) ?? 0, one, w, h));
+  const [x0, x1] = [Math.min(...xy.map((q) => q[0])), Math.max(...xy.map((q) => q[0]))];
+  const [y0, y1] = [Math.min(...xy.map((q) => q[1])), Math.max(...xy.map((q) => q[1]))];
+  const k = Math.min(8, Math.max(0.5, fill / Math.max((x1 - x0) / w, (y1 - y0) / h, 1e-6)));
+  return { ...c, k, ox: w / 2 - (x0 + x1) / 2, oy: h / 2 - (y0 + y1) / 2 };
+}
+
+/** Label spots (lx, ly) for circles of radius `r` at (x, y): on the spot when free, else the nearest free place around
+ * it, so no two labels overlap. */
+export function spreadLabels<T extends { x: number; y: number }>(stops: T[], r: number) {
+  const placed: (T & { lx: number; ly: number })[] = [];
+  const free = (x: number, y: number) => placed.every((q) => Math.hypot(q.lx - x, q.ly - y) >= 2 * r);
+  for (const s of stops) {
+    let spot: [number, number] = [s.x, s.y];
+    // shortcut: rings of 12 candidates, O(n²) per set; fine for a set's few dozen stops.
+    search: for (let ring = 1; !free(...spot) && ring <= 20; ring++)
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * 2 * Math.PI, d = ring * r;
+        if (free(s.x + d * Math.cos(a), s.y + d * Math.sin(a))) {
+          spot = [s.x + d * Math.cos(a), s.y + d * Math.sin(a)];
+          break search;
+        }
+      }
+    placed.push({ ...s, lx: spot[0], ly: spot[1] });
+  }
+  return placed;
+}
+
+/** The projected point closest to (cx, cy) within `r` pixels, the nearer one on a tie; or null. */
+export function pick<T extends { x: number; y: number }>(projected: T[], cx: number, cy: number, r = 6): T | null {
+  let best: T | null = null, bestD = r * r;
+  for (const q of projected) {
+    const d = (q.x - cx) ** 2 + (q.y - cy) ** 2;
+    if (d <= bestD) [best, bestD] = [q, d];
+  }
+  return best;
+}
+
+/** Height 0..1: BPM over `range` (clamped), energy e1–e5 or rating ★1–★5 (a queued one first); null when unknown. */
+export function zOf(p: { tags: string[]; bpm?: number | string | null; rating?: number; pending?: QueueEntry }, by: ZBy, [lo, hi] = [100, 150]) {
+  if (by === "bpm") {
+    const b = bpmOf(p.bpm);
+    return b == null ? null : Math.min(1, Math.max(0, (b - lo) / Math.max(1, hi - lo)));
+  }
+  const v = by === "energy" ? energyOf(p.tags) : p.pending?.rating ?? p.rating;
+  return v ? (v - 1) / 4 : null;
+}
+
+/** [height, label] ticks for the height axis. */
+export function zTicks(by: ZBy, [lo, hi] = [100, 150]): [number, string][] {
+  if (by !== "bpm") return [0, 1, 2, 3, 4].map((i) => [i / 4, by === "energy" ? `e${i + 1}` : `★${i + 1}`]);
+  const step = hi - lo > 80 ? 20 : 10;
+  const out: [number, string][] = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) out.push([(v - lo) / Math.max(1, hi - lo), String(v)]);
+  return out;
+}
+
+/** A set's tracks (in play order) on the map, numbered by place in the set; those not on it skipped. */
+export function setLine<T extends { id: string }>(tracks: { id: string }[], points: T[]) {
+  const byId = new Map(points.map((p) => [p.id, p]));
+  const stops: { n: number; p: T }[] = [], skipped: { n: number; id: string }[] = [];
+  tracks.forEach((t, i) => {
+    const p = byId.get(t.id);
+    if (p) stops.push({ n: i + 1, p });
+    else skipped.push({ n: i + 1, id: t.id });
+  });
+  return { stops, skipped };
 }

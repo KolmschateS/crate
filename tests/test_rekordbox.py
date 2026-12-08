@@ -1,9 +1,11 @@
 import json
+import shutil
 import unicodedata
 import xml.etree.ElementTree as ET
 
 from crate import rekordbox
 from crate.cli import main
+from tests.test_rekordbox_write import SNAPSHOT, needs_snapshot
 
 NFC = unicodedata.normalize("NFC", "/m/Beyoncé.aiff")
 NFD = unicodedata.normalize("NFD", "/m/Beyoncé.aiff")
@@ -109,15 +111,20 @@ def test_sync_writes_index_and_counts(tmp_path, capsys, monkeypatch):
     rows = [
         dict(zip(keys, r))
         for r in [
-            (1, NFD, "T", "A", 12800, "8A", None, 3, "7", "2026-12-04"),
+            (1, NFD, "T", "A", 12800, "1m", None, 3, "7", "2026-12-04"),
             (2, str(song), None, None, 0, None, "", 0, "0", None),
             (3, "/m/a.aiff", None, None, 0, None, None, 0, None, None),
         ]
     ]
     rows[0]["MyTags"] = ["techno", "deep"]
+    rows[0]["updated"] = "2026-12-05T10:00:00"
     rows[1]["MyTags"] = rows[2]["MyTags"] = []
     tags = {"family": ["techno"], "style": ["deep"]}
-    monkeypatch.setattr(rekordbox, "read", lambda db: (rows, tags) if db.parent.name == "rekordbox-snapshot" else [])
+    lists = [{"id": "9", "name": "00 Inbox", "parentId": "root", "kind": "list", "seq": 1, "trackIds": ["1"]}]
+    fake = {None: (rows, tags), rekordbox.playlists: lists}
+    monkeypatch.setattr(
+        rekordbox, "read", lambda db, fn=None: fake[fn] if db.parent.name == "rekordbox-snapshot" else []
+    )
     code, out = run(capsys, "rekordbox-sync", "--settings", settings)
     assert code == 0
     assert {k: out[k] for k in ("ok", "tracks", "missing", "notImported")} == {
@@ -129,6 +136,7 @@ def test_sync_writes_index_and_counts(tmp_path, capsys, monkeypatch):
     data = json.loads((tmp_path / "crate" / "rekordbox.json").read_text())
     assert data["source"] == str(tmp_path / "pioneer")
     assert data["tags"] == tags
+    assert data["playlists"] == lists
     assert data["families"]["techno"] == {"color": "Blue", "symbol": "●"}
     assert data["tagSets"]["energy"] == {"category": "use", "tags": ["e1", "e2", "e3", "e4", "e5"], "oneOf": True}
     assert data["tracks"]["1"] == {
@@ -136,17 +144,20 @@ def test_sync_writes_index_and_counts(tmp_path, capsys, monkeypatch):
         "title": "T",
         "artist": "A",
         "bpm": 128.0,
-        "key": "8A",
+        "key": "1m",
+        "camelot": "8A",
         "genre": None,
         "rating": 3,
         "exists": False,
         "myTags": ["techno", "deep"],
         "color": "Blue",
         "added": "2026-12-04",
+        "updated": "2026-12-05T10:00:00",
     }
     assert data["tracks"]["2"]["bpm"] is None and data["tracks"]["2"]["exists"] is True
     assert data["tracks"]["2"]["genre"] is None and data["tracks"]["2"]["color"] is None
     assert data["tracks"]["3"]["color"] is None and data["tracks"]["3"]["added"] is None
+    assert data["tracks"]["3"]["updated"] is None and data["tracks"]["3"]["camelot"] is None
 
 
 def test_sync_without_master_db_is_an_error(tmp_path, capsys):
@@ -159,3 +170,29 @@ def test_track_lists_each_my_tag_once():
     row = {"FolderPath": "/m/x.aiff", "Title": None, "ArtistName": None, "BPM": 0, "KeyName": None, "GenreName": None}
     row.update(Rating=0, ColorID=None, added=None, MyTags=["house", "deep", "house"])
     assert rekordbox.track(row)["myTags"] == ["house", "deep"]
+
+
+@needs_snapshot
+def test_read_exports_the_playlist_tree_from_a_copy(tmp_path):
+    for name in rekordbox.DB_FILES:
+        if (SNAPSHOT.parent / name).exists():
+            shutil.copyfile(SNAPSHOT.parent / name, tmp_path / name)
+    lists = rekordbox.read(tmp_path / "master.db", rekordbox.playlists)
+    by_id = {p["id"]: p for p in lists}
+    assert all(set(p) == {"id", "name", "parentId", "kind", "seq", "trackIds"} for p in lists)
+    assert {p["kind"] for p in lists} <= {"folder", "list", "smart"}
+    assert all(p["parentId"] == "root" or p["parentId"] in by_id for p in lists)
+    assert all(p["trackIds"] == [] for p in lists if p["kind"] != "list")
+    assert any(p["kind"] == "smart" for p in lists), "the snapshot has a smart list"
+    db = rekordbox.open_db(tmp_path / "master.db")
+    try:
+        songs = {}
+        for s in db.get_playlist_songs().all():
+            songs.setdefault(s.PlaylistID, set()).add(str(s.ContentID))
+    finally:
+        db.close()
+    full = [p for p in lists if p["kind"] == "list" and p["trackIds"]]
+    assert full and all(set(p["trackIds"]) == songs[p["id"]] for p in full)
+    rows, _ = rekordbox.read(tmp_path / "master.db")
+    assert any(r["updated"] for r in rows) and all(r["updated"] is None or r["updated"][4] == "-" for r in rows)
+    assert all(isinstance(t, str) for p in full for t in p["trackIds"])

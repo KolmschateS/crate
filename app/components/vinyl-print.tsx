@@ -7,7 +7,8 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Fingerprint } from "@/components/fingerprint";
 import { VinylLabel } from "@/components/vinyl-label";
-import { plural, useJson } from "@/lib/client";
+import { useJson } from "@/lib/client";
+import { plural } from "@/lib/utils";
 import { trackGlyph, type Compass } from "@/lib/fingerprint";
 import { labelSlots } from "@/lib/labels";
 import { usePrintQueue, useStored } from "@/lib/print-queue";
@@ -16,6 +17,9 @@ import { cn } from "@/lib/utils";
 
 const VARIANTS: [string, string[], number?][] = [
   ["pure techno", ["techno"], 130],
+  ["pure house", ["house"], 122],
+  ["pure electro", ["electro"], 128],
+  ["pure trance", ["trance"], 138],
   ["dub techno", ["techno", "dub", "e3"], 124],
   ["dub house", ["house", "dub", "e2"], 120],
   ["house × techno", ["house", "techno", "e4"], 126],

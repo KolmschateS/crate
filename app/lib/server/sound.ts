@@ -1,11 +1,12 @@
 import path from "node:path";
 import { paths, readJson, readJsonCached } from "./config";
 import { errorText, parseJson, runCrate } from "./crate";
+import type { Command } from "@/lib/engine";
 import { readIndex, readQueue, readRekordbox, readState } from "./data";
 import { json } from "./http";
 import { libraryTracks } from "./library";
 import { readVinyl } from "./records";
-import { DEFAULT_FAMILIES } from "@/lib/families";
+import { readVocab } from "./vocab";
 import { effectiveTags } from "@/lib/rekordbox";
 import type { LibraryIndex, SpectrumMap, SpectrumPoint } from "@/lib/types";
 
@@ -13,7 +14,7 @@ import type { LibraryIndex, SpectrumMap, SpectrumPoint } from "@/lib/types";
 export const validId = (v: string | null): v is string => !!v && /^[A-Za-z0-9][\w:.-]{0,63}$/.test(v);
 
 /** Runs a read-only engine command and answers with its JSON; the engine's own error message as 400. */
-export async function engineGet(cmd: string, args: string[] = []) {
+export async function engineGet(cmd: Command, args: string[] = []) {
   const r = await runCrate(cmd, { args });
   const out = parseJson(r.stdout);
   if (r.code === 0 && out && !("error" in out)) return json(out);
@@ -31,7 +32,7 @@ type Info = Omit<SpectrumPoint, "id" | "x" | "y">;
 export async function readMap(mode: SpectrumMap["mode"]): Promise<SpectrumMap> {
   const cache = await readJsonCached<{ points?: { id: string; x: number; y: number }[] }>(path.join(path.dirname((await paths()).state), `map-${mode}.json`));
   const [index, state, rb, queue, vinyl] = await Promise.all([readIndex(), readState(), readRekordbox(), readQueue(), readVinyl()]);
-  const families = rb?.families ?? DEFAULT_FAMILIES;
+  const { families } = await readVocab();
   const familiesOf = (tags: string[]) => Object.keys(families).filter((f) => tags.includes(f));
   const info = new Map<string, Info>();
   for (const [scope, idx] of [["library", index], ["inbox", { tracks: state.tracks } as LibraryIndex]] as const) {
@@ -39,7 +40,7 @@ export async function readMap(mode: SpectrumMap["mode"]): Promise<SpectrumMap> {
       if (info.has(t.id)) continue;
       const tags = effectiveTags(t.myTags ?? [], t.pending);
       const inRb = t.rbId ? { rbId: t.rbId, myTags: t.myTags, rating: t.rating, pending: t.pending } : {};
-      info.set(t.id, { kind: "digital", scope, artist: t.artist, title: t.title, bpm: t.bpm, key: t.key, tags, families: familiesOf(tags), ...inRb });
+      info.set(t.id, { kind: "digital", scope, artist: t.artist, title: t.title, bpm: t.bpm, key: t.camelot ?? t.key, tags, families: familiesOf(tags), ...inRb });
     }
   }
   for (const item of vinyl.items) {

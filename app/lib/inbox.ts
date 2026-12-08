@@ -1,4 +1,4 @@
-import { plural, safeUrl } from "@/lib/client";
+import { plural, safeUrl } from "@/lib/utils";
 import type { Discogs, InboxTrack, Question } from "@/lib/types";
 
 type T = Pick<InboxTrack, "answer" | "status" | "inLibrary" | "discogs">;
@@ -40,9 +40,17 @@ export const FILTERS = {
   duplicates: { label: "Duplicates", test: isDuplicate },
   library: { label: "In library", test: inLibrary },
   approved: { label: "Approved", test: isApproved },
+  applied: { label: "Applied", test: (t: InboxTrack) => t.status === "applied" },
   all: { label: "All", test: () => true },
 } as const;
 export type Filter = keyof typeof FILTERS;
+
+/** Applied, with My Tags or a rating that wait for Rekordbox to import the file before Crate can carry them over. */
+export const isWaiting = (t: Pick<InboxTrack, "status" | "intake">) =>
+  t.status === "applied" && !!t.intake && !t.intake.carried && (t.intake.myTags.length > 0 || t.intake.rating > 0);
+
+export const downloadedDay = (t: Pick<InboxTrack, "downloadedAt">) =>
+  t.downloadedAt ? new Date(t.downloadedAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
 
 /** The id after `id` in `list` (the one before at the end), or null when there is none or `id` is not in it. */
 export function nextId(list: { id: string }[], id: string) {
@@ -51,9 +59,18 @@ export function nextId(list: { id: string }[], id: string) {
 }
 
 /** The question before Apply moves files; `pairs` duplicates approved together with their twin are flagged. */
-export const applyPrompt = (approved: number, quarantine: number, library: string, pairs = 0) =>
-  `Move ${plural(approved, "approved track")} into ${library} as AIFF${quarantine ? ` and ${quarantine} to quarantine` : ""}?` +
+const gb = (bytes: number) => `${+(bytes / 1e9).toPrecision(2)} GB`;
+
+/** `deleteBytes`: the approved originals' size when Apply deletes them (setting deleteOriginals). */
+export const applyPrompt = (approved: number, quarantine: number, library: string, pairs = 0, deleteBytes?: number) =>
+  `Move ${plural(approved, "approved track")} into ${library} as AIFF${quarantine ? ` and ${quarantine} to quarantine` : ""}` +
+  (deleteBytes !== undefined ? `${quarantine ? "," : ""} and permanently delete ${plural(approved, "original")} (${gb(deleteBytes)})` : "") +
+  "?" +
   (pairs ? ` ${plural(pairs, "duplicate pair")} both approved — keep one?` : "");
+
+/** The Apply toast's line about deleted originals; empty when none were deleted. */
+export const deletedLine = (deleted: number, freedBytes: number) =>
+  deleted ? `Deleted ${plural(deleted, "original")} · ${gb(freedBytes)} freed` : "";
 
 export const byOrder = <V extends { order?: number }>(o: Record<string, V> | undefined) =>
   Object.entries(o ?? {})

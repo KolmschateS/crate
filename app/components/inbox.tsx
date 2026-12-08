@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Check, ChevronRight, ExternalLink, MoreHorizontal, Radar, Search, ShieldAlert, SkipForward, X } from "lucide-react";
+import { Check, ChevronRight, ExternalLink, MoreHorizontal, Radar, Search, ShieldAlert, SkipForward, Star } from "lucide-react";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
@@ -12,15 +12,22 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Section, TrackSheet, VerdictDot, trackName } from "@/components/track-sheet";
+import { ImportSheet } from "@/components/import-sheet";
 import { useJobs } from "@/components/jobs";
 import { useOpener, usePlayer } from "@/components/player";
-import { CONTROLS, isTyping, plural, safeUrl, send, useJson } from "@/lib/client";
+import { SuggestionChips, useRoute } from "@/components/similar";
+import { TagChips } from "@/components/tag-editor";
+import { CONTROLS, isTyping, send, useJson } from "@/lib/client";
+import { plural, safeUrl } from "@/lib/utils";
 import {
-  ANSWER_LABEL, FILTERS, STATUS_LABEL, applyPrompt, approvedPairs, byOrder, isAnswered, isApproved, isDone, isDuplicate, isUnmatched, needsLookup, needsReview, nextId, releaseInfo,
+  ANSWER_LABEL, FILTERS, STATUS_LABEL, applyPrompt, approvedPairs, byOrder, downloadedDay, isAnswered, isApproved, isDone, isDuplicate, isUnmatched, isWaiting, needsLookup, needsReview, nextId,
+  releaseInfo,
   type Filter,
 } from "@/lib/inbox";
 import type { Settings } from "@/lib/server/config";
-import type { CrateState, InboxTrack, LibraryPage, Question } from "@/lib/types";
+import { Cover } from "@/components/cover";
+import { rivals, toggleIn, vocabulary, withTag } from "@/lib/rekordbox";
+import type { CrateState, InboxTrack, LibraryPage, Question, TagSuggestion } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Bulk = "approve" | "quarantine" | "skip";
@@ -42,6 +49,7 @@ function StatusCell({ t }: { t: InboxTrack }) {
     <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
       {label && <span className={cn("shrink-0", t.error && "text-broken")}>{label}</span>}
       {t.chosenGenre && <Chip>{t.chosenGenre}</Chip>}
+      {isWaiting(t) && <Chip className="text-muted-foreground">Waiting for Rekordbox import</Chip>}
     </span>
   );
 }
@@ -178,73 +186,52 @@ function ReleaseBlock({ t }: { t: InboxTrack }) {
   );
 }
 
-function GenrePicker({ t, known, onSaved }: { t: InboxTrack; known: string[]; onSaved: () => void }) {
-  const [value, setValue] = useState("");
+/** The DJ's My Tags and rating for an inbox track, carried into Rekordbox once it imported the applied file. */
+function InboxIntake({ t, lib, onSaved }: { t: InboxTrack; lib?: LibraryPage | null; onSaved: () => void }) {
   const [busy, setBusy] = useState(false);
-  const chosen = t.chosenGenre ?? "";
-  const suggestions = (Array.isArray(t.genreSuggestions) ? t.genreSuggestions : []).slice(0, 3);
-  const done = isDone(t);
-  const save = async (genre: string) => {
+  const myTags = t.intake?.myTags ?? [];
+  const rating = t.intake?.rating ?? 0;
+  const carried = !!t.intake?.carried;
+  const sets = lib?.tagSets ?? {};
+  const suggest = useRoute<{ suggestions: TagSuggestion[] }>(`/api/sound/suggest?id=${encodeURIComponent(t.id)}`);
+  const save = async (next: { myTags: string[]; rating: number }) => {
     setBusy(true);
-    if (await post({ kind: "genre", id: t.id, genre })) setValue("");
+    await post({ kind: "intake", id: t.id, ...next });
     setBusy(false);
     onSaved();
   };
   return (
     <div className="space-y-4">
-      <div className="flex min-h-9 items-center justify-between gap-3 rounded-lg bg-muted/40 px-3 py-2">
-        {chosen ? (
-          <p className="min-w-0 text-sm">
-            <span className="font-medium">{chosen}</span>
-            <span className="text-muted-foreground"> · written to the genre tag</span>
-          </p>
-        ) : (
-          <p className="text-sm">
-            <span className="font-medium">No genre</span>
-            <span className="text-muted-foreground"> · Genre tag stays empty</span>
-          </p>
-        )}
-        {chosen && !done && (
-          <Button variant="ghost" size="xs" disabled={busy} onClick={() => save("")}>
-            <X /> Clear
+      <div role="group" aria-label="Rating" className="flex items-center">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <Button
+            key={n}
+            variant="ghost"
+            size="icon-sm"
+            disabled={busy || carried}
+            aria-label={`${n} star${n === 1 ? "" : "s"}`}
+            aria-pressed={n === rating}
+            onClick={() => save({ myTags, rating: n === rating ? 0 : n })}
+          >
+            <Star className={cn(n <= rating ? "fill-foreground text-foreground" : "text-muted-foreground/40")} />
           </Button>
-        )}
+        ))}
       </div>
-      {suggestions.length > 0 && (
-        <div className="space-y-1.5">
-          <p className="text-xs text-muted-foreground">Suggested</p>
-          <div className="flex flex-wrap gap-1.5">
-            {suggestions.map((g) => (
-              <Button
-                key={g}
-                size="sm"
-                variant={g === chosen ? "default" : "outline"}
-                className="rounded-full"
-                disabled={busy || done}
-                aria-pressed={g === chosen}
-                onClick={() => save(g === chosen ? "" : g)}
-              >
-                {g === chosen && <Check />}
-                {g}
-              </Button>
-            ))}
-          </div>
-        </div>
-      )}
-      <form
-        className="flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (value.trim()) save(value.trim());
-        }}
-      >
-        <Label htmlFor={`genre-${t.id}`} className="sr-only">Other genre</Label>
-        <Input id={`genre-${t.id}`} list={`genres-${t.id}`} maxLength={60} placeholder="Other genre…" value={value} disabled={done} onChange={(e) => setValue(e.target.value)} />
-        <datalist id={`genres-${t.id}`}>
-          {known.map((g) => <option key={g} value={g} />)}
-        </datalist>
-        <Button type="submit" variant="secondary" disabled={busy || done || !value.trim()}>Set</Button>
-      </form>
+      <TagChips
+        vocab={vocabulary(lib?.rekordbox?.tags ?? {}, sets)}
+        sets={sets}
+        on={myTags}
+        families={lib?.families ?? {}}
+        disabled={busy || carried}
+        onToggle={(n, r) => save({ myTags: toggleIn(myTags, n, r), rating })}
+      />
+      <SuggestionChips
+        suggestions={suggest?.data?.suggestions ?? []}
+        on={myTags}
+        disabled={busy || carried}
+        onAdd={(n) => save({ myTags: withTag(myTags, n, rivals(sets, n)), rating })}
+      />
+      {carried && <p className="text-xs text-muted-foreground">Carried to Rekordbox · edit them there</p>}
     </div>
   );
 }
@@ -278,8 +265,8 @@ function DuplicatePair({ t, twin, onDrop }: { t: InboxTrack; twin: InboxTrack; o
   );
 }
 
-function InboxDetail({ t, twin, known, onAnswer, onDrop, onSaved }: {
-  t: InboxTrack; twin?: InboxTrack; known: string[]; onAnswer: (a: Bulk) => void; onDrop: (drop: InboxTrack) => void; onSaved: () => void;
+function InboxDetail({ t, twin, lib, onAnswer, onDrop, onSaved }: {
+  t: InboxTrack; twin?: InboxTrack; lib?: LibraryPage | null; onAnswer: (a: Bulk) => void; onDrop: (drop: InboxTrack) => void; onSaved: () => void;
 }) {
   const done = isDone(t);
   return (
@@ -293,19 +280,19 @@ function InboxDetail({ t, twin, known, onAnswer, onDrop, onSaved }: {
         <ReleaseBlock t={t} />
         {t.error && <p className="text-sm text-broken">Apply failed: {t.error}</p>}
       </Section>
-      <Section title="Genre">
-        <GenrePicker t={t} known={known} onSaved={onSaved} />
+      <Section title="Tags">
+        <InboxIntake t={t} lib={lib} onSaved={onSaved} />
       </Section>
       <div className="sticky bottom-0 -mx-5 space-y-2 border-t bg-popover px-5 py-4">
         <div className="flex flex-wrap gap-2">
           <Button disabled={done} aria-pressed={t.answer === "approve"} onClick={() => onAnswer("approve")}>
-            <Check /> Approve <kbd className="ml-1 text-[10px] opacity-60 max-md:hidden">A</kbd>
+            <Check /> Approve <kbd className="ml-1 text-[13px] opacity-60 max-md:hidden">A</kbd>
           </Button>
           <Button variant="secondary" disabled={done} aria-pressed={t.answer === "quarantine"} onClick={() => onAnswer("quarantine")}>
-            <ShieldAlert /> Quarantine <kbd className="ml-1 text-[10px] opacity-60 max-md:hidden">Q</kbd>
+            <ShieldAlert /> Quarantine <kbd className="ml-1 text-[13px] opacity-60 max-md:hidden">Q</kbd>
           </Button>
           <Button variant="ghost" disabled={done} aria-pressed={t.answer === "skip"} onClick={() => onAnswer("skip")}>
-            <SkipForward /> Skip <kbd className="ml-1 text-[10px] opacity-60 max-md:hidden">S</kbd>
+            <SkipForward /> Skip <kbd className="ml-1 text-[13px] opacity-60 max-md:hidden">S</kbd>
           </Button>
         </div>
         <p className="text-xs text-muted-foreground">
@@ -323,9 +310,11 @@ const StatusLine = ({ t }: { t: InboxTrack }) =>
 export function InboxView() {
   const { jobs, start, finished } = useJobs();
   const { data, reload } = useJson<CrateState>("/api/state", 3000, [finished]);
-  const libGenres = useJson<LibraryPage>("/api/library?limit=0", 0, [finished]).data?.genres;
-  const libraryDir = useJson<Settings>("/api/settings").data?.library;
+  const lib = useJson<LibraryPage>("/api/library?limit=0", 0, [finished]).data;
+  const settings = useJson<Settings>("/api/settings").data;
+  const libraryDir = settings?.library;
   const [confirmApply, setConfirmApply] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [filter, setFilterState] = useState<Filter>("review");
   const [q, setQ] = useState("");
   const [selected, setCurrent] = useState<string | null>(null);
@@ -347,10 +336,6 @@ export function InboxView() {
 
   const tracks = useMemo(() => byOrder(data?.tracks) as InboxTrack[], [data]);
   const questions = useMemo(() => byOrder(data?.questions) as Question[], [data]);
-  const known = useMemo(
-    () => [...new Set([...(libGenres ?? []), ...tracks.map((t) => t.chosenGenre ?? "")].filter(Boolean))].sort((a, b) => a.localeCompare(b)),
-    [libGenres, tracks],
-  );
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const rank: Record<string, number> = { suspect: 0, broken: 1, ok: 2 };
@@ -361,6 +346,7 @@ export function InboxView() {
   }, [tracks, filter, q]);
   const current = tracks.find((t) => t.id === selected) ?? null;
   const approved = tracks.filter(isApproved).length;
+  const deleteBytes = settings?.deleteOriginals === false ? undefined : tracks.filter(isApproved).reduce((n, t) => n + (t.size ?? 0), 0);
   const toLookUp = tracks.filter(needsLookup).length;
   const unmatched = tracks.filter(isUnmatched).length;
   const suspects = tracks.filter((t) => t.verdict === "suspect" && needsReview(t));
@@ -449,7 +435,7 @@ export function InboxView() {
           <h1 className="text-2xl font-semibold tracking-tight">{data?.meta.title || "Inbox"}</h1>
           <p className="truncate text-sm text-muted-foreground" title={data?.meta.summary || summary}>{summary}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" disabled={busy("lookup")} onClick={() => start("lookup")}>
             Look up on Discogs
             {toLookUp > 0 && <span className="text-xs text-muted-foreground tabular-nums">{toLookUp}</span>}
@@ -457,6 +443,7 @@ export function InboxView() {
           <Button variant="secondary" disabled={!approved || busy("apply")} onClick={() => setConfirmApply(true)}>
             Apply <span className="text-xs text-muted-foreground tabular-nums">{approved}</span>
           </Button>
+          <Button variant="secondary" onClick={() => setImporting(true)}>Import</Button>
           <Button disabled={busy("scan")} onClick={() => start("scan")}>Scan</Button>
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="More actions" />}>
@@ -548,7 +535,7 @@ export function InboxView() {
             </TableHeader>
             <TableBody>
               {list.map((t) => {
-                const sub = [t.sourceName, t.format].filter(Boolean).join(" · ");
+                const sub = [t.sourceName, t.format, downloadedDay(t)].filter(Boolean).join(" · ");
                 return (
                   <TableRow
                     key={t.id}
@@ -567,8 +554,13 @@ export function InboxView() {
                       />
                     </TableCell>
                     <TableCell className="py-3">
-                      <div className="truncate font-medium">{trackName(t)}</div>
-                      <div className="truncate text-xs text-muted-foreground">{sub || t.file}</div>
+                      <div className="flex min-w-0 items-center gap-3">
+                        <Cover scope="inbox" id={t.id} size={32} />
+                        <div className="min-w-0">
+                          <div className="truncate font-medium">{trackName(t)}</div>
+                          <div className="truncate text-xs text-muted-foreground">{sub || t.file}</div>
+                        </div>
+                      </div>
                       <div className="mt-1 flex items-center gap-3 sm:hidden">
                         <Quality t={t} />
                         <StatusCell t={t} />
@@ -607,7 +599,7 @@ export function InboxView() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Apply your decisions?</AlertDialogTitle>
-            <AlertDialogDescription>{applyPrompt(approved, toQuarantine, libraryDir ?? "the DJ folder", pairs)}</AlertDialogDescription>
+            <AlertDialogDescription>{applyPrompt(approved, toQuarantine, libraryDir ?? "the DJ folder", pairs, deleteBytes)}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
@@ -616,10 +608,12 @@ export function InboxView() {
         </AlertDialogContent>
       </AlertDialog>
 
+      <ImportSheet open={importing} onOpenChange={setImporting} />
+
       <TrackSheet track={current} scope="inbox" open={open} onOpenChange={setOpen}>
         {current && (
           <InboxDetail
-            key={current.id} t={current} twin={tracks.find((x) => x.id === current.duplicateId)} known={known}
+            key={current.id} t={current} twin={tracks.find((x) => x.id === current.duplicateId)} lib={lib}
             onAnswer={(a) => respond(current, a)} onDrop={(drop) => respond(drop, "skip")} onSaved={reload}
           />
         )}

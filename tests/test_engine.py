@@ -1,6 +1,5 @@
 """The settings-driven commands the UI calls: scan, index, apply-approved, answer, patch."""
 
-import fcntl
 import io
 import json
 import os
@@ -10,7 +9,7 @@ import pytest
 from conftest import ff
 from mutagen.aiff import AIFF
 
-from crate import settings, state
+from crate import settings, sort, state
 from crate.cli import main
 
 
@@ -52,7 +51,8 @@ def test_settings_defaults_created_and_tilde_expanded(monkeypatch, tmp_path):
     written = json.loads((tmp_path / "Music/Crate/.crate/settings.json").read_text())
     assert written == settings.DEFAULTS
     assert s["sources"] == [
-        (tmp_path / p).resolve() for p in ("Soulseek Downloads/complete", "Downloads", "Music/Crate/Bandcamp")
+        (tmp_path / p).resolve()
+        for p in ("Soulseek Downloads/complete", "Downloads", "Music/Crate/Bandcamp", "Music/Crate/Imports")
     ]
     assert s["library"] == (tmp_path / "Music/DJ").resolve()
     assert s["cache"] == (tmp_path / "Music/Crate/.crate/cache").resolve()
@@ -84,7 +84,7 @@ def test_scan_all_sources_with_source_field_skips_partial_hidden_recent(capsys, 
     rc, out, err = run(capsys, monkeypatch, cfg, "scan")
 
     assert rc == 0
-    assert out == {"added": 2, "updated": 0, "removed": 0, "total": 2, "cached": 0}
+    assert out == {"added": 2, "updated": 0, "removed": 0, "total": 2, "cached": 0, "unzipped": 0, "zipErrors": []}
     tracks = {t["file"]: t for t in json.loads(cfg["state"].read_text())["tracks"].values()}
     assert set(tracks) == {"A - One.flac", "B - Two.wav"}
     assert tracks["A - One.flac"]["source"] == str(cfg["src1"].resolve())
@@ -97,13 +97,14 @@ def test_scan_all_sources_with_source_field_skips_partial_hidden_recent(capsys, 
 
 
 def test_scan_duplicate_check_uses_library_index(capsys, monkeypatch, cfg, noise_wav):
-    ff("-i", noise_wav, "-t", "3", cfg["src1"] / "A - One.flac")
+    ff("-i", noise_wav, "-t", "3", "-metadata", "initialkey=F#m", cfg["src1"] / "A - One.flac")
     old(cfg["src1"] / "A - One.flac")
     cfg["index"].parent.mkdir(parents=True)
     cfg["index"].write_text(json.dumps({"tracks": {"x": {"path": "/lib/a one.mp3", "artist": "a", "title": "ONE"}}}))
     run(capsys, monkeypatch, cfg, "scan")
     (t,) = json.loads(cfg["state"].read_text())["tracks"].values()
     assert t["duplicate_of"] == "/lib/a one.mp3"
+    assert (t["key"], t["camelot"]) == ("F#m", "11A")
 
 
 def test_patch_marks_corrected_and_rescan_keeps_artist_title(capsys, monkeypatch, cfg, noise_wav):
@@ -119,13 +120,14 @@ def test_patch_marks_corrected_and_rescan_keeps_artist_title(capsys, monkeypatch
     _, out, _ = run(capsys, monkeypatch, cfg, "scan")
 
     t = json.loads(cfg["state"].read_text())["tracks"][tid]
-    assert out == {"added": 0, "updated": 1, "removed": 0, "total": 1, "cached": 1}
+    assert out == {"added": 0, "updated": 1, "removed": 0, "total": 1, "cached": 1, "unzipped": 0, "zipErrors": []}
     assert (t["artist"], t["title"]) == ("Real Artist", "Real Title")
 
 
 def test_index_is_incremental_and_never_writes_to_library(capsys, monkeypatch, cfg, noise_wav):
     lib = cfg["library"]
-    ff("-i", noise_wav, "-t", "3", "-metadata", "genre=Techno", "-metadata", "label=Lbl", lib / "A - One.flac")
+    ff("-i", noise_wav, "-t", "3", "-metadata", "genre=Techno", "-metadata", "label=Lbl", "-metadata", "initialkey=1m",
+       lib / "A - One.flac")  # fmt: skip
     ff("-i", noise_wav, "-t", "3", "-c:a", "libmp3lame", "-b:a", "320k", lib / "B - Two.mp3")
     before = {p.name: p.stat().st_mtime_ns for p in lib.iterdir()}
 
@@ -141,6 +143,7 @@ def test_index_is_incremental_and_never_writes_to_library(capsys, monkeypatch, c
     assert one["duration"] > 2.9 and one["spectrum"]["khz"] and one["size"] > 0 and one["mtime"]
     assert one["spectrogram_png"].startswith(str(cfg["cache"].resolve()))
     assert {"bpm", "key", "year", "reason", "path", "id"} <= one.keys()
+    assert (one["key"], one["camelot"]) == ("1m", "8A")
 
     def boom(*a, **k):
         raise AssertionError("unchanged file analyzed again")
@@ -171,12 +174,14 @@ def test_apply_approved_flat_dest_quarantine_state_and_index(capsys, monkeypatch
         "d": {"id": "d", "path": str(bad), "status": "applied", "answer": "approve"},
     }}))  # fmt: skip
 
+    size = good.stat().st_size
     rc, out, _ = run(capsys, monkeypatch, cfg, "apply-approved")
 
     dest = cfg["library"].resolve() / "A - T.aiff"
     res = {r["id"]: r for r in out["results"]}
     assert rc == 0 and set(res) == {"g", "b", "o"}
-    assert res["g"] == {"id": "g", "action": "library", "status": "ok", "dest": str(dest)}
+    assert res["g"] == {"id": "g", "action": "library", "status": "ok", "dest": str(dest), "freed": size}
+    assert (out["deleted"], out["freedBytes"]) == (1, size)
     assert res["b"]["action"] == "quarantine" and res["b"]["status"] == "ok"
     assert res["o"]["status"] == "error" and res["o"]["error"] and outside.exists()
     assert dest.exists() and not good.exists()
@@ -375,7 +380,7 @@ def test_second_scan_reuses_cached_analysis(capsys, monkeypatch, cfg, noise_wav)
     rc, out, err = run(capsys, monkeypatch, cfg, "scan")
 
     assert rc == 0 and analyzed == [] and err == []
-    assert out == {"added": 0, "updated": 2, "removed": 0, "total": 2, "cached": 2}
+    assert out == {"added": 0, "updated": 2, "removed": 0, "total": 2, "cached": 2, "unzipped": 0, "zipErrors": []}
     second = json.loads(cfg["state"].read_text())["tracks"]
     keys = ("format", "cutoffKhz", "verdict", "reason", "spectrum", "spectrogram_png", "artist", "title")
     assert {i: {k: t[k] for k in keys} for i, t in second.items()} == {
@@ -395,7 +400,7 @@ def test_scan_reanalyzes_touched_file_and_drops_deleted(capsys, monkeypatch, cfg
 
     assert analyzed == ["A - One.flac"]
     assert [(e["done"], e["total"]) for e in err] == [(1, 1)]
-    assert out == {"added": 0, "updated": 1, "removed": 1, "total": 1, "cached": 0}
+    assert out == {"added": 0, "updated": 1, "removed": 1, "total": 1, "cached": 0, "unzipped": 0, "zipErrors": []}
     cache = json.loads((cfg["state"].parent / "scan-cache.json").read_text())
     assert [p.rsplit("/", 1)[1] for p in cache] == ["A - One.flac"]
 
@@ -455,16 +460,6 @@ def test_patch_keeps_dj_answers(monkeypatch, capsys, tmp_path):
     assert s["meta"]["summary"] == "S"
 
 
-def test_update_holds_cross_process_lock(tmp_path):
-    path = tmp_path / "state.json"
-
-    def fn(data):
-        with open(str(path) + ".lock") as other, pytest.raises(BlockingIOError):
-            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
-
-    state.update(path, fn)
-
-
 def test_apply_approved_skips_already_quarantined_tracks(capsys, monkeypatch, cfg):
     f = cfg["src1"] / "back.mp3"
     f.write_bytes(b"x")
@@ -487,3 +482,65 @@ def test_merge_resets_done_track_back_in_inbox(tmp_path):
     t = json.loads(path.read_text())["tracks"]["t1"]
     assert t["status"] == "proposed"
     assert not {"answer", "edit", "error"} & t.keys()
+
+
+def test_apply_keeps_source_when_the_aiff_duration_does_not_match(monkeypatch, cfg, noise_wav):
+    src = cfg["src1"] / "x.flac"
+    ff("-i", noise_wav, "-t", "2", src)
+    real = sort.probe
+    monkeypatch.setattr("crate.sort.probe", lambda p: {**real(p), "duration": 9.0} if p.suffix == ".aiff" else real(p))
+    [r] = sort.apply(
+        [{"action": "library", "path": str(src), "artist": "A", "title": "T"}],
+        [cfg["src1"]],
+        cfg["library"],
+        cfg["quarantine"],
+    )
+    assert r["status"] == "error" and "duration" in r["error"]
+    assert src.exists() and not list(cfg["library"].iterdir())
+
+
+def test_apply_keeps_source_with_delete_originals_off(cfg, noise_wav):
+    src = cfg["src1"] / "x.flac"
+    ff("-i", noise_wav, "-t", "1", src)
+    [r] = sort.apply(
+        [{"action": "library", "path": str(src), "artist": "A", "title": "T"}],
+        [cfg["src1"]],
+        cfg["library"],
+        cfg["quarantine"],
+        delete=False,
+    )
+    assert r["status"] == "ok" and "freed" not in r and src.exists()
+
+
+def test_apply_never_deletes_a_source_inside_the_library(tmp_path, noise_wav):
+    lib = tmp_path / "src" / "lib"
+    lib.mkdir(parents=True)
+    src = lib / "x.flac"
+    ff("-i", noise_wav, "-t", "1", src)
+    [r] = sort.apply(
+        [{"action": "library", "path": str(src), "artist": "A", "title": "T"}], [tmp_path / "src"], lib, tmp_path / "q"
+    )
+    assert r["status"] == "ok" and "freed" not in r and src.exists()
+
+
+def test_apply_removes_emptied_folders_but_not_the_source_root(cfg, noise_wav):
+    album = cfg["src1"] / "Artist" / "Album"
+    album.mkdir(parents=True)
+    ff("-i", noise_wav, "-t", "1", album / "x.flac")
+    (cfg["src1"] / "Other").mkdir()
+    (cfg["src1"] / "Other" / "y.mp3").write_bytes(b"y")
+    plan = [{"action": "library", "path": str(album / "x.flac"), "artist": "A", "title": "T"},
+            {"action": "quarantine", "path": str(cfg["src1"] / "Other" / "y.mp3")}]  # fmt: skip
+    assert [r["status"] for r in sort.apply(plan, [cfg["src1"]], cfg["library"], cfg["quarantine"])] == ["ok", "ok"]
+    assert cfg["src1"].is_dir() and not list(cfg["src1"].iterdir())
+
+
+def test_delete_originals_setting_defaults_to_true_and_is_passed_to_apply(capsys, monkeypatch, cfg, noise_wav):
+    assert settings.load(cfg["file"])["deleteOriginals"] is True
+    s = json.loads(cfg["file"].read_text())
+    cfg["file"].write_text(json.dumps({**s, "deleteOriginals": False}))
+    src = cfg["src1"] / "x.flac"
+    ff("-i", noise_wav, "-t", "1", src)
+    write_state(cfg["state"], {"t": {"id": "t", "path": str(src), "artist": "A", "title": "T", "answer": "approve"}})
+    _, out, _ = run(capsys, monkeypatch, cfg, "apply-approved")
+    assert out["results"][0]["status"] == "ok" and (out["deleted"], out["freedBytes"]) == (0, 0) and src.exists()

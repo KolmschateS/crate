@@ -18,9 +18,12 @@ export async function GET() {
         const { path, spectrogram_png, ...rest } = t;
         const real = await inside(path, roots);
         const duplicateId = t.duplicate_of ? byPath.get(t.duplicate_of) : undefined;
+        const st = real ? await stat(real).catch(() => null) : null;
         return [id, {
           ...rest, hasAudio: !!real, hasSpectrogram: !!(await inside(spectrogram_png, [p.cache])),
-          ...(real && { size: (await stat(real).catch(() => null))?.size ?? rest.size }), ...(duplicateId && { duplicateId }),
+          ...(real && { size: st?.size ?? rest.size }), ...(duplicateId && { duplicateId }),
+          // Scanned before Crate kept downloadedAt (the next scan stores it): the file's time is the best guess.
+          ...(!rest.downloadedAt && st && { downloadedAt: st.mtime.toISOString() }),
         }];
       }),
     ),

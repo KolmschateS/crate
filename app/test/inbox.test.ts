@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FILTERS, applyPrompt, approvedPairs, needsLookup, isUnmatched, nextId, releaseInfo } from "@/lib/inbox";
+import { FILTERS, applyPrompt, approvedPairs, deletedLine, downloadedDay, isWaiting, needsLookup, isUnmatched, nextId, releaseInfo } from "@/lib/inbox";
 import type { InboxTrack } from "@/lib/types";
 
 const t = (over: Partial<InboxTrack>): InboxTrack => ({ id: "x", status: "proposed", ...over });
@@ -93,5 +93,35 @@ describe("applyPrompt", () => {
   it("says how many tracks move where", () => {
     expect(applyPrompt(22, 3, "~/Music/DJ")).toBe("Move 22 approved tracks into ~/Music/DJ as AIFF and 3 to quarantine?");
     expect(applyPrompt(1, 0, "~/Music/DJ")).toBe("Move 1 approved track into ~/Music/DJ as AIFF?");
+  });
+  it("adds the originals it deletes", () => {
+    expect(applyPrompt(22, 0, "~/Music/DJ", 0, 1.26e9)).toBe("Move 22 approved tracks into ~/Music/DJ as AIFF and permanently delete 22 originals (1.3 GB)?");
+    expect(applyPrompt(1, 3, "/dj", 0, 4e7)).toBe("Move 1 approved track into /dj as AIFF and 3 to quarantine, and permanently delete 1 original (0.04 GB)?");
+  });
+});
+
+describe("deletedLine", () => {
+  it("says how many originals went and the space freed", () => {
+    expect(deletedLine(3, 2.5e9)).toBe("Deleted 3 originals · 2.5 GB freed");
+    expect(deletedLine(1, 3e7)).toBe("Deleted 1 original · 0.03 GB freed");
+    expect(deletedLine(0, 0)).toBe("");
+  });
+});
+
+describe("inbox tagging", () => {
+  it("Applied holds the applied tracks", () => {
+    expect(FILTERS.applied.test(t({ status: "applied" }))).toBe(true);
+    expect(FILTERS.applied.test(t({ status: "quarantined" }))).toBe(false);
+  });
+  it("isWaiting is true for applied tracks with tags or a rating not carried to Rekordbox yet", () => {
+    expect(isWaiting(t({ status: "applied", intake: { myTags: ["house"], rating: 0 } }))).toBe(true);
+    expect(isWaiting(t({ status: "applied", intake: { myTags: [], rating: 3 } }))).toBe(true);
+    expect(isWaiting(t({ status: "applied", intake: { myTags: ["house"], rating: 0, carried: true } }))).toBe(false);
+    expect(isWaiting(t({ status: "applied", intake: { myTags: [], rating: 0 } }))).toBe(false);
+    expect(isWaiting(t({ intake: { myTags: ["house"], rating: 0 } }))).toBe(false);
+  });
+  it("downloadedDay shows the day a track was downloaded, nothing without one", () => {
+    expect(downloadedDay(t({ downloadedAt: "2026-12-04T10:00:00+00:00" }))).toMatch(/2026/);
+    expect(downloadedDay(t({}))).toBe("");
   });
 });

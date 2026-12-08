@@ -5,22 +5,25 @@ import { toast } from "sonner";
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Cover } from "@/components/cover";
+import { LabelDisc } from "@/components/label-disc";
 import { useJobs } from "@/components/jobs";
 import { PlayControls, usePlayer } from "@/components/player";
 import { SimilarSection, SuggestionChips, useRoute } from "@/components/similar";
 import { TagChips, TagEditor } from "@/components/tag-editor";
 import { Section, trackName } from "@/components/track-sheet";
 import { isTyping, send, useJson } from "@/lib/client";
-import { DEFAULT_TAG_SETS, effectiveTags, rivals, setTags, toggleIn, vocabulary, withTag } from "@/lib/rekordbox";
+import { effectiveTags, rivals, setTags, toggleIn, vocabulary, withTag } from "@/lib/rekordbox";
 import {
   LISTS, acceptTags, addTags, adoptTags, bumpToday, keyAction, neighbourSuggestions, parseVinylId, queueView, smartLists, step, todayCount, withTrackTags,
   type KeyAction, type ListKey, type QueueItem, type TagCheck, type Today,
 } from "@/lib/tag-studio";
-import type { LibraryPage, QueueEntry, RekordboxWriteStatus, SimilarResult, TagSuggestion, Vinyl } from "@/lib/types";
+import type { LibraryPage, QueueEntry, RekordboxWriteStatus, SimilarResult, TagSets, TagSuggestion, Vinyl } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 // Tracks changed in this tab today live in this browser only (like the print queue).
 const TODAY = "crate.tagToday";
+const NO_SETS: TagSets = {};
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => {
   listeners.add(fn);
@@ -102,8 +105,8 @@ export function TagStudio() {
   const byId = useMemo(() => new Map(tracks.map((t) => [t.id, t])), [tracks]);
   const vinyl = vinylData.data;
   const lists = useMemo(
-    () => smartLists({ tracks, families: sync?.families ?? {}, check: check.data, vinyl, vinylTags }),
-    [tracks, sync, check.data, vinyl, vinylTags],
+    () => smartLists({ tracks, families: page?.families ?? {}, check: check.data, vinyl, vinylTags }),
+    [tracks, page, check.data, vinyl, vinylTags],
   );
   const shown = list ?? LISTS.find((l) => lists[l.key].length)?.key ?? "five";
   const items = queueView(frozen, lists[shown], currentKey);
@@ -111,7 +114,7 @@ export function TagStudio() {
   const vid = current ? parseVinylId(current.id) : null;
   const record = vid ? vinyl?.items.find((r) => r.id === vid.rid) : undefined;
   const track = current && !vid ? byId.get(current.id) : undefined;
-  const sets = sync?.tagSets ?? vinyl?.tagSets ?? DEFAULT_TAG_SETS;
+  const sets = page?.tagSets ?? vinyl?.tagSets ?? NO_SETS;
   const vocab = useMemo(() => vocabulary(sync?.tags ?? {}, sets), [sync, sets]);
   const vinylOf = (id: string) => {
     const v = parseVinylId(id);
@@ -283,7 +286,10 @@ export function TagStudio() {
           ) : (
             <>
               <div className="space-y-1">
-                <h2 className="text-lg leading-snug font-medium">{trackName(current)}</h2>
+                <div className="flex items-center gap-3">
+                  {!vid && <Cover scope="library" id={current.id} size={64} fallback={<LabelDisc tags={on} families={page?.families ?? {}} size={64} />} />}
+                  <h2 className="text-lg leading-snug font-medium">{trackName(current)}</h2>
+                </div>
                 <p className="text-sm text-muted-foreground tabular-nums">
                   {vid
                     ? [record?.artist && `${record.artist} – ${record.title}`, record?.label, record?.catno, vinylTrack && `side ${vid.pos}`].filter(Boolean).join(" · ")
@@ -328,12 +334,12 @@ export function TagStudio() {
         <aside aria-label="Tags" className="min-w-0 space-y-6">
           {current && track?.rbId && sync && (
             <Section title="Tags">
-              <TagEditor key={track.id} track={track} tags={sync.tags} sets={sets} families={sync.families} onPending={(p) => onPending(track.id, p)} />
+              <TagEditor key={track.id} track={track} tags={sync.tags} sets={sets} families={page?.families ?? {}} onPending={(p) => onPending(track.id, p)} />
             </Section>
           )}
           {current && vid && (
             <Section title="Tags">
-              <TagChips vocab={vinyl?.tags ?? {}} sets={sets} on={on} families={sync?.families ?? {}} disabled={busy} onToggle={(n, rv) => applyTags(toggleIn(on, n, rv))} />
+              <TagChips vocab={vinyl?.tags ?? {}} sets={sets} on={on} families={page?.families ?? {}} disabled={busy} onToggle={(n, rv) => applyTags(toggleIn(on, n, rv))} />
             </Section>
           )}
           {current && (

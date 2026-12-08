@@ -1,7 +1,9 @@
 import { parseJson, runCrate } from "@/lib/server/crate";
 import { guard, json, readBody } from "@/lib/server/http";
 import { readVinylNotes } from "@/lib/server/records";
-import { camelot, parseBpm } from "@/lib/labels";
+import { readVocab } from "@/lib/server/vocab";
+import { toCamelot } from "@/lib/browse";
+import { parseBpm } from "@/lib/labels";
 import type { TrackNote, VinylNote } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -11,15 +13,17 @@ const RPMS = [33, 45, 78];
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const short = (v: unknown, max: number) => typeof v === "string" && v.length <= max;
 
-const CHECK = {
+/** A key as Camelot through the engine's key table, "" when empty, null when unknown. */
+const checks = (keys: Record<string, string>) => ({
   bpm: (v: unknown) => (typeof v === "string" && short(v, 7) ? parseBpm(v) : null),
-  key: (v: unknown) => (typeof v === "string" && short(v, 8) ? camelot(v) : null),
-};
+  key: (v: unknown) => (typeof v === "string" && short(v, 8) ? (v.trim() ? toCamelot(keys, v) : "") : null),
+});
 
 /** The note with only its known fields, or null when a field has the wrong shape. A track's BPM or key the DJ left as
  * stored (`old`) is never a reason to refuse: when invalid it is normalised, or dropped and listed in `dropped`. */
-function clean(n: unknown, old: VinylNote, dropped: string[]): VinylNote | null {
+function clean(n: unknown, old: VinylNote, dropped: string[], keys: Record<string, string>): VinylNote | null {
   if (!isObj(n)) return null;
+  const CHECK = checks(keys);
   const out: VinylNote = {};
   if (n.family !== undefined) {
     if (!short(n.family, 30)) return null;
@@ -68,7 +72,7 @@ export async function PUT(req: Request) {
   const b = (await readBody(req)) as { id?: unknown; note?: unknown } | undefined;
   const dropped: string[] = [];
   const id = typeof b?.id === "string" && /^\d{1,20}$/.test(b.id) ? b.id : null;
-  const note = id && clean(b?.note, (await readVinylNotes())[id] ?? {}, dropped);
+  const note = id && clean(b?.note, (await readVinylNotes())[id] ?? {}, dropped, (await readVocab()).keys);
   if (!id || !note) {
     return json({ error: "body must be {id, note: {family?, styles?, rpm? (33|45|78 per side), tracks? {position: {bpm? (60–200), key? (Camelot or e.g. Am, F#m), star?, tags? (≤30)}}, note? (≤300)}}" }, 400);
   }

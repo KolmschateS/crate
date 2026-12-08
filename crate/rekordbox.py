@@ -1,7 +1,6 @@
 """Read-only bridge to Rekordbox: reads a copy of master.db, writes rekordbox.json and Rekordbox XML playlists.
 Never opens, writes or locks anything in the Rekordbox folder or the library (writing lives in rekordbox_write)."""
 
-import json
 import logging
 import os
 import shutil
@@ -11,10 +10,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
 
-from crate.state import save
+from crate import store
+from crate.vocab import camelot
 
 DB_FILES = ("master.db", "master.db-wal", "master.db-shm")
 # Rekordbox's fixed track colour IDs (djmdColor.ID; the user may rename them, the IDs stay).
+# djmdPlaylist.Attribute; anything else (none seen so far) is shown as a list.
+KINDS = {1: "folder", 4: "smart"}
 COLORS = {"1": "Pink", "2": "Red", "3": "Orange", "4": "Yellow", "5": "Green", "6": "Aqua", "7": "Blue", "8": "Purple"}
 
 
@@ -47,26 +49,49 @@ def vocabulary(db):
     return {g.Name: [t.Name for t in tags if t.ParentID == g.ID] for g in tags if g.ParentID == "root"}
 
 
+def stamp(dt):
+    return dt.isoformat(timespec="seconds") if dt else None
+
+
 def rows(db):
-    """Content rows as dicts, with the track's My Tag names and the date it was added to Rekordbox."""
+    """Content rows as dicts, with the track's My Tag names, the date it was added to Rekordbox and when it or its
+    My Tags last changed."""
     names = {t.ID: t.Name for t in db.get_my_tag().all()}
-    my_tags = {}
+    my_tags, tagged = {}, {}
     for s in db.get_my_tag_songs().all():
         if s.MyTagID in names:
             my_tags.setdefault(str(s.ContentID), []).append(names[s.MyTagID])
+            tagged[str(s.ContentID)] = max(filter(None, (tagged.get(str(s.ContentID)), s.updated_at)), default=None)
     fields = ("ID", "FolderPath", "Title", "ArtistName", "BPM", "KeyName", "GenreName", "Rating", "ColorID")
     out = []
     for c in db.get_content().all():
         added = c.StockDate or (c.created_at and c.created_at.date().isoformat())
-        out.append({**{f: getattr(c, f) for f in fields}, "added": added, "MyTags": my_tags.get(str(c.ID), [])})
+        updated = stamp(max(filter(None, (c.updated_at, tagged.get(str(c.ID)))), default=None))
+        row = {**{f: getattr(c, f) for f in fields}, "added": added, "updated": updated}
+        out.append({**row, "MyTags": my_tags.get(str(c.ID), [])})
     return out
 
 
-def read(db_path):
-    """Opens the copy at db_path; returns (content rows, My Tag vocabulary)."""
+def playlists(db):
+    """The playlist tree: folders, lists with their content IDs in order, smart lists (membership not stored)."""
+    from pyrekordbox.masterdb.models import DjmdPlaylist, DjmdSongPlaylist
+
+    songs = {}
+    for s in db.get_playlist_songs().order_by(DjmdSongPlaylist.TrackNo).all():
+        songs.setdefault(s.PlaylistID, []).append(str(s.ContentID))
+    out = []
+    for p in db.get_playlist().order_by(DjmdPlaylist.Seq).all():
+        kind = KINDS.get(p.Attribute, "list")
+        ids = songs.get(p.ID, []) if kind == "list" else []
+        out.append({"id": p.ID, "name": p.Name, "parentId": p.ParentID, "kind": kind, "seq": p.Seq, "trackIds": ids})
+    return out
+
+
+def read(db_path, fn=None):
+    """Opens the copy at db_path; returns (content rows, My Tag vocabulary), or fn(db)."""
     db = open_db(db_path)
     try:
-        return rows(db), vocabulary(db)
+        return fn(db) if fn else (rows(db), vocabulary(db))
     finally:
         db.close()
 
@@ -79,12 +104,14 @@ def track(row):
         "artist": row["ArtistName"] or None,
         "bpm": row["BPM"] / 100 if row["BPM"] else None,
         "key": row["KeyName"] or None,
+        "camelot": camelot(row["KeyName"]),
         "genre": row["GenreName"] or None,
         "rating": row["Rating"] or 0,
         "exists": os.path.exists(path),
         "myTags": list(dict.fromkeys(row["MyTags"])),  # Rekordbox can hold the same tag twice on a track
         "color": COLORS.get(str(row["ColorID"])),
         "added": row["added"] or None,
+        "updated": row.get("updated"),
     }
 
 
@@ -118,7 +145,7 @@ def build_xml(tracks, name):
 
 def library_tracks(cfg):
     path = cfg["libraryIndex"]
-    return json.loads(path.read_text())["tracks"] if path.exists() else {}
+    return store.read(path, {"tracks": {}})["tracks"]
 
 
 def sync(cfg):
@@ -126,14 +153,18 @@ def sync(cfg):
     if not (src / "master.db").exists():
         return {"error": f"Rekordbox library not found: {src / 'master.db'}"}
     index = cfg["rekordboxIndex"]
-    content, tags = read(snapshot(src, index.parent / "rekordbox-snapshot"))
+    copy = snapshot(src, index.parent / "rekordbox-snapshot")
+    (content, tags), lists = read(copy), read(copy, playlists)
     tracks = {str(r["ID"]): track(r) for r in content}
     updated = datetime.now(UTC).isoformat(timespec="seconds")
-    data = {"updatedAt": updated, "source": str(src), "tracks": tracks, "tags": tags}
+    data = {"updatedAt": updated, "source": str(src), "tracks": tracks, "tags": tags, "playlists": lists}
     data.update(families=cfg["families"], tagSets=cfg["tagSets"])
-    save(index, data)
+    store.write(index, data)
+    from crate.rekordbox_write import carry  # rekordbox_write imports this module
+
     return {
         "ok": True,
+        "carried": carry(cfg, tracks),
         "tracks": len(tracks),
         "missing": sum(not t["exists"] for t in tracks.values()),
         "notImported": len(not_imported(library_tracks(cfg), tracks)),
@@ -147,7 +178,7 @@ def playlist(cfg, name=None):
         return {"error": "Sync Rekordbox first"}
     now = datetime.now()
     name = name or f"Crate {now:%Y-%m-%d}"
-    todo = not_imported(library_tracks(cfg), json.loads(index.read_text())["tracks"])
+    todo = not_imported(library_tracks(cfg), store.read(index, {})["tracks"])
     if not todo:
         return {"ok": True, "path": None, "count": 0, "name": name}
     out = cfg["rekordboxExport"] / f"crate-{now:%Y%m%d-%H%M%S}.xml"

@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import { activeFilters, browseParams, CAMELOT, compatible, DEFAULT_SORT, parseBrowse } from "@/lib/browse";
+
+describe("camelot", () => {
+  it("orders the wheel 1A, 1B, 2A … 12B", () => {
+    expect(CAMELOT.slice(0, 4)).toEqual(["1A", "1B", "2A", "2B"]);
+    expect(CAMELOT).toHaveLength(24);
+    expect(CAMELOT.at(-1)).toBe("12B");
+  });
+  it("mixes the same key, a step on the wheel (12 wraps to 1) or the relative major/minor", () => {
+    expect([["8A", "8A"], ["8A", "9A"], ["8A", "7A"], ["12A", "1A"], ["8A", "8B"]].map(([a, b]) => compatible(a, b))).toEqual([true, true, true, true, true]);
+    expect([["8A", "10A"], ["8A", "9B"], ["12B", "2B"]].map(([a, b]) => compatible(a, b))).toEqual([false, false, false]);
+  });
+});
+
+describe("URL state", () => {
+  it("parses an empty query to no filters and the default sort, newest added first", () => {
+    const { filters, sort } = parseBrowse(new URLSearchParams(""));
+    expect(sort).toEqual(DEFAULT_SORT);
+    expect(DEFAULT_SORT).toEqual({ key: "added", dir: "desc" });
+    expect(filters).toEqual({ q: "", tags: {}, bpm: [null, null], key: "", compat: false, rating: 0, format: [], verdict: [], rekordbox: "", playlist: "" });
+  });
+  it("round-trips filters and sort through the query string", () => {
+    const qs = "q=lens&tag=family%3Atechno&tag=style%3Ahypnotic&tag=style%3Adeep&tag=energy%3Ae4&bpm=128-132&key=8A&compat=1&rating=3&format=AIFF%2CMP3+320&verdict=ok&rekordbox=in&playlist=123&sort=bpm&dir=asc";
+    const parsed = parseBrowse(new URLSearchParams(qs));
+    expect(parsed.filters).toEqual({
+      q: "lens", tags: { family: ["techno"], style: ["hypnotic", "deep"], energy: ["e4"] }, bpm: [128, 132], key: "8A", compat: true,
+      rating: 3, format: ["AIFF", "MP3 320"], verdict: ["ok"], rekordbox: "in", playlist: "123",
+    });
+    expect(parsed.sort).toEqual({ key: "bpm", dir: "asc" });
+    expect(browseParams(parsed.filters, parsed.sort).toString()).toBe(qs);
+  });
+  it("leaves defaults out of the query string", () => {
+    expect(browseParams(parseBrowse(new URLSearchParams("")).filters, DEFAULT_SORT).toString()).toBe("");
+  });
+  it("keeps open BPM ranges and drops junk", () => {
+    expect(parseBrowse(new URLSearchParams("bpm=128-")).filters.bpm).toEqual([128, null]);
+    expect(parseBrowse(new URLSearchParams("bpm=-120")).filters.bpm).toEqual([null, 120]);
+    expect(parseBrowse(new URLSearchParams("bpm=x-y&rating=9&key=Q&sort=nope&dir=up&tag=nocolon")).filters).toMatchObject({
+      bpm: [null, null], rating: 0, key: "", tags: {},
+    });
+    expect(parseBrowse(new URLSearchParams("sort=nope&dir=up")).sort).toEqual(DEFAULT_SORT);
+    expect(browseParams(parseBrowse(new URLSearchParams("bpm=128-")).filters, DEFAULT_SORT).toString()).toBe("bpm=128-");
+  });
+  it("takes a Camelot key in either case, nothing else", () => {
+    expect(["key=8a", "key=12B", "key=Am", "key=1m"].map((q) => parseBrowse(new URLSearchParams(q)).filters.key)).toEqual(["8A", "12B", "", ""]);
+  });
+});
+
+describe("activeFilters", () => {
+  it("labels each active filter (not the folder) with the filters without it", () => {
+    const { filters } = parseBrowse(new URLSearchParams("q=acid&tag=family:techno&tag=style:dub&bpm=120-&key=8A&compat=1&rating=3&rekordbox=in&format=MP3&playlist=7"));
+    const active = activeFilters(filters);
+    expect(active.map((a) => a.label)).toEqual(["“acid”", "techno", "dub", "≥ 120 BPM", "8A ±1", "★ ≥3", "In Rekordbox", "MP3"]);
+    expect(active[2].without.tags).toEqual({ family: ["techno"], style: [] });
+    expect(active[4].without).toEqual({ ...filters, key: "", compat: false });
+    expect(active.every((a) => a.without.playlist === "7")).toBe(true);
+  });
+  it("is empty without filters", () => {
+    expect(activeFilters(parseBrowse(new URLSearchParams("playlist=7")).filters)).toEqual([]);
+  });
+});

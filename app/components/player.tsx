@@ -4,13 +4,15 @@ import { createContext, useCallback, useContext, useEffect, useReducer, useRef, 
 import { useRouter } from "next/navigation";
 import { ChevronDown, ChevronUp, ListMusic, ListPlus, Pause, Play, RotateCcw, RotateCw, SkipForward, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { TrackFingerprint } from "@/components/fingerprint";
+import { Cover } from "@/components/cover";
+import { LabelDisc } from "@/components/label-disc";
 import { LibraryTrackSheet } from "@/components/library";
+import { AddToPlaylist } from "@/components/add-to-playlist";
 import { useRoute } from "@/components/similar";
 import { trackName } from "@/components/track-sheet";
 import { CONTROLS, isTyping, useJson } from "@/lib/client";
 import { HISTORY_MAX, emptyPlayer, playError, playerReducer, plotCrop, seekFraction, type PlayerState, type PlayerTrack } from "@/lib/player";
-import { DEFAULT_TAG_SETS, effectiveTags } from "@/lib/rekordbox";
+import { effectiveTags } from "@/lib/rekordbox";
 import type { LibraryPage, SimilarResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -193,8 +195,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         open={!!sheet}
         onOpenChange={(o) => !o && setSheet(null)}
         tags={sync?.tags ?? null}
-        tagSets={sync?.tagSets ?? DEFAULT_TAG_SETS}
-        families={sync?.families ?? {}}
+        tagSets={page?.tagSets ?? {}}
+        families={page?.families ?? {}}
         onPending={() => sheetPage.reload()}
         onOpen={(r) => r.scope !== "vinyl" && open({ id: r.id, scope: r.scope, artist: r.artist, title: r.title })}
         compass={page?.compass ?? null}
@@ -347,6 +349,8 @@ function Panel({ current }: { current: PlayerTrack }) {
       </div>
       <div className="max-h-[40dvh] overflow-y-auto">
         {tab === "queue" && (queue.length ? (
+          <>
+          <AddToPlaylist ids={queue.filter((t) => t.scope === "library").map((t) => t.id)} label="Add queue to playlist" size="xs" />
           <ul>
             {queue.map((t, i) => (
               <Row key={`${t.scope}:${t.id}`} t={t} onPlay={() => p.play(t)}>
@@ -356,6 +360,7 @@ function Panel({ current }: { current: PlayerTrack }) {
               </Row>
             ))}
           </ul>
+          </>
         ) : <Empty>Nothing queued. Add tracks from a track&apos;s sheet or from Recommended.</Empty>)}
         {tab === "history" && (history.length ? (
           <ul>
@@ -412,7 +417,7 @@ export function PlayerBar() {
           )}
         </div>
         <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left md:w-64 md:flex-none" title="Open track" onClick={() => p.open(t)}>
-          {info && <TrackFingerprint tags={effectiveTags(info.myTags ?? [], info.pending)} bpm={info.bpm} compass={lib?.compass} size={28} />}
+          <Cover scope={t.scope} id={t.id} size={40} fallback={info && lib && <LabelDisc tags={effectiveTags(info.myTags ?? [], info.pending)} families={lib.families} size={40} />} />
           <span className="min-w-0">
             <span className="block truncate text-sm font-medium">{t.title || t.file || "Untitled"}</span>
             <span className="block truncate text-xs text-muted-foreground tabular-nums">

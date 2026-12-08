@@ -1,16 +1,16 @@
-import { access, readFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { crateRoot } from "./config";
 import { errorText, parseJson, run, runCrate, type RunResult } from "./crate";
-import type { Job, JobType } from "@/lib/types";
+import { JOBS, type JobType } from "@/lib/engine";
+import type { Job } from "@/lib/types";
 
-const CRATE_CMDS: Record<Exclude<JobType, "research">, string> = {
-  scan: "scan", index: "index", apply: "apply-approved", lookup: "lookup", rekordbox: "rekordbox-sync", playlist: "rekordbox-playlist",
-  wantlist: "discogs-wants", vinyl: "discogs-collection", bandcamp: "bandcamp-sync", bandcampDownload: "bandcamp-download", rbwrite: "rekordbox-write",
-  analyze: "analyze", dupes: "dupes", map: "map",
-};
-export const JOB_TYPES = ["scan", "index", "apply", "lookup", "research", "rekordbox", "playlist", "wantlist", "vinyl", "bandcamp", "bandcampDownload", "rbwrite", "analyze", "dupes", "map"] as const;
+export { JOB_TYPES } from "@/lib/engine";
+
+/** Jobs that write no engine files, so they may run beside an engine job. */
+const side = (t: JobType) => "side" in JOBS[t];
 
 // shortcut: in-memory registry, lost on restart and never pruned; fine for one local user.
 const g = globalThis as unknown as { crateJobs?: Map<string, Job> };
@@ -18,10 +18,11 @@ const jobs = (g.crateJobs ??= new Map());
 
 export const getJob = (id: string) => jobs.get(id);
 
-/** The running engine job (anything but research), if any. */
-export const engineBusy = (): Job | undefined => [...jobs.values()].find((j) => j.status === "running" && j.type !== "research");
+/** The running engine job (anything but research and gigparse), if any. */
+export const engineBusy = (): Job | undefined => [...jobs.values()].find((j) => j.status === "running" && !side(j.type));
 
 export const promptPath = () => path.join(crateRoot(), "research-prompt.md");
+export const gigPromptPath = () => path.join(crateRoot(), "gig-prompt.md");
 
 async function research(): Promise<RunResult> {
   const prompt = await readFile(promptPath(), "utf8");
@@ -29,21 +30,39 @@ async function research(): Promise<RunResult> {
   return run(process.env.CLAUDE_CMD ?? "claude", args, { cwd: crateRoot() });
 }
 
+/** The DJ's gig description -> constraints: Claude (no tools, no MCP servers, in an empty folder) reads it with only
+ * `crate gig-context` beside it; the engine's gig-check clamps what comes back. */
+async function gigparse(description: string): Promise<RunResult> {
+  const ctx = await runCrate("gig-context");
+  if (ctx.code !== 0) return ctx;
+  const prompt = `${await readFile(gigPromptPath(), "utf8")}\nDescription:\n${description}\n\nContext:\n${ctx.stdout.trim()}\n`;
+  const dir = await mkdtemp(path.join(tmpdir(), "crate-gig-"));
+  try {
+    const r = await run(process.env.CLAUDE_CMD ?? "claude", ["-p", prompt, "--tools", "", "--strict-mcp-config"], { cwd: dir });
+    if (r.code !== 0) return r;
+    const answer = r.stdout.slice(r.stdout.indexOf("{"), r.stdout.lastIndexOf("}") + 1);
+    return answer ? runCrate("gig-check", { stdin: answer }) : { ...r, code: 1, stderr: "Claude answered without constraints" };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 export async function startJob(type: JobType, args: string[] = []): Promise<{ job: Job } | { error: string; status: number; id?: string }> {
-  // scan, index, apply, lookup, rekordbox, playlist and the bandcamp jobs all write engine files without a shared lock, so only one runs at a time; research may run beside them.
-  const engine = (t: JobType) => t !== "research";
+  // scan, index, apply, lookup, rekordbox, playlist and the bandcamp jobs all write engine files without a shared lock, so only one runs at a time; research and gigparse may run beside them.
+  const engine = (t: JobType) => !side(t);
   const busy = [...jobs.values()].find((j) => j.status === "running" && (engine(type) ? engine(j.type) : j.type === type));
   if (busy) return { error: `A ${busy.type} job is already running`, status: 409, id: busy.id };
-  if (type === "research") {
+  if (side(type)) {
+    const prompt = type === "research" ? promptPath() : gigPromptPath();
     try {
-      await access(promptPath());
+      await access(prompt);
     } catch {
-      return { error: `Research prompt not found: ${promptPath()}. Add research-prompt.md to the crate-tool folder first.`, status: 409 };
+      return { error: `Prompt not found: ${prompt}. Add ${path.basename(prompt)} to the crate-tool folder first.`, status: 409 };
     }
   }
   const job: Job = { id: randomUUID(), type, status: "running", progress: null, startedAt: new Date().toISOString() };
   jobs.set(job.id, job);
-  const done = type === "research" ? research() : runCrate(CRATE_CMDS[type], { args, onProgress: (p) => (job.progress = p) });
+  const done = type === "research" ? research() : type === "gigparse" ? gigparse(args[0]) : runCrate(JOBS[type].cmd, { args, onProgress: (p) => (job.progress = p) });
   done.then((r) => {
     if (type === "research") {
       if (r.code === 0) Object.assign(job, { status: "done", result: { output: r.stdout.trim().slice(-2000) } });

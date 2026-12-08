@@ -2,68 +2,15 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { plural, send } from "@/lib/client";
+import { send } from "@/lib/client";
+import { JOBS, type JobSpec } from "@/lib/engine";
 import type { Job, JobType } from "@/lib/types";
 
-export const JOB_LABEL: Record<JobType, string> = {
-  scan: "Scanning sources",
-  index: "Indexing DJ folder",
-  apply: "Applying approved tracks",
-  lookup: "Looking up on Discogs",
-  research: "Researching tracks",
-  rekordbox: "Syncing Rekordbox",
-  playlist: "Making Rekordbox playlist",
-  wantlist: "Syncing Discogs wantlist",
-  vinyl: "Syncing Discogs collection",
-  bandcamp: "Syncing Bandcamp",
-  bandcampDownload: "Downloading from Bandcamp",
-  rbwrite: "Writing to Rekordbox",
-  analyze: "Analysing audio",
-  dupes: "Finding duplicates",
-  map: "Mapping tracks",
-};
-
-type ApplyResult = { results?: { id: string; action: string; status: string; error?: string }[] };
-
 function announce(job: Job) {
-  if (job.status === "error") return toast.error(`${JOB_LABEL[job.type]} failed`, { description: job.error });
-  const r = (job.result ?? {}) as Record<string, number>;
-  if (job.type === "scan") toast.success("Scan finished", { description: `${r.added ?? 0} added · ${r.updated ?? 0} updated · ${r.removed ?? 0} removed · ${r.total ?? 0} in inbox` });
-  if (job.type === "index") toast.success("DJ folder indexed", { description: r.total != null ? plural(r.total, "track") : undefined });
-  if (job.type === "lookup") toast.success("Discogs lookup finished", { description: [`${r.matched ?? 0} matched`, r.possible ? `${r.possible} possible` : "", `${r.unmatched ?? 0} not found`].filter(Boolean).join(" · ") });
-  if (job.type === "rekordbox") toast.success("Rekordbox synced", { description: `${plural(r.tracks ?? 0, "track")} · ${r.notImported ?? 0} not imported · ${r.missing ?? 0} missing` });
-  if (job.type === "playlist") toast.success("Playlist made", { description: plural(r.count ?? 0, "track") });
-  if (job.type === "wantlist") toast.success("Wantlist synced", { description: plural(r.items ?? 0, "release") });
-  if (job.type === "vinyl") toast.success("Collection synced", { description: plural(r.items ?? 0, "record") });
-  if (job.type === "bandcamp") toast.success("Bandcamp synced", { description: `${plural(r.total ?? 0, "purchase")} · ${r.missing ?? 0} missing` });
-  if (job.type === "bandcampDownload") {
-    const { downloaded = 0, failed = [] } = job.result as { downloaded?: number; failed?: { key: string; error: string }[] };
-    const description = [`Downloaded ${plural(downloaded, "purchase")}`, ...failed.slice(0, 3).map((f) => f.error)].join("\n");
-    if (failed.length) toast.warning(`${plural(failed.length, "download")} failed`, { description, duration: 12000 });
-    else toast.success("Bandcamp download finished", { description });
-  }
-  if (job.type === "rbwrite") {
-    const description = `${plural(r.tags ?? 0, "tag change")} · ${plural(r.ratings ?? 0, "rating")} · ${plural(r.colors ?? 0, "colour")} · ${plural(r.playlists ?? 0, "playlist")}`;
-    toast.success("Written to Rekordbox", { description });
-  }
-  if (job.type === "analyze") {
-    const { analysed = 0, cached = 0, failed = [] } = job.result as { analysed?: number; cached?: number; failed?: unknown[] };
-    const description = [`${plural(analysed, "track")} analysed`, `${cached} unchanged`, failed.length ? plural(failed.length, "failure") : ""];
-    toast.success("Audio analysed", { description: description.filter(Boolean).join(" · ") });
-  }
-  if (job.type === "dupes") {
-    const { groups = [], tracks = 0 } = job.result as { groups?: unknown[]; tracks?: number };
-    toast.success("Duplicates checked", { description: `${plural(groups.length, "group")} in ${plural(tracks, "track")}` });
-  }
-  if (job.type === "research") toast.success("Research finished", { description: "Proposals and questions are updated." });
-  if (job.type === "apply") {
-    const res = (job.result as ApplyResult)?.results ?? [];
-    const ok = (a: string) => res.filter((x) => x.status === "ok" && x.action === a).length;
-    const errs = res.filter((x) => x.status === "error");
-    const description = `Moved ${ok("library")} to the DJ folder · quarantined ${ok("quarantine")} · ${plural(errs.length, "error")}`;
-    if (errs.length) toast.warning("Applied with errors", { description: [description, ...errs.slice(0, 3).map((e) => e.error ?? e.id)].join("\n"), duration: 12000 });
-    else toast.success("Applied", { description });
-  }
+  const spec: JobSpec = JOBS[job.type];
+  if (job.status === "error") return toast.error(`${spec.label} failed`, { description: job.error });
+  const t = spec.done?.((job.result ?? {}) as Record<string, unknown>);
+  if (t) toast[t.warn ? "warning" : "success"](t.title, { description: t.description, duration: t.warn ? 12000 : undefined });
 }
 
 type Ctx = { jobs: Partial<Record<JobType, Job>>; start: (t: JobType, key?: string) => Promise<void>; finished: number };
@@ -85,7 +32,7 @@ export function JobsProvider({ children }: { children: React.ReactNode }) {
       const r = await fetch(`/api/jobs/${data.id}`).then((r) => r.json() as Promise<Job>);
       return setJobs((j) => ({ ...j, [type]: r }));
     }
-    toast.error(`Could not start: ${JOB_LABEL[type].toLowerCase()}`, { description: data.error });
+    toast.error(`Could not start: ${JOBS[type].label.toLowerCase()}`, { description: data.error });
   }, []);
 
   const running = Object.values(jobs).some((j) => j?.status === "running");

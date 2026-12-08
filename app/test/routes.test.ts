@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ctx, makeFixture, postJson, req } from "./fixture";
+import { ctx, makeFixture, postJson, req, VOCAB } from "./fixture";
 import * as audio from "@/app/api/audio/[scope]/[id]/route";
 import * as spectrogram from "@/app/api/spectrogram/[scope]/[id]/route";
 import * as stateRoute from "@/app/api/state/route";
@@ -17,7 +17,6 @@ import * as rbStatus from "@/app/api/rekordbox/status/route";
 import * as rbRestore from "@/app/api/rekordbox/restore/route";
 import { readJsonCached } from "@/lib/server/config";
 import { sendFile } from "@/lib/server/http";
-import { DEFAULT_TAG_SETS } from "@/lib/rekordbox";
 
 let fx: ReturnType<typeof makeFixture>;
 beforeEach(() => {
@@ -132,6 +131,16 @@ describe("state", () => {
     expect(d.tracks.out.size).toBe(4321);
     expect(d.tracks.t1.size).toBe(1000);
   });
+  it("dates a track without downloadedAt by its readable file's time", async () => {
+    const s = JSON.parse(readFileSync(fx.p("state.json"), "utf8"));
+    s.tracks.up.downloadedAt = "2026-01-02T03:04:05+00:00";
+    writeFileSync(fx.p("state.json"), JSON.stringify(s));
+    utimesSync(fx.p("inbox/a.mp3"), new Date("2026-03-04T05:06:07Z"), new Date("2026-03-04T05:06:07Z"));
+    const d = await (await stateRoute.GET()).json();
+    expect(d.tracks.t1.downloadedAt).toBe("2026-03-04T05:06:07.000Z");
+    expect(d.tracks.up.downloadedAt).toBe("2026-01-02T03:04:05+00:00");
+    expect(d.tracks.out.downloadedAt).toBeUndefined();
+  });
   it("returns an empty state when the file is missing", async () => {
     unlinkSync(fx.p("state.json"));
     const d = await (await stateRoute.GET()).json();
@@ -153,8 +162,8 @@ describe("library", () => {
     expect((await get("q=ninja")).tracks.map((t: { id: string }) => t.id)).toEqual(["l3"]);
     expect((await get("q=subzero.aiff")).tracks.map((t: { id: string }) => t.id)).toEqual(["l4"]);
   });
-  it("filters by genre, format and verdict", async () => {
-    expect((await get("genre=Techno&format=AIFF")).total).toBe(2);
+  it("filters by format and verdict", async () => {
+    expect((await get("format=AIFF")).total).toBe(3);
     expect((await get("verdict=suspect")).tracks[0].id).toBe("l2");
   });
   it("sorts numbers numerically with empty values last, both directions", async () => {
@@ -226,16 +235,22 @@ describe("library with rekordbox", () => {
     expect(t.l3.rbId).toBeUndefined();
   });
   it("counts tagged tracks and returns the tag vocabulary and families", async () => {
-    expect((await get("")).rekordbox).toMatchObject({
-      tagged: 1, inRekordbox: 3, tags: { family: ["techno"], style: ["deep"] }, families: { techno: { color: "Blue", symbol: "●" } },
-    });
+    const d = await get("");
+    expect(d.rekordbox).toMatchObject({ tagged: 1, inRekordbox: 3, tags: { family: ["techno"], style: ["deep"] } });
+    expect(d.families.techno).toEqual({ color: "Blue", symbol: "●", swatch: { dark: "#E2653F", light: "#A53A1A" } });
   });
-  it("returns the tag sets from the sync, the defaults before a sync wrote them", async () => {
-    expect((await get("")).rekordbox.tagSets).toEqual(DEFAULT_TAG_SETS);
+  it("counts family-tagged tracks as tagged when the sync wrote no families", async () => {
     const rb = JSON.parse(readFileSync(fx.p("rekordbox.json"), "utf8"));
+    delete rb.families;
+    writeFileSync(fx.p("rekordbox.json"), JSON.stringify(rb));
+    expect((await get("")).rekordbox.tagged).toBe(1);
+  });
+  it("returns the families and tag sets of settings, edits included, also before a sync", async () => {
+    unlinkSync(fx.p("rekordbox.json"));
+    expect(await get("")).toMatchObject({ families: VOCAB.families, tagSets: VOCAB.tagSets });
     const tagSets = { energy: { category: "use", tags: ["low", "high"], oneOf: true } };
-    writeFileSync(fx.p("rekordbox.json"), JSON.stringify({ ...rb, tagSets }));
-    expect((await get("")).rekordbox.tagSets).toEqual(tagSets);
+    writeFileSync(fx.p("settings.json"), JSON.stringify({ ...JSON.parse(readFileSync(fx.p("settings.json"), "utf8")), tagSets }));
+    expect((await get("")).tagSets).toEqual(tagSets);
   });
   it("returns the frozen compass for the fingerprints, null before crate compass ran", async () => {
     expect((await get("")).compass).toBeNull();
@@ -281,7 +296,7 @@ describe("rekordbox write routes", () => {
   });
   it("returns crate rekordbox-status", async () => {
     const d = await (await rbStatus.GET()).json();
-    expect(d).toEqual({ ok: true, running: false, queued: 2, backups: [{ name: "master-20261207-020304", createdAt: "2026-12-07T02:03:04" }] });
+    expect(d).toEqual({ ok: true, running: false, queued: 2, pendingPlaylistOps: 1, backups: [{ name: "master-20261207-020304", createdAt: "2026-12-07T02:03:04" }] });
     expect(calls()[0].argv[0]).toBe("rekordbox-status");
   });
   it("restores a backup by name via crate rekordbox-restore", async () => {
@@ -351,6 +366,19 @@ describe("answer", () => {
       expect((await answer.POST(postJson("/api/answer", { kind: "genre", id: "t1", genre }))).status).toBe(400);
     }
     expect((await answer.POST(postJson("/api/answer", { kind: "genre", genre: "Techno" }))).status).toBe(400);
+    expect(calls()).toEqual([]);
+  });
+  it("passes inbox tags and rating through with only their own fields", async () => {
+    const r = await answer.POST(postJson("/api/answer", { kind: "intake", id: "t1", myTags: ["house", "e3"], rating: 4, answer: "approve" }));
+    expect(await r.json()).toEqual({ ok: true });
+    expect(JSON.parse(calls()[0].stdin)).toEqual({ kind: "intake", id: "t1", myTags: ["house", "e3"], rating: 4 });
+  });
+  it("rejects inbox tags that are not a list of names or a rating outside 0–5", async () => {
+    const intake = (myTags: unknown, rating: unknown) => answer.POST(postJson("/api/answer", { kind: "intake", id: "t1", myTags, rating }));
+    expect((await intake("house", 0)).status).toBe(400);
+    expect((await intake([""], 0)).status).toBe(400);
+    expect((await intake(["house"], 6)).status).toBe(400);
+    expect((await intake(["house"], 2.5)).status).toBe(400);
     expect(calls()).toEqual([]);
   });
   it("passes a bulk answer through and returns the count", async () => {
@@ -568,6 +596,11 @@ describe("settings", () => {
     expect(r.status).toBe(200);
     const saved = JSON.parse(readFileSync(fx.p("settings.json"), "utf8"));
     expect(saved).toMatchObject({ sources: ["~/Soulseek", "/Volumes/x"], library: "~/Music/DJ", state: fx.p("state.json") });
+  });
+  it("saves through the engine, which locks the settings file", async () => {
+    const body = { sources: ["/a"], library: "/b", quarantine: "/c", bandcampFan: "fan" };
+    expect((await settings.PUT(postJson("/api/settings", body, {}, "PUT"))).status).toBe(200);
+    expect(calls()).toEqual([{ argv: ["settings-set", "--settings", fx.p("settings.json")], stdin: JSON.stringify(body) }]);
   });
   it("rejects relative paths and wrong types", async () => {
     const put = (b: unknown) => settings.PUT(postJson("/api/settings", b, {}, "PUT"));

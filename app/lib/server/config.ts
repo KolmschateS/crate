@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { Families } from "@/lib/types";
@@ -13,11 +13,17 @@ export type Settings = {
   rekordboxIndex: string;
   families?: Families;
   bandcampFan?: string;
+  /** Where Import moves files to; written by the engine. */
+  imports?: string;
+  /** Where Import looks (the engine's default: ~/Downloads). */
+  importFrom?: string[];
+  /** Apply deletes each verified original (engine default: true). */
+  deleteOriginals?: boolean;
 };
 
 // Used only until the engine has written its own settings file.
 const DEFAULTS: Settings = {
-  sources: ["~/Soulseek Downloads/complete", "~/Downloads", "~/Music/Crate/Bandcamp"],
+  sources: ["~/Soulseek Downloads/complete", "~/Downloads", "~/Music/Crate/Bandcamp", "~/Music/Crate/Imports"],
   library: "~/Music/DJ",
   quarantine: "~/Music/Crate/Quarantine",
   state: "~/Music/Crate/.crate/state.json",
@@ -92,15 +98,4 @@ export function validateSettings(b: unknown): string | null {
   if (!isPath(o.quarantine)) return "quarantine must be an absolute or ~ path";
   if (o.bandcampFan !== undefined && !(typeof o.bandcampFan === "string" && /^[\w-]{0,64}$/.test(o.bandcampFan))) return "bandcampFan must be a Bandcamp username";
   return null;
-}
-
-export async function writeSettings(b: Pick<Settings, "sources" | "library" | "quarantine" | "bandcampFan">) {
-  const file = settingsPath();
-  const next = { ...(await readSettings()), sources: b.sources, library: b.library, quarantine: b.quarantine };
-  if (b.bandcampFan !== undefined) next.bandcampFan = b.bandcampFan;
-  await mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  await writeFile(tmp, JSON.stringify(next, null, 2) + "\n");
-  await rename(tmp, file);
-  return next;
 }

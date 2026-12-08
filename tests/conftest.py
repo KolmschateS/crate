@@ -25,6 +25,16 @@ def dirs(tmp_path):
     return d
 
 
+@pytest.fixture(autouse=True)
+def home(tmp_path_factory, monkeypatch):
+    """Tests never touch the real home: ~ (Downloads, Music) and the Trash point to a scratch folder."""
+    h = tmp_path_factory.mktemp("home")
+    (h / ".Trash").mkdir()
+    monkeypatch.setenv("HOME", str(h))
+    monkeypatch.setattr("crate.bandcamp.TRASH", h / ".Trash")
+    return h
+
+
 @pytest.fixture
 def api(monkeypatch):
     """Fake Discogs: routes[path] is a dict body, or a list of bodies/exceptions served in turn."""

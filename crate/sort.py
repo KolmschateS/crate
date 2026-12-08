@@ -15,6 +15,11 @@ from crate.scan import TAG_KEYS, is_lossless, probe, read_tags
 FRAMES = {"artist": TPE1, "title": TIT2, "genre": TCON, "bpm": TBPM, "key": TKEY, "label": TPUB, "year": TDRC}
 
 
+def family_genre(tags, families):
+    """The genre for a track's family tags in family order, e.g. "House / Techno"; "" without a family."""
+    return " / ".join(f.capitalize() for f in families if f in tags)
+
+
 def safe(name):
     return re.sub(r'[\x00-\x1f/\\:*?"<>|]', "_", str(name or "")).strip().strip(".").strip()[:120]
 
@@ -90,7 +95,27 @@ def library_path(library, tags, src):
     return library / f"{artist} - {title}.aiff"
 
 
-def apply_one(item, sources, library, quarantine):
+def verify(src, dest):
+    """Raise unless dest exists, ffprobe reads it and its duration matches the source's within 1 s."""
+    if not dest.is_file():
+        raise ValueError("converted file missing")
+    got, want = probe(dest)["duration"], probe(src)["duration"]
+    if abs(got - want) > 1:
+        raise ValueError(f"converted duration {got:.1f} s does not match the source's {want:.1f} s")
+
+
+def prune_empty(folder, sources):
+    """Remove folder and its emptied parents, up to but never including the source root it lies in."""
+    roots = [r.resolve() for r in sources]
+    while any(folder != r and folder.is_relative_to(r) for r in roots):
+        try:
+            folder.rmdir()
+        except OSError:  # not empty (or gone): stop
+            return
+        folder = folder.parent
+
+
+def apply_one(item, sources, library, quarantine, delete=True):
     src = Path(item["path"]).resolve()
     if not src.is_file() or not any(inside(src, root) for root in sources):
         raise ValueError("source is not a file inside a source folder")
@@ -121,18 +146,25 @@ def apply_one(item, sources, library, quarantine):
         else:
             convert(src, dest)
         write_tags(dest, tags, artwork(src))
+        verify(src, dest)
     except BaseException:
         dest.unlink(missing_ok=True)
         raise
+    # Delete only a verified original inside a source folder, never one inside the library.
+    if not delete or inside(src, library):
+        return {"status": "ok", "dest": str(dest)}
+    size = src.stat().st_size
     src.unlink()
-    return {"status": "ok", "dest": str(dest)}
+    return {"status": "ok", "dest": str(dest), "freed": size}
 
 
-def apply(plan, sources, library, quarantine):
+def apply(plan, sources, library, quarantine, delete=True):
     results = []
     for item in plan:
         try:
-            results.append({"path": item.get("path"), **apply_one(item, sources, library, quarantine)})
+            results.append({"path": item.get("path"), **apply_one(item, sources, library, quarantine, delete)})
+            if results[-1]["status"] == "ok" and not Path(item["path"]).exists():
+                prune_empty(Path(item["path"]).resolve().parent, sources)
         except Exception as e:  # noqa: BLE001 - report every per-file failure, keep going
             err = e.stderr.decode(errors="replace").strip() if isinstance(e, subprocess.CalledProcessError) else str(e)
             results.append(

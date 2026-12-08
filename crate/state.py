@@ -1,50 +1,34 @@
-"""The review state file: read fresh every time, written atomically. Claude edits it while the server runs."""
+"""The review state file, through crate/store.py. Claude edits it while the server runs."""
 
-import fcntl
-import json
-import os
-import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
-from crate.sort import apply, library_path
+from crate import store
+from crate.sort import apply, family_genre, library_path
+from crate.vocab import camelot
 
-# Thread lock for the server's threads, flock on <state>.lock for other processes (scan, patch).
-# Claude editing the JSON file by hand still bypasses both: use `crate patch`.
-LOCK = threading.Lock()
 DONE = ("applied", "quarantined")
 DJ_KEYS = {"tracks": ("answer", "edit", "note"), "questions": ("answer", "note")}
 TRACK_ANSWERS = ("approve", "edit", "quarantine", "skip")
 EDIT_KEYS = ("genre", "label", "year")
 BULK_ANSWERS = ("approve", "quarantine", "skip")
 GENRE_MAX = 60
+TAG_MAX = 100
+
+
+def shape(data):
+    for k in ("meta", "tracks", "questions"):
+        data[k] = data.get(k) or {}
+    return data
 
 
 def load(path):
-    path = Path(path)
-    data = json.loads(path.read_text()) if path.exists() else {}
-    return {
-        "meta": data.get("meta") or {},
-        "tracks": data.get("tracks") or {},
-        "questions": data.get("questions") or {},
-    }
-
-
-def save(path, data):
-    path = Path(path)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False))
-    os.replace(tmp, path)
+    return shape(store.read(path, {}))
 
 
 def update(path, fn):
-    """Read, change with fn(data) and write under the lock; returns fn's result."""
-    with LOCK, open(f"{path}.lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        data = load(path)
-        result = fn(data)
-        save(path, data)
-        return result
+    """Read, change with fn(data) and write through the store; returns fn's result."""
+    return store.update(path, lambda data: fn(shape(data)))
 
 
 def deep_merge(dst, src):
@@ -99,6 +83,9 @@ def scan_fields(t):
         "file": Path(t["path"]).name,
         "artist": t["tags"]["artist"],
         "title": t["tags"]["title"],
+        "bpm": t["tags"].get("bpm") or None,
+        "key": t["tags"].get("key") or None,
+        "camelot": camelot(t["tags"].get("key")),
         "format": fmt(t),
         "cutoffKhz": t["cutoff_khz"],
         "verdict": t["verdict"],
@@ -133,6 +120,8 @@ def mark(t, library):
 
 
 def merge(path, scanned, library):
+    now = datetime.now(UTC).isoformat(timespec="seconds")
+
     def fn(data):
         tracks = data["tracks"]
         ids = {t["id"] for t in scanned}
@@ -148,6 +137,10 @@ def merge(path, scanned, library):
                 if old.get("corrected"):
                     del fields["artist"], fields["title"]
                 old.update(fields)
+                # Seen before Crate kept this: the file's time is the best guess.
+                if "downloadedAt" not in old and Path(t["path"]).exists():
+                    mtime = Path(t["path"]).stat().st_mtime
+                    old["downloadedAt"] = datetime.fromtimestamp(mtime, UTC).isoformat(timespec="seconds")
                 if old.get("status") in DONE:  # the file is back in the inbox: review it again
                     old["status"] = "proposed"
                     for k in ("answer", "edit", "error"):
@@ -159,9 +152,15 @@ def merge(path, scanned, library):
             tags = t["tags"]
             proposal = {k: tags[k] for k in ("genre", "label", "year")}
             proposal["dest"] = str(library_path(library, tags, Path(t["path"])))
-            tracks[t["id"]] = {**fields, "order": order, "status": "proposed", "proposal": proposal}
+            tracks[t["id"]] = {
+                **fields,
+                "order": order,
+                "status": "proposed",
+                "proposal": proposal,
+                "downloadedAt": now,
+            }
             mark(tracks[t["id"]], library)
-        data["meta"]["updatedAt"] = datetime.now(UTC).isoformat(timespec="seconds")
+        data["meta"]["updatedAt"] = now
         return {"added": added, "updated": len(scanned) - added, "removed": len(gone), "total": len(tracks)}
 
     return update(path, fn)
@@ -176,6 +175,8 @@ def answer(path, body):
             return bulk(data["tracks"], body.get("ids"), ans)
         if kind == "genre":
             return genre(data["tracks"].get(tid) if isinstance(tid, str) else None, body.get("genre"))
+        if kind == "intake":
+            return intake(data["tracks"].get(tid) if isinstance(tid, str) else None, body)
         items = data["tracks"] if kind == "track" else data["questions"] if kind == "question" else {}
         item = items.get(tid) if isinstance(tid, str) else None
         if item is None:
@@ -224,17 +225,34 @@ def genre(track, value):
     return None
 
 
-def apply_approved(path, sources, library, quarantine):
+def intake(track, body):
+    """The DJ's My Tags and rating for an inbox track, carried into Rekordbox once it imported the applied file."""
+    if track is None:
+        return "unknown kind or id"
+    tags, rating = body.get("myTags"), body.get("rating")
+    if not isinstance(tags, list) or len(tags) > TAG_MAX or not all(isinstance(t, str) and t for t in tags):
+        return "myTags must be a list of tag names"
+    if type(rating) is not int or not 0 <= rating <= 5:
+        return "rating must be a whole number from 0 to 5"
+    if (track.get("intake") or {}).get("carried"):
+        return "these tags were already carried to Rekordbox; edit them there"
+    track["intake"] = {"myTags": list(dict.fromkeys(tags)), "rating": rating}
+    return None
+
+
+def apply_approved(path, sources, library, quarantine, families=(), delete=True):
     """Apply approved/edited tracks to the library and quarantined ones to quarantine; write the outcome back.
-    Returns [{id, action, status, dest?, error?}]."""
+    Returns [{id, action, status, dest?, freed?, error?}]; freed is the bytes of a deleted original."""
     tracks = load(path)["tracks"]
     ids, plan = [], []
     for tid, t in tracks.items():
         ans = t.get("answer") if t.get("status") not in DONE else None
         if ans in ("approve", "edit"):
             edit = (t.get("edit") or {}) if ans == "edit" else {}
-            # Genre only from the DJ's choice: never from proposal.genre or the source file's tag.
-            fields = {**(t.get("proposal") or {}), "genre": t.get("chosenGenre") or "", **edit}
+            # Genre only from the DJ's choice (intake families, else the chosen genre): never from proposal.genre or
+            # the source file's tag.
+            chosen = family_genre((t.get("intake") or {}).get("myTags") or [], families) or t.get("chosenGenre")
+            fields = {**(t.get("proposal") or {}), "genre": chosen or "", **edit}
             item = {"action": "library", "artist": t.get("artist"), "title": t.get("title")}
             plan.append({**item, **{k: fields.get(k) for k in EDIT_KEYS}, "path": t.get("path")})
         elif ans == "quarantine":
@@ -243,7 +261,7 @@ def apply_approved(path, sources, library, quarantine):
             continue
         ids.append(tid)
     # shortcut: no apply lock; a second concurrent apply fails per track ("source is not a file").
-    done = apply(plan, sources, library, quarantine)
+    done = apply(plan, sources, library, quarantine, delete)
     results = [{"id": tid, "action": item["action"], **r} for tid, item, r in zip(ids, plan, done)]
 
     def fn(data):

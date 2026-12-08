@@ -19,8 +19,14 @@ export type Glyph = {
 
 const MOODS: Mood[] = ["dark", "neutral", "bright"];
 const LAYER_TAGS = new Set(["e1", "e2", "e3", "e4", "e5", ...MOODS, "tool", "track", "long intro", "long outro", "opener", "closer"]);
-const BASE = 0.22;
+// A round body with a pointed lobe per family: measured on the real compass, every pair of pure families stays apart
+// once centred (1 - overlap >= 0.33, techno vs house 0.40), where base 0.22 with wide lobes gave 0.12.
+const BASE = 0.6;
 const SAMPLES = 180;
+/** Half the view box: the glyph is drawn in -VIEW..VIEW. */
+export const VIEW = 1.5;
+/** The shape's largest radius; the BPM tick, colour ring, bars and arrows sit in the edge around it. */
+export const SHAPE = 0.85 * VIEW;
 
 const number = (v: unknown) => {
   const n = Number(v);
@@ -65,25 +71,25 @@ export function recordGlyph(tracks: Glyph[]): Glyph {
   };
 }
 
-/** r(θ) at 180 angles from the top, clockwise: base plus a wide lobe per family and a narrow one per style, max 1. */
+/** r(θ) at 180 angles from the top, clockwise: base plus a pointed lobe per family and a narrower one per style, max SHAPE. */
 export function radii(g: Glyph, compass: Compass): number[] {
   const lobes = Object.entries(g.tags).flatMap(([t, n]) => {
     const kind = compass.kind[t], deg = compass.angles[t];
     if (deg === undefined || (kind !== "family" && kind !== "style")) return [];
     const w = n / Math.max(1, g.tracks);
-    return [kind === "family" ? { at: (deg * Math.PI) / 180, w, k: 3 } : { at: (deg * Math.PI) / 180, w: 0.55 * w, k: 14 }];
+    return [kind === "family" ? { at: (deg * Math.PI) / 180, w, k: 16 } : { at: (deg * Math.PI) / 180, w: 0.55 * w, k: 30 }];
   });
   const r = Array.from({ length: SAMPLES }, (_, i) => {
     const th = (i / SAMPLES) * 2 * Math.PI;
     return BASE + lobes.reduce((s, l) => s + l.w * Math.exp(l.k * (Math.cos(th - l.at) - 1)), 0);
   });
   const max = Math.max(...r);
-  return r.map((v) => v / max);
+  return r.map((v) => (SHAPE * v) / max);
 }
 
 const f = (v: number) => String(+v.toFixed(3));
 
-/** A closed Catmull-Rom curve through the radii (unit circle, centre 0 0, y down), as SVG cubic Béziers. */
+/** A closed Catmull-Rom curve through the radii (centre 0 0, y down), as SVG cubic Béziers. */
 export function shapePath(r: number[]): string {
   const p = r.map((v, i) => {
     const th = (i / r.length) * 2 * Math.PI;
@@ -98,8 +104,14 @@ export function shapePath(r: number[]): string {
   return d + "Z";
 }
 
-/** Tick angle on the outer ring: 100 BPM = −135°, 150 BPM = +135°, clamped; 0° is the top. */
+/** Tick angle at the edge: 100 BPM = −135°, 150 BPM = +135°, clamped; 0° is the top. */
 export const bpmAngle = (bpm: number) => Math.min(135, Math.max(-135, ((bpm - 125) / 50) * 270));
+
+/** The BPM tick: a short radial line from 1.3 to 1.44 at bpmAngle, just outside the shape. */
+export function bpmTick(bpm: number): [number, number][] {
+  const a = (bpmAngle(bpm) * Math.PI) / 180;
+  return [1.3, 1.44].map((r) => [r * Math.sin(a), -r * Math.cos(a)]);
+}
 
 /** Energy as grain density; three levels so it survives print. */
 export const grainLevel = (energy: number | null) => (energy == null ? null : energy <= 2 ? "light" : energy === 3 ? "half" : "dense");
@@ -110,7 +122,7 @@ const GRAIN = { light: { gap: 0.46, k: 1 }, half: { gap: 0.3, k: 1.15 }, dense: 
 /** Grain as whole dots on a grid, only where they fit inside the shape (radii), so print keeps them as vector dots. */
 export function grainDots(r: number[], level: "light" | "half" | "dense", base: number) {
   const dot = base * GRAIN[level].k, gap = Math.max(GRAIN[level].gap, dot * 2.5);
-  const n = Math.floor(1 / gap), at: [number, number][] = [];
+  const n = Math.floor(Math.max(...r) / gap), at: [number, number][] = [];
   for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
     const x = i * gap, y = j * gap;
     const deg = ((Math.atan2(x, -y) * 180) / Math.PI + 360) % 360;
@@ -125,7 +137,11 @@ export const outlineWidth = (thin: boolean, min: number) => (thin ? Math.max(0.0
 /** Opener (bottom left, pointing in) or closer (bottom right, pointing out) arrow: tail, tip and the two head ends.
  * On screen it sits inside the round disc; in print, where there is no disc, further out. */
 export function arrowPoints(kind: "opener" | "closer", print: boolean): [number, number][] {
-  const y = print ? 1.36 : 1.22, x = print ? (kind === "opener" ? -0.98 : 1.46) : kind === "opener" ? -0.1 : 0.6;
+  if (!print) {
+    const x = kind === "opener" ? -0.12 : 0.32;
+    return [[x - 0.3, 1.33], [x, 1.33], [x - 0.1, 1.24], [x - 0.1, 1.42]];
+  }
+  const y = 1.36, x = kind === "opener" ? -0.98 : 1.46;
   return [[x - 0.5, y], [x, y], [x - 0.16, y - 0.13], [x - 0.16, y + 0.13]];
 }
 

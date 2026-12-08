@@ -1,0 +1,131 @@
+import type { GigConstraints } from "@/lib/gig";
+import { trackGlyph } from "@/lib/fingerprint";
+import { compatible } from "@/lib/browse";
+import { childrenOf, crossMoveOps, moveTrackOps, type Op, type PlNode } from "@/lib/playlists";
+import { effectiveTags, familyOf } from "@/lib/rekordbox";
+import type { Families, LibraryTrack } from "@/lib/types";
+
+/** Mirrors crate/sets.py: the gig planner's sections, in play order. */
+export const SECTIONS = ["opener", "start", "middle", "end", "close"] as const;
+export type Section = (typeof SECTIONS)[number];
+/** What a set row shows of its library track; `rbId`: its Rekordbox content id (null: not in Rekordbox yet). */
+export type SetInfo = {
+  artist: string | null; title: string | null; bpm: number | null; key: string | null; energy: number | null; family: string | null; tags: string[]; duration: number | null;
+  rbId: string | null;
+};
+/** GET /api/sets: the gig folders in 02 Gigs (their tracks as library ids, in play order, with their list's name), the
+ * info of those tracks and of `?ids=a,b`. */
+export type SetsPage = {
+  sets: Record<string, { name: string; tracks: { id: string; section: string }[] }>;
+  tracks: Record<string, SetInfo>; families: Families;
+};
+
+export const setInfo = (t: LibraryTrack, families: SetsPage["families"]): SetInfo => {
+  const tags = effectiveTags(t.myTags ?? [], t.pending);
+  return {
+    artist: t.artist ?? null, title: t.title ?? null, bpm: t.bpm ? Number(t.bpm) : null, key: t.camelot ?? null,
+    energy: trackGlyph(tags).energy, family: familyOf(tags, families), tags, duration: t.duration ?? null, rbId: t.rbId ?? null,
+  };
+};
+
+/** A set view's sections: a folder's own lists in order (smart lists and subfolders left out), or a list on its own. */
+export function setSections(nodes: PlNode[], id: string): PlNode[] {
+  const node = nodes.find((n) => n.id === id);
+  if (!node) return [];
+  return node.kind === "folder" ? childrenOf(nodes, id).filter((n) => n.kind === "list") : [node];
+}
+
+/** Arrow-key move of row `pos` of section `s` one step (`dir` -1 up, 1 down): past its neighbour, else into the next or
+ * previous section at its near edge; null at the very top or bottom. */
+export function nudgeOps(sections: PlNode[], s: number, pos: number, dir: -1 | 1): Op[] | null {
+  const list = sections[s];
+  const next = pos + dir;
+  if (next >= 0 && next < list.trackIds.length) return moveTrackOps(list.id, list.trackIds, [pos], dir < 0 ? next : next + 1);
+  const to = sections[s + dir];
+  return to ? crossMoveOps(list.id, list.trackIds, [pos], to.id, dir > 0 ? 0 : to.trackIds.length) : null;
+}
+
+/** Whether two Camelot keys mix; null when one is unknown. */
+const keysMix = (a: string | null, b: string | null) => (a && b ? compatible(a, b) : null);
+
+/** The hint between two rows: BPM jump in % (one decimal), key compatibility and energy step. */
+export const transition = (a: SetInfo, b: SetInfo) => ({
+  bpm: a.bpm && b.bpm ? Math.round(((b.bpm - a.bpm) / a.bpm) * 1000) / 10 : null,
+  key: keysMix(a.key, b.key),
+  energy: a.energy != null && b.energy != null ? b.energy - a.energy : null,
+});
+
+/** The hint under a row, as labelled parts: "BPM +6.3%", "key ✓ compatible", "energy +1"; `warn` past 6 % or on a clash. */
+export function hintParts(a: SetInfo, b: SetInfo) {
+  const h = transition(a, b);
+  const signed = (n: number) => `${n > 0 ? "+" : ""}${n}`;
+  return [
+    ...(h.bpm != null ? [{ label: `BPM ${signed(h.bpm)}%`, warn: Math.abs(h.bpm) > 6, title: "BPM change to the next track; past 6 % is hard to beatmatch" }] : []),
+    ...(h.key != null ? [{ label: h.key ? "key ✓ compatible" : "key ✗ clash", warn: !h.key, title: "Camelot: same key, one step on the wheel or relative major/minor mixes" }] : []),
+    ...(h.energy ? [{ label: `energy ${signed(h.energy)}`, warn: false, title: "Energy step (e1–e5 tags)" }] : []),
+  ];
+}
+
+/** The set's style for next-track suggestions: the gig constraints' families, avoided styles and vocals; without
+ * families there, the families that cover most of its tracks (`ids`). */
+export function setStyle(c: GigConstraints | undefined, ids: string[], infos: Record<string, SetInfo | undefined>) {
+  const avoid = [...(c?.styles.avoid ?? []), ...(c?.avoidVocals ? ["vocal"] : [])];
+  if (c && Object.keys(c.families).length) return { families: Object.keys(c.families), avoid };
+  const counts = new Map<string, number>();
+  for (const id of ids) {
+    const f = infos[id]?.family;
+    if (f) counts.set(f, (counts.get(f) ?? 0) + 1);
+  }
+  const total = [...counts.values()].reduce((a, b) => a + b, 0);
+  const families: string[] = [];
+  let covered = 0;
+  for (const [f, n] of [...counts].sort((a, b) => b[1] - a[1])) {
+    if (covered * 2 > total) break;
+    families.push(f);
+    covered += n;
+  }
+  return { families, avoid };
+}
+
+/** A suggestion fits when its family is one of the set's (untagged tracks pass: the sound match decides) and it has no
+ * avoided tag. */
+export const fitsStyle = (t: SetInfo | undefined, s: { families: string[]; avoid: string[] }) =>
+  !!t && (!s.families.length || !t.family || s.families.includes(t.family)) && !s.avoid.some((x) => t.tags.includes(x));
+
+/** The flow chart: BPM (over the set's range) and energy (e1–e5) on 0–1 per track, and whether its key mixes with the
+ * previous one. */
+export function flowData(infos: (SetInfo | undefined)[]) {
+  const bpms = infos.flatMap((t) => (t?.bpm ? [t.bpm] : []));
+  const bpm: [number, number] = bpms.length ? [Math.min(...bpms), Math.max(...bpms)] : [0, 0];
+  const points = infos.map((t, i) => ({
+    bpm: t?.bpm ? (t.bpm - bpm[0]) / Math.max(1, bpm[1] - bpm[0]) : null,
+    energy: t?.energy != null ? (t.energy - 1) / 4 : null,
+    keyOk: i && t && infos[i - 1] ? keysMix(infos[i - 1]!.key, t.key) : null,
+  }));
+  return { bpm, points };
+}
+
+/** "76 tracks", counting each track once like the folder's pane header; "· 15 repeated" when tracks play more than once. */
+export function trackCount(cids: string[]) {
+  const n = new Set(cids).size, repeated = cids.length - n;
+  return `${n} track${n === 1 ? "" : "s"}${repeated ? ` · ${repeated} repeated` : ""}`;
+}
+
+/** "1:05:10" or "4:59" for the set's tracks together. */
+export function totalTime(infos: (SetInfo | undefined)[]) {
+  const s = Math.round(infos.reduce((n, t) => n + (t?.duration ?? 0), 0));
+  const mm = `${Math.floor((s % 3600) / 60)}`, ss = `${s % 60}`.padStart(2, "0");
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${mm.padStart(2, "0")}:${ss}` : `${mm}:${ss}`;
+}
+
+/** Suggestions for the next track, nearest first to the energy the set heads for: the last track's energy plus the
+ * direction of the last step (clamped to e1–e5). Unknown energy goes last; ties keep the engine's order. */
+export function rankNext<T extends { id: string }>(results: T[], infos: Record<string, SetInfo | undefined>, set: (SetInfo | undefined)[], inSet: string[]) {
+  const [prev, last] = [set.at(-2)?.energy, set.at(-1)?.energy];
+  const target = last == null ? null : Math.min(5, Math.max(1, last + Math.sign(prev == null ? 0 : last - prev)));
+  const off = (id: string) => {
+    const e = infos[id]?.energy;
+    return e == null || target == null ? 9 : Math.abs(e - target);
+  };
+  return results.filter((r) => !inSet.includes(r.id)).map((r, i) => [r, i] as const).sort(([a, i], [b, j]) => off(a.id) - off(b.id) || i - j).map(([r]) => r);
+}

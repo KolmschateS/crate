@@ -1,10 +1,7 @@
-import fcntl
 import json
 import os
 import shutil
 import subprocess
-import threading
-import time
 from datetime import datetime
 from pathlib import Path
 
@@ -86,8 +83,12 @@ def test_running_names_any_process_holding_the_library_open(monkeypatch, tmp_pat
         assert rw.running(tmp_path) == [me.name]
 
 
-@pytest.mark.parametrize("argv", [["rekordbox-write"], ["rekordbox-restore", "--name", "master-20260101-000000"]])
-def test_write_and_restore_refuse_while_the_library_is_open(cfg, capsys, monkeypatch, tmp_path, argv):
+@pytest.mark.parametrize(
+    "argv", [["rekordbox-write"], ["playlist-write"], ["rekordbox-restore", "--name", "master-20260101-000000"]]
+)
+def test_writes_and_restore_refuse_while_the_library_is_open_and_take_no_backup(
+    cfg, capsys, monkeypatch, tmp_path, argv
+):
     (tmp_path / "pioneer" / "master.db").write_bytes(b"db")
     monkeypatch.setattr(rw, "running", lambda src: ["rekordbox", "rekordboxAgent"])
     code, out = run(capsys, *argv, "--settings", cfg)
@@ -136,6 +137,7 @@ def test_status_lists_backups_newest_first_and_queue_count(cfg, capsys, tmp_path
         "ok": True,
         "running": False,
         "queued": 2,
+        "pendingPlaylistOps": 0,
         "backups": [
             {"name": "master-20261205-093000", "createdAt": "2026-12-05T09:30:00"},
             {"name": "master-20261201-100000", "createdAt": "2026-12-01T10:00:00"},
@@ -292,21 +294,6 @@ def test_queue_cli_merges_from_stdin(cfg, capsys, monkeypatch, tmp_path):
     assert code == 1 and "error" in out
 
 
-def test_queue_waits_for_the_queue_lock(cfg, tmp_path):
-    c = settings.load(cfg)
-    path, _ = rw.files(c)
-    done = []
-    with open(f"{path}.lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        t = threading.Thread(target=lambda: done.append(rw.queue(c, {"1": {"rating": 3}})))
-        t.start()
-        time.sleep(0.3)
-        assert done == []
-    t.join(5)
-    assert done == [{"ok": True, "queued": 1}]
-    assert json.loads(path.read_text()) == {"1": {"rating": 3}}
-
-
 # --- colours -------------------------------------------------------------------------------------------------------
 
 
@@ -441,12 +428,15 @@ def fake_write(cfg, tmp_path, monkeypatch):
     owned = tmp_path / "crate" / "rekordbox-owned.json"
     owned.write_text(json.dumps({"ids": ["OLD"], "migrated": False}))
     monkeypatch.setattr(rw, "apply_queue", lambda db, q: (0, 0))
+    monkeypatch.setattr(rw, "new_tags", lambda db, sets: {})
     monkeypatch.setattr(rw, "ensure_groups", lambda db, sets: 0)
     monkeypatch.setattr(rw, "dedupe", lambda db: 0)
     monkeypatch.setattr(rekordbox, "rows", lambda db: [])
     monkeypatch.setattr(rw, "apply_colors", lambda db, c, f: 0)
+    monkeypatch.setattr(rw, "apply_genres", lambda db, c, f: (0, []))
     monkeypatch.setattr(rekordbox, "vocabulary", lambda db: {})
     monkeypatch.setattr(rw, "plan", lambda *a: [])
+    monkeypatch.setattr(rw.plist, "write_ops", lambda db, entries, owned: {"applied": [], "ids": {}, "conflicts": 0})
     monkeypatch.setattr(rekordbox, "sync", lambda c: {"ok": True})
 
     def rebuild(db, wanted, state):
@@ -462,57 +452,184 @@ def fake_write(cfg, tmp_path, monkeypatch):
     return owned, use
 
 
-def test_write_saves_ownership_before_commit(cfg, capsys, fake_write):
+# Ownership each entry point holds when it commits (only write() rebuilds Crate's playlists).
+ENTRY_OWNED = {
+    "rekordbox-write": {"ids": ["NEW"], "migrated": True},
+    "playlist-write": {"ids": ["OLD"], "migrated": False},
+}
+
+
+@pytest.mark.parametrize("command", ENTRY_OWNED)
+def test_every_write_saves_ownership_before_commit(cfg, capsys, fake_write, command):
     owned, use = fake_write
     seen = []
     use(FakeDb(on_commit=lambda: seen.append(json.loads(owned.read_text()))))
-    code, out = run(capsys, "rekordbox-write", "--settings", cfg)
+    code, out = run(capsys, command, "--settings", cfg)
     assert code == 0, out
-    assert seen == [{"ids": ["NEW"], "migrated": True}]
+    assert seen == [ENTRY_OWNED[command]]
 
 
-def test_write_restores_ownership_when_commit_fails(cfg, fake_write):
+@pytest.mark.parametrize("command", ENTRY_OWNED)
+def test_every_write_restores_ownership_when_commit_fails(cfg, fake_write, monkeypatch, command):
     owned, use = fake_write
+    synced = []
+    monkeypatch.setattr(rekordbox, "sync", lambda c: synced.append(1))
 
     def boom():
+        owned.write_text(json.dumps({"ids": ["HALF"]}))  # whatever was saved before the commit
         raise RuntimeError("commit failed")
 
     use(FakeDb(on_commit=boom))
     with pytest.raises(RuntimeError):
-        rw.write(settings.load(cfg))
+        main([command, "--settings", str(cfg)])
     assert json.loads(owned.read_text()) == {"ids": ["OLD"], "migrated": False}
+    assert synced == []
 
 
-def test_write_refuses_my_tag_names_used_in_two_groups(cfg, capsys, fake_write):
+def test_write_refuses_my_tag_names_used_in_two_groups_before_the_backup(cfg, capsys, fake_write, tmp_path):
     _, use = fake_write
     tags = [FakeTag("family", "root"), FakeTag("style", "root"), FakeTag("acid", "f"), FakeTag("acid", "s")]
     db = use(FakeDb(tags))
     code, out = run(capsys, "rekordbox-write", "--settings", cfg)
     assert code == 1 and out == {"error": "My Tag names must be unique across groups; duplicated: acid"}
     assert not db.committed
+    assert rw.backups(tmp_path / "backups") == []
 
 
-def test_write_drops_written_changes_from_the_queue_under_the_lock(cfg, tmp_path, fake_write):
+# --- the session every write goes through --------------------------------------------------------------------------
+
+
+def test_session_backs_up_before_the_steps_change_anything(cfg, fake_write, tmp_path):
+    _, use = fake_write
+    use(FakeDb())
+    seen = []
+
+    def steps(db, owned):
+        seen.append([b["name"] for b in rw.backups(tmp_path / "backups")])
+        return {"done": 1}, None
+
+    out = rw.session(settings.load(cfg), steps)
+    assert seen == [[out["backup"]]]
+    assert out == {"ok": True, "backup": out["backup"], "done": 1}
+
+
+def test_session_check_refuses_before_the_backup_and_runs_no_steps(cfg, fake_write, tmp_path):
+    _, use = fake_write
+    db = use(FakeDb())
+    out = rw.session(settings.load(cfg), lambda db, owned: pytest.fail("steps ran"), check=lambda db: "no good")
+    assert out == {"error": "no good"}
+    assert not db.committed
+    assert rw.backups(tmp_path / "backups") == []
+
+
+def test_session_refuses_a_missing_library_without_a_backup(cfg, tmp_path):
+    out = rw.session(settings.load(cfg), lambda db, owned: pytest.fail("steps ran"))
+    assert out == {"error": f"Rekordbox library not found: {tmp_path / 'pioneer' / 'master.db'}"}
+    assert rw.backups(tmp_path / "backups") == []
+
+
+def test_session_saves_ownership_before_commit_then_runs_after_and_syncs(cfg, fake_write, monkeypatch):
+    owned, use = fake_write
+    order = []
+    monkeypatch.setattr(rekordbox, "sync", lambda c: order.append("sync"))
+    use(FakeDb(on_commit=lambda: order.append(("commit", json.loads(owned.read_text())))))
+
+    def steps(db, state):
+        state["ids"] = ["NEW"]
+        return {}, lambda: order.append("after")
+
+    assert rw.session(settings.load(cfg), steps)["ok"]
+    assert order == [("commit", {"ids": ["NEW"], "migrated": False}), "after", "sync"]
+
+
+def test_session_restores_ownership_when_commit_fails_and_does_not_sync(cfg, fake_write, monkeypatch):
+    owned, use = fake_write
+    synced = []
+    monkeypatch.setattr(rekordbox, "sync", lambda c: synced.append(1))
+
+    def boom():
+        raise RuntimeError("commit failed")
+
+    use(FakeDb(on_commit=boom))
+
+    def steps(db, state):
+        state["ids"] = ["NEW"]
+        return {}, lambda: pytest.fail("after ran")
+
+    with pytest.raises(RuntimeError):
+        rw.session(settings.load(cfg), steps)
+    assert json.loads(owned.read_text()) == {"ids": ["OLD"], "migrated": False}
+    assert synced == []
+
+
+def test_write_takes_the_queue_and_keeps_changes_queued_meanwhile(cfg, fake_write):
     _, use = fake_write
     c = settings.load(cfg)
     path, _ = rw.files(c)
     path.write_text(json.dumps({"1": {"rating": 3}}))
-    holding = threading.Event()
-    with open(f"{path}.lock", "w") as lock:
+    during = []
 
-        def commit():  # someone else holds the queue lock and queues track 2 while the write runs
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            holding.set()
+    def commit():  # the DJ queues track 2 while the write runs
+        during.append(json.loads(path.read_text()))
+        rw.queue(c, {"2": {"rating": 1}})
 
-        use(FakeDb(on_commit=commit))
-        t = threading.Thread(target=rw.write, args=(c,))
-        t.start()
-        holding.wait(5)
-        time.sleep(0.3)
-        path.write_text(json.dumps({"1": {"rating": 3}, "2": {"rating": 1}}))
-        fcntl.flock(lock, fcntl.LOCK_UN)
-    t.join(5)
+    use(FakeDb(on_commit=commit))
+    assert rw.write(c)["ok"]
+    assert during == [{}]
     assert json.loads(path.read_text()) == {"2": {"rating": 1}}
+
+
+def test_write_puts_the_queue_back_under_newer_changes_when_the_commit_fails(cfg, fake_write):
+    _, use = fake_write
+    c = settings.load(cfg)
+    path, _ = rw.files(c)
+    path.write_text(json.dumps({"1": {"rating": 3, "myTags": {"add": ["a"], "remove": []}}}))
+
+    def boom():
+        rw.queue(c, {"1": {"myTags": {"add": ["b"]}}, "2": {"rating": 1}})
+        raise RuntimeError("commit failed")
+
+    use(FakeDb(on_commit=boom))
+    with pytest.raises(RuntimeError):
+        rw.write(c)
+    assert json.loads(path.read_text()) == {
+        "1": {"rating": 3, "myTags": {"add": ["a", "b"], "remove": []}},
+        "2": {"rating": 1},
+    }
+    assert not path.with_name("rekordbox-queue.taken.json").exists()
+
+
+def test_write_keeps_the_queue_empty_when_the_sync_after_the_commit_fails(cfg, fake_write, monkeypatch):
+    _, use = fake_write
+    c = settings.load(cfg)
+    path, _ = rw.files(c)
+    path.write_text(json.dumps({"1": {"rating": 3}}))
+
+    def boom(c):
+        raise RuntimeError("sync failed")
+
+    monkeypatch.setattr(rekordbox, "sync", boom)
+    use(FakeDb())
+    with pytest.raises(RuntimeError):
+        rw.write(c)
+    assert json.loads(path.read_text()) == {}
+    assert not path.with_name("rekordbox-queue.taken.json").exists()
+
+
+def test_edits_taken_by_a_killed_write_come_back_on_the_next_read_and_write(cfg, fake_write, monkeypatch):
+    _, use = fake_write
+    c = settings.load(cfg)
+    path, _ = rw.files(c)
+    taken = path.with_name("rekordbox-queue.taken.json")
+    taken.write_text(json.dumps({"1": {"rating": 3, "myTags": {"add": ["a"], "remove": []}}}))  # killed after the take
+    path.write_text(json.dumps({"1": {"myTags": {"add": ["b"], "remove": []}}}))  # queued after the kill
+    assert rw.status(c)["queued"] == 1
+    applied = []
+    monkeypatch.setattr(rw, "apply_queue", lambda db, q: applied.append(json.loads(json.dumps(q))) or (0, 0))
+    use(FakeDb())
+    assert rw.write(c)["ok"]
+    assert applied == [{"1": {"rating": 3, "myTags": {"add": ["a", "b"], "remove": []}}}]
+    assert json.loads(path.read_text()) == {} and not taken.exists()
 
 
 # --- against a copy of the real library ----------------------------------------------------------------------------
@@ -708,17 +825,18 @@ def test_ensure_groups_refuses_to_pass_rekordbox_128_tag_limit():
     assert len(db.rows) == 4 + 117
 
 
-def test_write_reports_a_tag_set_error_without_committing(cfg, capsys, fake_write, monkeypatch):
+def test_write_reports_a_tag_set_error_before_the_backup(cfg, capsys, fake_write, monkeypatch, tmp_path):
     _, use = fake_write
     db = use(FakeDb())
 
     def missing(db, sets):
         raise ValueError('My Tag category "use" is missing')
 
-    monkeypatch.setattr(rw, "ensure_groups", missing)
+    monkeypatch.setattr(rw, "new_tags", missing)
     code, out = run(capsys, "rekordbox-write", "--settings", cfg)
     assert code == 1 and out == {"error": 'My Tag category "use" is missing'}
     assert not db.committed
+    assert rw.backups(tmp_path / "backups") == []
 
 
 @needs_snapshot
@@ -734,3 +852,93 @@ def test_dedupe_keeps_one_row_per_track_and_tag(copy):
         assert Counter((s.ContentID, s.MyTagID) for s in db.get_my_tag_songs().all()) == dict.fromkeys(pairs, 1)
     finally:
         db.close()
+
+
+# --- playlist changes ----------------------------------------------------------------------------------------------
+
+
+def test_status_counts_pending_playlist_changes(cfg, capsys, tmp_path):
+    (tmp_path / "crate" / "playlist-ops.json").write_text(json.dumps({"ops": [{"id": "a"}, {"id": "b"}], "undone": []}))
+    assert run(capsys, "rekordbox-status", "--settings", cfg)[1]["pendingPlaylistOps"] == 2
+
+
+def test_write_applies_playlist_changes_and_keeps_conflicts_and_new_ones(cfg, capsys, fake_write, monkeypatch):
+    from crate import playlists as pl
+
+    _, use = fake_write
+    use(FakeDb())
+    c = settings.load(cfg)
+    ops = [{"id": "a", "op": {"type": "rename", "id": "tmp:x"}}, {"id": "b", "op": {"type": "rename", "id": "9"}}]
+    pl.path(c).write_text(json.dumps({"ops": ops, "undone": [{"id": "z"}]}))
+
+    def write_ops(db, entries, owned):
+        assert [e["id"] for e in entries] == ["a", "b"] and owned == {"OLD"}
+        pl.path(c).write_text(json.dumps({"ops": [*ops, {"id": "c", "op": {"listId": "tmp:x"}}], "undone": []}))
+        return {"applied": ["a"], "ids": {"tmp:x": "123"}, "conflicts": 1}
+
+    monkeypatch.setattr(pl, "write_ops", write_ops)
+    code, out = run(capsys, "rekordbox-write", "--settings", cfg)
+    assert code == 0 and (out["playlistOps"], out["playlistConflicts"]) == (1, 1)
+    left = json.loads(pl.path(c).read_text())
+    assert left == {"ops": [{**ops[1], "names": {}}, {"id": "c", "op": {"listId": "123"}, "names": {}}], "undone": []}
+
+
+def view_shape(v):
+    """The tree without ids: (path, seq, kind, trackIds) in tree order."""
+    by = {n["id"]: n for n in v["nodes"]}
+
+    def path(n):
+        return (*path(by[n["parentId"]]), n["name"]) if n["parentId"] in by else (n["name"],)
+
+    return [(path(n), n["seq"], n["kind"], n["trackIds"]) for n in v["nodes"]]
+
+
+@needs_snapshot
+def test_playlist_write_on_a_copy_gives_the_tree_the_view_showed(copy, cfg, capsys, monkeypatch, tmp_path):
+    from crate import playlists as pl
+
+    c = settings.load(cfg)
+    rekordbox.sync(c)
+    base, _, _ = pl.context(c)
+    lists = [n for n in base if n["kind"] == "list" and len(n["trackIds"]) >= 3]
+    mine, inner = lists[0], next(n for n in lists[1:] if n["parentId"] != "root")
+    gone = next(n for n in lists if n["id"] not in (mine["id"], inner["id"]))
+    pid = mine["id"]
+
+    def do(*ops):
+        out = pl.add(c, {"ops": list(ops)})
+        assert out.get("ok"), out
+        return {n["id"]: n for n in pl.show(c)["nodes"]}
+
+    def entry(ids, p):
+        return dict(zip(("trackId", "occurrence"), pl.ident(ids, p), strict=True))
+
+    do(
+        {"type": "createFolder", "tempId": "tmp:f", "name": "Crate test", "parentId": "root", "index": 0},
+        {"type": "createList", "tempId": "tmp:l", "name": "warmup", "parentId": "tmp:f", "index": 0},
+        {"type": "addTracks", "listId": "tmp:l", "trackIds": mine["trackIds"][:3], "index": 0},
+    )
+    ids = do({"type": "addTracks", "listId": pid, "trackIds": [mine["trackIds"][0]], "index": 1})[pid]["trackIds"]
+    ids = do({"type": "moveTracks", "listId": pid, "entries": [entry(ids, 2)], "toIndex": 0})[pid]["trackIds"]
+    do(
+        {"type": "removeTracks", "listId": pid, "entries": [entry(ids, len(ids) - 1)]},
+        {"type": "rename", "id": pid, "name": "renamed by Crate"},
+        {"type": "moveNode", "id": pid, "parentId": "tmp:f", "index": 1},
+        {"type": "duplicate", "id": "tmp:l", "tempId": "tmp:d", "parentId": "root", "index": 1},
+        {"type": "setOrder", "listId": "tmp:d", "trackIds": mine["trackIds"][:3][::-1]},
+        {"type": "moveNode", "id": inner["id"], "parentId": "root", "index": 0},
+        {"type": "deleteNode", "id": gone["id"]},
+    )
+    want = pl.show(c)
+    assert want["pending"] == 12 and want["conflicts"] == []
+
+    code, out = run(capsys, "playlist-write", "--settings", cfg)
+    assert code == 0, out
+    assert (out["applied"], out["conflicts"]) == (12, 0)
+    assert (tmp_path / "backups" / out["backup"] / "master.db").exists()
+    got = pl.show(c)  # rekordbox.json was synced again from the written copy
+    assert got["pending"] == 0
+    assert view_shape(got) == view_shape(want)
+    after = tree(copy)
+    assert gone["id"] not in after and gone["id"] not in songs(copy)
+    assert "root" not in after  # moving to the top level adds no "root" row

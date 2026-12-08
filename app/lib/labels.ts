@@ -92,23 +92,6 @@ export function parseBpm(s: string | undefined) {
   return n >= 60 && n <= 200 ? String(n) : null;
 }
 
-const PITCH: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
-
-/** Camelot code ("8A") for a Camelot or standard key ("8a", "Am", "F#m", "Db", "A minor", "Cmaj"), "" when empty, else
- * null. Mirrors crate/audio.py camelot(). */
-export function camelot(s: string | undefined) {
-  const v = (s ?? "").trim();
-  if (!v) return "";
-  const c = /^(1[0-2]|[1-9])([AB])$/i.exec(v);
-  if (c) return `${Number(c[1])}${c[2].toUpperCase()}`;
-  const m = /^([A-G])([#♯b♭]?)\s*(m|min|minor|maj|major)?$/.exec(v);
-  if (!m) return null;
-  const pc = PITCH[m[1]] + (m[2] === "#" || m[2] === "♯" ? 1 : m[2] ? -1 : 0);
-  const minor = ["m", "min", "minor"].includes(m[3]);
-  // each step on the wheel is a fifth (7 semitones); A minor and C major are 8
-  return `${((((pc - (minor ? 9 : 0)) * 7 + 7) % 12) + 12) % 12 + 1}${minor ? "A" : "B"}`;
-}
-
 /** Every position gets the tags of track `from`; their BPM, key and star stay. */
 export const copyTags = (tracks: Record<string, TrackNote> | undefined, from: string, positions: string[]) => {
   const tags = tracks?.[from]?.tags ?? [];

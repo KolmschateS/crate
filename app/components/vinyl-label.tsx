@@ -3,7 +3,7 @@
 import QRCode from "qrcode";
 import { Fingerprint } from "@/components/fingerprint";
 import type { Compass } from "@/lib/fingerprint";
-import { L7160, camelot, familyBar, parseBpm, footerText, rpmText, sides, trackMarks, vinylGlyph } from "@/lib/labels";
+import { L7160, familyBar, parseBpm, footerText, rpmText, sides, trackMarks, vinylGlyph } from "@/lib/labels";
 import type { Family, VinylItem } from "@/lib/types";
 
 /** QR code as one crisp SVG path (no canvas), so it prints sharp at any size. */
@@ -22,7 +22,7 @@ const Blank = ({ w }: { w: string }) => <span style={{ display: "inline-block", 
 const GLYPH = 14.5; // mm
 
 /** One 63.5 × 38.1 mm label: fingerprint, RPM, catno · artist, tracks per side (family symbols, BPM and key with pen
- * blanks, V for vocal, ★), condition · note, QR. Colour adds the family bar on the top edge and the glyph's ring. */
+ * blanks, V for vocal, ♥ for the best track), condition · note, QR. Colour adds the family bar on the top edge and the glyph's ring. */
 export function VinylLabel({ item, families, compass, colour }: { item: VinylItem; families: Family[]; compass: Compass | null; colour: boolean }) {
   const n = item.note;
   const groups = sides(item.tracks ?? []);
@@ -49,7 +49,7 @@ export function VinylLabel({ item, families, compass, colour }: { item: VinylIte
             {ts.map((t, i) => {
               const tn = n.tracks?.[t.position] ?? {};
               const m = trackMarks(tn.tags ?? [], families);
-              const bpm = parseBpm(tn.bpm), key = camelot(tn.key);
+              const bpm = parseBpm(tn.bpm), key = tn.key; // stored as Camelot by /api/vinyl/note
               return (
                 <div key={`${t.position}-${i}`} style={{ display: "flex", alignItems: "baseline", gap: "0.8mm", whiteSpace: "nowrap" }}>
                   <span style={{ minWidth: "4mm" }}>{t.position}</span>
@@ -57,7 +57,7 @@ export function VinylLabel({ item, families, compass, colour }: { item: VinylIte
                   {bpm ? <span>{bpm}</span> : <Blank w="5mm" />}
                   {key ? <span>{key}</span> : <Blank w="4mm" />}
                   {m.vocal && <span>V</span>}
-                  {tn.star && <span>★</span>}
+                  {tn.star && <span>♥</span>}
                 </div>
               );
             })}

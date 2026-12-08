@@ -110,13 +110,13 @@ export function flowData(infos: (SetInfo | undefined)[]) {
   return { bpm, points };
 }
 
-/** "1:05:10" or "4:59" for the set's tracks together. */
 /** "76 tracks", counting each track once like the folder's pane header; "· 15 repeated" when tracks play more than once. */
 export function trackCount(cids: string[]) {
   const n = new Set(cids).size, repeated = cids.length - n;
   return `${n} track${n === 1 ? "" : "s"}${repeated ? ` · ${repeated} repeated` : ""}`;
 }
 
+/** "1:05:10" or "4:59" for the set's tracks together. */
 export function totalTime(infos: (SetInfo | undefined)[]) {
   const s = Math.round(infos.reduce((n, t) => n + (t?.duration ?? 0), 0));
   const mm = `${Math.floor((s % 3600) / 60)}`, ss = `${s % 60}`.padStart(2, "0");

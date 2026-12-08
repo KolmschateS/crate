@@ -86,7 +86,7 @@ function DiscLegend({ families }: { families: Families }) {
   const first = Object.keys(families)[0] ?? "";
   const rows: [string, string, string[][]][] = [
     ["Label", "Main family as colour and pattern: " + Object.keys(families).join(", ") + ".", Object.keys(families).map((f) => [f])],
-    ["Notches", "Energy: e1–e5 notches lit.", [[first, "e1"], [first, "e3"], [first, "e5"]]],
+    ["Arm", "Energy: one tick from 9 o'clock (e1) over the top to 3 o'clock (e5).", [[first, "e1"], [first, "e3"], [first, "e5"]]],
     ["Hole", "Mood: filled for dark, ringed for bright, a dot for neutral.", [[first, "dark"], [first, "bright"], [first, "neutral"]]],
   ];
   return (

@@ -112,7 +112,7 @@ export function WantlistView() {
   const style = sp.get("style") ?? "";
   const liked = sp.has("liked");
   const missing = sp.has("missing");
-  const sort: WantSort = (sp.get("sort") ?? "") in WANT_SORTS ? (sp.get("sort") as WantSort) : "added";
+  const sort: WantSort = Object.hasOwn(WANT_SORTS, sp.get("sort") ?? "") ? (sp.get("sort") as WantSort) : "added";
   /** Filters and sort live in the URL, like the library: back/forward and links work. */
   const set = (k: string, v: string | boolean) => {
     const p = new URLSearchParams(sp.toString());

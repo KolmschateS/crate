@@ -12,11 +12,12 @@ import { usePlayer } from "@/components/player";
 import { warnSkipped, type Playlists } from "@/components/playlists";
 import { useRoute } from "@/components/similar";
 import { getDragged, setDragged, TRACKS, type Row } from "@/components/track-table";
+import { TrackMenu } from "@/components/track-menu";
 import { trackName } from "@/components/track-sheet";
 import { send, useJson } from "@/lib/client";
 import { regenOps, swapOps, type GigConstraints, type GigMeta, type GigPick } from "@/lib/gig";
 import { addOps, removeOps, type PlNode } from "@/lib/playlists";
-import { familyColor } from "@/lib/rekordbox";
+import { effectiveTags, familyColor } from "@/lib/rekordbox";
 import { fitsStyle, flowData, hintParts, nudgeOps, rankNext, setInfo, setSections, setStyle, totalTime, trackCount, type SetInfo, type SetsPage } from "@/lib/sets";
 import type { LibraryPage, SimilarResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -70,9 +71,10 @@ type SetRow = { list: PlNode; s: number; pos: number; cid: string; t: Row; info:
 
 /** A playlist or folder as a set: the folder's lists are its sections (a list on its own is one). Edits are playlist ops:
  * drag between sections like in the workspace (⌥ moves, else copies), reorder, remove; a gig folder (gigs.json) also has
- * its constraints, Regenerate, locks and swaps. */
-export function SetView({ pl, node, track, families, onPlay, onNewGig }: {
+ * its constraints, Regenerate, locks and swaps. Each row has the track menu. */
+export function SetView({ pl, node, track, families, onPlay, onNewGig, onAddTo, onSimilar }: {
   pl: Playlists; node: PlNode; track: (cid: string) => Row; families: Families; onPlay: (t: Row) => void; onNewGig: () => void;
+  onAddTo: (rows: Row[]) => void; onSimilar: (t: Row) => void;
 }) {
   const nodes = pl.view?.nodes ?? [];
   const sections = setSections(nodes, node.id);
@@ -186,45 +188,50 @@ export function SetView({ pl, node, track, families, onPlay, onNewGig }: {
                     const alts = (pick?.alts ?? []).filter((a) => a.rbId);
                     const locked = !!meta?.locked?.includes(r.cid);
                     const key = `${list.id}:${r.pos}`;
+                    const remove = () => pl.apply(removeOps(list.id, list.trackIds, [r.pos]));
                     return (
                       <li key={key}>
-                        <div draggable onDragStart={(e) => { setDragged({ trackIds: [r.cid], listId: list.id, positions: [r.pos] }); e.dataTransfer.setData(TRACKS, "1"); e.dataTransfer.effectAllowed = "copyMove"; }}
-                          onDragEnd={() => { setDragged(null); setOver(null); }} onDragOver={allow(key)} onDrop={drop(list, r.pos)}
-                          className={cn("relative flex items-center gap-1 rounded-md @sm:gap-2 border bg-background px-1.5 py-1 text-sm", after === i && "border-primary")}>
-                          {over === key && <span aria-hidden className="pointer-events-none absolute inset-x-0 -top-px h-0.5 bg-primary" />}
-                          <button type="button" data-grip={key} className="cursor-grab rounded p-0.5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            aria-label={`Move ${name}: arrow up or down`} title="Drag (⌥ to move between sections), or focus and press arrow up or down"
-                            onKeyDown={(e) => { const dir = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0; if (dir) { e.preventDefault(); nudge(r, dir); } }}>
-                            <GripVertical className="size-4" />
-                          </button>
-                          <Button variant="ghost" size="icon-xs" aria-label={`Play ${name}`} disabled={r.t.id.startsWith("rb:")} onClick={() => onPlay(r.t)}><Play /></Button>
-                          <Glyph family={r.info.family} families={families} />
-                          {!r.t.id.startsWith("rb:") && <Cover scope="library" id={r.t.id} size={24} className="@max-sm:hidden" />}
-                          <button type="button" className={cn("min-w-0 flex-1 truncate text-left", after === i && "font-medium text-primary")} aria-pressed={after === i}
-                            title="Suggest the next track after this one" onClick={() => setAfter(after === i ? null : i)}>
-                            {name}
-                          </button>
-                          <span className="flex shrink-0 gap-1.5 text-xs @sm:gap-3 text-muted-foreground tabular-nums">
-                            <span className="w-9 text-right">{r.info.bpm ? r.info.bpm.toFixed(1).replace(/\.0$/, "") : "–"}</span>
-                            <span className="w-11"><KeyClock code={r.info.key} size={16} /></span>
-                            <span className="w-5 @max-sm:hidden">{r.info.energy ? `e${r.info.energy}` : ""}</span>
-                            <span className="w-9 text-right @max-sm:hidden">{fmt(r.info.duration)}</span>
-                          </span>
-                          {alts.length > 0 && (
-                            <select aria-label={`Swap ${name}`} title="Swap for an alternative; Regenerate then leaves this track out" className="h-6 w-6 rounded-md border bg-background text-xs" value=""
-                              onChange={(e) => swap(r, alts.find((a) => a.rbId === e.target.value)!)}>
-                              <option value="" disabled>⇄</option>
-                              {alts.map((a) => <option key={a.rbId} value={a.rbId!}>{nameOf(a)} — {a.why}</option>)}
-                            </select>
-                          )}
-                          {pick && (
-                            <Button variant="ghost" size="icon-xs" aria-label={`${locked ? "Unlock" : "Lock"} ${name}`} aria-pressed={locked} title={locked ? "Locked: stays on Regenerate" : "Lock: keep on Regenerate"}
-                              onClick={() => toggleLock(r)}>
-                              {locked ? <Lock /> : <LockOpen className="opacity-50" />}
-                            </Button>
-                          )}
-                          <Button variant="ghost" size="icon-xs" aria-label={`Remove ${name}`} onClick={() => pl.apply(removeOps(list.id, list.trackIds, [r.pos]))}><X /></Button>
-                        </div>
+                        <TrackMenu tracks={[{ ...r.t, tags: effectiveTags(r.t.myTags ?? [], r.t.pending) }]} scope="library" families={families} label={name} playlist={list.name} keycaps={false}
+                          on={{ addTo: () => onAddTo([r.t]), similar: () => onSimilar(r.t), remove }}>
+                          {(button) => <div draggable onDragStart={(e) => { setDragged({ trackIds: [r.cid], listId: list.id, positions: [r.pos] }); e.dataTransfer.setData(TRACKS, "1"); e.dataTransfer.effectAllowed = "copyMove"; }}
+                            onDragEnd={() => { setDragged(null); setOver(null); }} onDragOver={allow(key)} onDrop={drop(list, r.pos)}
+                            className={cn("group/row relative flex items-center gap-1 rounded-md @sm:gap-2 border bg-background px-1.5 py-1 text-sm", after === i && "border-primary")}>
+                            {over === key && <span aria-hidden className="pointer-events-none absolute inset-x-0 -top-px h-0.5 bg-primary" />}
+                            <button type="button" data-grip={key} className="cursor-grab rounded p-0.5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              aria-label={`Move ${name}: arrow up or down`} title="Drag (⌥ to move between sections), or focus and press arrow up or down"
+                              onKeyDown={(e) => { const dir = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0; if (dir) { e.preventDefault(); nudge(r, dir); } }}>
+                              <GripVertical className="size-4" />
+                            </button>
+                            <Button variant="ghost" size="icon-xs" aria-label={`Play ${name}`} disabled={r.t.id.startsWith("rb:")} onClick={() => onPlay(r.t)}><Play /></Button>
+                            <Glyph family={r.info.family} families={families} />
+                            {!r.t.id.startsWith("rb:") && <Cover scope="library" id={r.t.id} size={24} className="@max-sm:hidden" />}
+                            <button type="button" className={cn("min-w-0 flex-1 truncate text-left", after === i && "font-medium text-primary")} aria-pressed={after === i}
+                              title="Suggest the next track after this one" onClick={() => setAfter(after === i ? null : i)}>
+                              {name}
+                            </button>
+                            <span className="flex shrink-0 gap-1.5 text-xs @sm:gap-3 text-muted-foreground tabular-nums">
+                              <span className="w-9 text-right">{r.info.bpm ? r.info.bpm.toFixed(1).replace(/\.0$/, "") : "–"}</span>
+                              <span className="w-11"><KeyClock code={r.info.key} size={16} /></span>
+                              <span className="w-5 @max-sm:hidden">{r.info.energy ? `e${r.info.energy}` : ""}</span>
+                              <span className="w-9 text-right @max-sm:hidden">{fmt(r.info.duration)}</span>
+                            </span>
+                            {alts.length > 0 && (
+                              <select aria-label={`Swap ${name}`} title="Swap for an alternative; Regenerate then leaves this track out" className="h-6 w-6 rounded-md border bg-background text-xs" value=""
+                                onChange={(e) => swap(r, alts.find((a) => a.rbId === e.target.value)!)}>
+                                <option value="" disabled>⇄</option>
+                                {alts.map((a) => <option key={a.rbId} value={a.rbId!}>{nameOf(a)} — {a.why}</option>)}
+                              </select>
+                            )}
+                            {pick && (
+                              <Button variant="ghost" size="icon-xs" aria-label={`${locked ? "Unlock" : "Lock"} ${name}`} aria-pressed={locked} title={locked ? "Locked: stays on Regenerate" : "Lock: keep on Regenerate"}
+                                onClick={() => toggleLock(r)}>
+                                {locked ? <Lock /> : <LockOpen className="opacity-50" />}
+                              </Button>
+                            )}
+                            <Button variant="ghost" size="icon-xs" aria-label={`Remove ${name}`} onClick={remove}><X /></Button>
+                            {button}
+                          </div>}
+                        </TrackMenu>
                         {(rows[i + 1] || pick?.why) && (
                           <div className="ml-4 flex min-w-0 flex-wrap items-center gap-x-3 border-l-2 border-dotted py-1 pl-3 text-xs text-muted-foreground">
                             {rows[i + 1] && <Hint a={r.info} b={rows[i + 1].info} />}

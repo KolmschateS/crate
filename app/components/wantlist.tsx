@@ -8,11 +8,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ALL, FilterSelect, ago } from "@/components/library";
 import { useJobs } from "@/components/jobs";
+import { RowMenu } from "@/components/track-menu";
 import { send, useJson } from "@/lib/client";
 import { soulseekQuery } from "@/lib/soulseek";
 import type { WantItem, Wantlist } from "@/lib/types";
 import { HAVE, WANT_SORTS, type WantSort, countText, filterWants, haveText, sortWants } from "@/lib/wantlist";
-import { cn } from "@/lib/utils";
+import { cn, safeUrl } from "@/lib/utils";
 
 export async function copyQuery(q: string) {
   try {
@@ -64,22 +65,31 @@ function Row({ item, reload, onOpen }: { item: WantItem; reload: () => void; onO
     if (r.ok) reload();
     else toast.error("Could not save the like");
   };
+  const query = soulseekQuery(item.artist, item.title);
+  const menu = [
+    { label: item.liked ? "Unlike" : "Like", onClick: toggleLike },
+    { label: "Copy Soulseek search", onClick: () => copyQuery(query) },
+    ...(safeUrl(item.uri) ? [{ label: "Open on Discogs", onClick: () => window.open(item.uri, "_blank", "noopener,noreferrer") }] : []),
+  ];
   return (
     <li className="border-b border-border/40 [content-visibility:auto]">
-      <div className="flex items-center gap-1 py-1.5">
-        <button onClick={() => { if (!open) onOpen(); setOpen(!open); }} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-muted/50">
-          <ChevronRight className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm">{name}</span>
-            <span className="block truncate text-xs text-muted-foreground">{[item.label, item.catno, item.year].filter(Boolean).join(" · ")}</span>
-          </span>
-          <HaveMark text={haveText(item)} />
-        </button>
-        <Button variant="ghost" size="icon-sm" className="max-sm:size-10" aria-label={item.liked ? `Unlike ${name}` : `Like ${name}`} aria-pressed={item.liked} onClick={toggleLike}>
-          <Heart className={cn(item.liked && "fill-current")} />
-        </Button>
-        <CopyButton query={soulseekQuery(item.artist, item.title)} label={`Copy search for ${name}`} />
-      </div>
+      <RowMenu label={name} groups={[menu]}>
+        {(button) => <div className="group/row flex items-center gap-1 py-1.5">
+          <button onClick={() => { if (!open) onOpen(); setOpen(!open); }} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-muted/50">
+            <ChevronRight className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm">{name}</span>
+              <span className="block truncate text-xs text-muted-foreground">{[item.label, item.catno, item.year].filter(Boolean).join(" · ")}</span>
+            </span>
+            <HaveMark text={haveText(item)} />
+          </button>
+          <Button variant="ghost" size="icon-sm" className="max-sm:size-10" aria-label={item.liked ? `Unlike ${name}` : `Like ${name}`} aria-pressed={item.liked} onClick={toggleLike}>
+            <Heart className={cn(item.liked && "fill-current")} />
+          </Button>
+          <CopyButton query={query} label={`Copy search for ${name}`} />
+          {button}
+        </div>}
+      </RowMenu>
       {open && (
         <ul className="pb-2 pl-7">
           {loading && <li className="py-1 text-xs text-muted-foreground">Loading tracklist…</li>}

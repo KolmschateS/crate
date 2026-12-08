@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { TrackMenu } from "@/components/track-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -547,39 +548,49 @@ export function InboxView() {
             <TableBody>
               {list.map((t) => {
                 const sub = [t.sourceName, t.format, downloadedDay(t)].filter(Boolean).join(" · ");
+                const menuRows = picked.has(t.id) ? visiblePicked : [t];
+                const answer = (a: Bulk) => (menuRows.length === 1 ? respond(t, a) : bulk(menuRows.map((x) => x.id), a));
                 return (
-                  <TableRow
-                    key={t.id}
-                    id={`row-${t.id}`}
-                    data-state={t.id === selected || picked.has(t.id) ? "selected" : undefined}
-                    className={cn("cursor-pointer border-border/40", isDone(t) && "opacity-55")}
-                    onClick={() => { setCurrent(t.id); setOpen(true); }}
-                  >
-                    <TableCell className="py-3 pr-0 pl-1 align-top sm:align-middle" onClick={(e) => e.stopPropagation()}>
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${trackName(t)}`}
-                        className="size-4 accent-primary align-middle"
-                        checked={picked.has(t.id)}
-                        onChange={() => togglePick(t.id)}
-                      />
-                    </TableCell>
-                    <TableCell className="py-3">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <Cover scope="inbox" id={t.id} size={32} />
-                        <div className="min-w-0">
-                          <div className="truncate font-medium">{trackName(t)}</div>
-                          <div className="truncate text-xs text-muted-foreground">{sub || t.file}</div>
+                  <TrackMenu key={t.id} tracks={menuRows.map((x) => ({ ...x, tags: x.intake?.myTags ?? [] }))} scope="inbox" families={lib?.families ?? {}}
+                    play={["play", "enqueue"]} keycaps={false} label={trackName(t)} onOpen={() => { if (!picked.has(t.id)) setCurrent(t.id); }}
+                    extra={menuRows.length === 1 && isDone(t) ? [] : [
+                      { label: "Approve", onClick: () => answer("approve") },
+                      { label: "Quarantine", onClick: () => answer("quarantine") },
+                      { label: "Skip", onClick: () => answer("skip") },
+                    ]}>
+                    {(button) => <TableRow
+                      id={`row-${t.id}`}
+                      data-state={t.id === selected || picked.has(t.id) ? "selected" : undefined}
+                      className={cn("group/row cursor-pointer border-border/40", isDone(t) && "opacity-55")}
+                      onClick={() => { setCurrent(t.id); setOpen(true); }}
+                    >
+                      <TableCell className="py-3 pr-0 pl-1 align-top sm:align-middle" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${trackName(t)}`}
+                          className="size-4 accent-primary align-middle"
+                          checked={picked.has(t.id)}
+                          onChange={() => togglePick(t.id)}
+                        />
+                      </TableCell>
+                      <TableCell className="py-3">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <Cover scope="inbox" id={t.id} size={32} />
+                          <div className="min-w-0">
+                            <div className="truncate font-medium">{trackName(t)}</div>
+                            <div className="truncate text-xs text-muted-foreground">{sub || t.file}</div>
+                          </div>
+                          <span className="ml-auto">{button}</span>
                         </div>
-                      </div>
-                      <div className="mt-1 flex items-center gap-3 sm:hidden">
-                        <Quality t={t} />
-                        <StatusCell t={t} />
-                      </div>
-                    </TableCell>
-                    <TableCell className="py-3 max-sm:hidden"><Quality t={t} /></TableCell>
-                    <TableCell className="py-3 pr-1 max-sm:hidden"><StatusCell t={t} /></TableCell>
-                  </TableRow>
+                        <div className="mt-1 flex items-center gap-3 sm:hidden">
+                          <Quality t={t} />
+                          <StatusCell t={t} />
+                        </div>
+                      </TableCell>
+                      <TableCell className="py-3 max-sm:hidden"><Quality t={t} /></TableCell>
+                      <TableCell className="py-3 pr-1 max-sm:hidden"><StatusCell t={t} /></TableCell>
+                    </TableRow>}
+                  </TrackMenu>
                 );
               })}
               {list.length === 0 && (

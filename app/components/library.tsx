@@ -116,6 +116,10 @@ function PaneBody({ env, rows, list, numbered, cols, sort, sortable, onSort, foc
       <TrackTable
         rows={rows} cols={cols} numbered={numbered} sort={sort} sortable={sortable} onSort={onSort} sel={sel} onSel={onSel} focused={focused} onFocus={onFocus}
         onAction={onAction} onOpen={env.openTrack} onPlay={env.play} listId={list?.id} reorder={!!list && !sort} onEnd={onEnd} ctx={env.ctx} empty={empty}
+        menu={{
+          playlist: list?.name,
+          on: { addTo: () => env.addTo(picked), similar: () => env.openPane({ type: "similar", id: picked[0].id, label: picked[0].title }, true), ...(list && { remove }) },
+        }}
         onDrop={list ? (d, gap, alt) => env.pl.drop(list.id, d, gap == null ? undefined : gap < rows.length ? rows[gap].pos : list.trackIds.length, alt) : undefined}
       />
       {picked.length > 0 && (
@@ -257,7 +261,8 @@ function SourcePane({ pane, env, saved, focused, onFocus, onChange, onClose, rel
         </button>
       </div>
       {asSet ? (
-        <SetView pl={env.pl} node={node!} track={track} families={env.ctx.families} onPlay={env.play} onNewGig={env.newGig} />
+        <SetView pl={env.pl} node={node!} track={track} families={env.ctx.families} onPlay={env.play} onNewGig={env.newGig}
+          onAddTo={env.addTo} onSimilar={(t) => env.openPane({ type: "similar", id: t.id, label: t.title }, true)} />
       ) : <PaneBody
         env={env} rows={shown} list={list} numbered={pane.source.type === "playlist"} cols={pane.cols} sort={pane.sort}
         sortable={(k) => (clientSort ? k !== "cover" && k !== "tags" : SORTS.includes(k))} onSort={onSort} focused={focused} onFocus={onFocus}

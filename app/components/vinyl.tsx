@@ -12,6 +12,7 @@ import { Section } from "@/components/track-sheet";
 import { ago } from "@/components/library";
 import { useTracklist } from "@/components/wantlist";
 import { useJobs } from "@/components/jobs";
+import { RowMenu } from "@/components/track-menu";
 import { send, useJson } from "@/lib/client";
 import { plural, safeUrl } from "@/lib/utils";
 import { TagChips } from "@/components/tag-editor";
@@ -262,21 +263,25 @@ export function VinylView() {
         {shown.map((i) => {
           const inQueue = queue.includes(i.id);
           return (
-            <li key={i.id} className="flex items-center gap-2 border-b border-border/40 py-1.5 [content-visibility:auto]">
-              <label className="flex shrink-0 items-center justify-center max-sm:size-10">
-                <input type="checkbox" className="size-4 accent-foreground" aria-label={`Print a label for ${i.artist} – ${i.title}`} checked={inQueue}
-                  onChange={() => setQueue(inQueue ? queue.filter((x) => x !== i.id) : [...queue, i.id])} />
-              </label>
-              <button onClick={() => setOpenId(i.id)} className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-muted/50">
-                <span className="flex size-7 shrink-0 items-center justify-center">
-                  {compass && recordTags(i.note).length > 0 && <Fingerprint glyph={vinylGlyph(i.note)} compass={compass} size={28} />}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm">{i.artist} – {i.title}</span>
-                  <span className="block truncate text-xs text-muted-foreground">{[i.label, i.catno, i.year, i.folder].filter(Boolean).join(" · ")}</span>
-                </span>
-              </button>
-            </li>
+            <RowMenu key={i.id} label={`${i.artist} – ${i.title}`}
+              groups={safeUrl(i.uri) ? [[{ label: "Open on Discogs", onClick: () => window.open(i.uri, "_blank", "noopener,noreferrer") }]] : []}>
+              {(button) => <li className="group/row flex items-center gap-2 border-b border-border/40 py-1.5 [content-visibility:auto]">
+                <label className="flex shrink-0 items-center justify-center max-sm:size-10">
+                  <input type="checkbox" className="size-4 accent-foreground" aria-label={`Print a label for ${i.artist} – ${i.title}`} checked={inQueue}
+                    onChange={() => setQueue(inQueue ? queue.filter((x) => x !== i.id) : [...queue, i.id])} />
+                </label>
+                <button onClick={() => setOpenId(i.id)} className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-muted/50">
+                  <span className="flex size-7 shrink-0 items-center justify-center">
+                    {compass && recordTags(i.note).length > 0 && <Fingerprint glyph={vinylGlyph(i.note)} compass={compass} size={28} />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm">{i.artist} – {i.title}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{[i.label, i.catno, i.year, i.folder].filter(Boolean).join(" · ")}</span>
+                  </span>
+                </button>
+                {button}
+              </li>}
+            </RowMenu>
           );
         })}
       </ul>

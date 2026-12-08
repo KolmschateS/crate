@@ -23,11 +23,26 @@ def read(path, default):
 def update(path, fn, indent=2):
     """Read the file ({} when missing), change it in place with fn(data) and write it back, all under the lock;
     returns fn's result. A crash mid-write leaves <file>.tmp and the original intact."""
+
+    def change():
+        data = read(path, {})
+        return data, fn(data)
+
+    return _replace(path, change, indent)
+
+
+def write(path, data, indent=2):
+    """Replace the file's content with data without reading it, so a corrupt file is overwritten too; indent=None
+    writes compact JSON (big caches)."""
+    _replace(path, lambda: (data, None), indent)
+
+
+def _replace(path, make, indent):
+    """Under the lock: data, result = make(), then data replaces the file atomically; returns result."""
     path = Path(path)
     with LOCK, open(f"{path}.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        data = read(path, {})
-        result = fn(data)
+        data, result = make()
         tmp = path.with_name(path.name + ".tmp")
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=indent, ensure_ascii=False)
@@ -35,13 +50,3 @@ def update(path, fn, indent=2):
             os.fsync(f.fileno())
         os.replace(tmp, path)
         return result
-
-
-def write(path, data, indent=2):
-    """Replace the file's content with data; indent=None writes compact JSON (big caches)."""
-
-    def replace(old):
-        old.clear()
-        old.update(data)
-
-    update(path, replace, indent)

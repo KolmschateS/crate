@@ -567,7 +567,7 @@ def write(cfg):
     queue_file, _ = files(cfg)
     pending = plist.load(cfg)["ops"]
     views = store.read(cfg["state"].parent / "views.json", {}).get("views", {})
-    taken, todo = taken_file(queue_file), {}
+    taken, todo, committed = taken_file(queue_file), {}, []
 
     def take(queue):
         """Under the queue's lock: a killed write's leftover first (newer edits on top), then the whole queue moves to
@@ -613,7 +613,8 @@ def write(cfg):
         }
 
         def after():
-            taken.unlink(missing_ok=True)  # committed
+            committed.append(True)  # session only calls this after a successful commit
+            taken.unlink(missing_ok=True)
             plist.written(cfg, ops)
 
         return result, after
@@ -621,7 +622,7 @@ def write(cfg):
     try:
         out = session(cfg, steps, check=lambda db: tag_error(db, cfg["tagSets"]))
     except BaseException:
-        if todo:
+        if todo and not committed:
             store.update(queue_file, put_back)
         taken.unlink(missing_ok=True)
         raise

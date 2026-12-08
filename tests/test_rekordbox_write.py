@@ -599,6 +599,23 @@ def test_write_puts_the_queue_back_under_newer_changes_when_the_commit_fails(cfg
     assert not path.with_name("rekordbox-queue.taken.json").exists()
 
 
+def test_write_keeps_the_queue_empty_when_the_sync_after_the_commit_fails(cfg, fake_write, monkeypatch):
+    _, use = fake_write
+    c = settings.load(cfg)
+    path, _ = rw.files(c)
+    path.write_text(json.dumps({"1": {"rating": 3}}))
+
+    def boom(c):
+        raise RuntimeError("sync failed")
+
+    monkeypatch.setattr(rekordbox, "sync", boom)
+    use(FakeDb())
+    with pytest.raises(RuntimeError):
+        rw.write(c)
+    assert json.loads(path.read_text()) == {}
+    assert not path.with_name("rekordbox-queue.taken.json").exists()
+
+
 def test_edits_taken_by_a_killed_write_come_back_on_the_next_read_and_write(cfg, fake_write, monkeypatch):
     _, use = fake_write
     c = settings.load(cfg)

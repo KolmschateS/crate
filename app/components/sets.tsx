@@ -13,11 +13,10 @@ import { useRoute } from "@/components/similar";
 import { getDragged, setDragged, TRACKS, type Row } from "@/components/track-table";
 import { trackName } from "@/components/track-sheet";
 import { send, useJson } from "@/lib/client";
-import { plural } from "@/lib/utils";
 import { regenOps, swapOps, type GigConstraints, type GigMeta, type GigPick } from "@/lib/gig";
 import { addOps, removeOps, type PlNode } from "@/lib/playlists";
 import { COLOR_HEX } from "@/lib/rekordbox";
-import { fitsStyle, flowData, hintParts, nudgeOps, rankNext, setInfo, setSections, setStyle, totalTime, type SetInfo, type SetsPage } from "@/lib/sets";
+import { fitsStyle, flowData, hintParts, nudgeOps, rankNext, setInfo, setSections, setStyle, totalTime, trackCount, type SetInfo, type SetsPage } from "@/lib/sets";
 import type { LibraryPage, SimilarResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -34,7 +33,7 @@ function FlowChart({ infos }: { infos: (SetInfo | undefined)[] }) {
   return (
     <figure className="space-y-1">
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-16 w-full rounded-md border bg-muted/30" role="img" aria-label="BPM and energy along the set">
-        {points.map((p, i) => p.keyOk === false && <line key={i} x1={x(i)} x2={x(i)} y1={0} y2={H} stroke="var(--broken)" strokeOpacity={0.5} strokeWidth={2} vectorEffect="non-scaling-stroke" />)}
+        {points.map((p, i) => p.keyOk === false && <line key={i} x1={x(i)} x2={x(i)} y1={H - 8} y2={H} stroke="var(--broken)" strokeWidth={2} vectorEffect="non-scaling-stroke" />)}
         <polyline points={line("energy")} fill="none" stroke="currentColor" strokeOpacity={0.45} strokeDasharray="4 3" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
         <polyline points={line("bpm")} fill="none" stroke="var(--primary)" strokeWidth={2} vectorEffect="non-scaling-stroke" />
       </svg>
@@ -150,7 +149,7 @@ export function SetView({ pl, node, track, families, onPlay, onNewGig }: {
   return (
     <div className="@container min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="flex-1 text-sm text-muted-foreground tabular-nums">{plural(rows.length, "track")} · {totalTime(rows.map((r) => r.info))}</p>
+        <p className="flex-1 text-sm text-muted-foreground tabular-nums">{trackCount(rows.map((r) => r.cid))} · {totalTime(rows.map((r) => r.info))}</p>
         <Button size="xs" variant="secondary" disabled={!rows.length} onClick={playSet}><Play /> Play set</Button>
         {meta?.constraints && (
           <Button size="xs" variant="secondary" disabled={planning} onClick={() => regenerate(meta.constraints!)} title="Plan again from the gig constraints: locked tracks stay, swapped-out tracks are left out">
@@ -190,7 +189,7 @@ export function SetView({ pl, node, track, families, onPlay, onNewGig }: {
                       <li key={key}>
                         <div draggable onDragStart={(e) => { setDragged({ trackIds: [r.cid], listId: list.id, positions: [r.pos] }); e.dataTransfer.setData(TRACKS, "1"); e.dataTransfer.effectAllowed = "copyMove"; }}
                           onDragEnd={() => { setDragged(null); setOver(null); }} onDragOver={allow(key)} onDrop={drop(list, r.pos)}
-                          className={cn("relative flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border bg-background px-1.5 py-1 text-sm", after === i && "border-primary")}>
+                          className={cn("relative flex items-center gap-1 rounded-md @sm:gap-2 border bg-background px-1.5 py-1 text-sm", after === i && "border-primary")}>
                           {over === key && <span aria-hidden className="pointer-events-none absolute inset-x-0 -top-px h-0.5 bg-primary" />}
                           <button type="button" data-grip={key} className="cursor-grab rounded p-0.5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             aria-label={`Move ${name}: arrow up or down`} title="Drag (⌥ to move between sections), or focus and press arrow up or down"
@@ -199,16 +198,16 @@ export function SetView({ pl, node, track, families, onPlay, onNewGig }: {
                           </button>
                           <Button variant="ghost" size="icon-xs" aria-label={`Play ${name}`} disabled={r.t.id.startsWith("rb:")} onClick={() => onPlay(r.t)}><Play /></Button>
                           <Glyph family={r.info.family} families={families} />
-                          {!r.t.id.startsWith("rb:") && <Cover scope="library" id={r.t.id} size={24} />}
-                          <button type="button" className={cn("min-w-0 flex-1 basis-32 truncate text-left", after === i && "font-medium text-primary")} aria-pressed={after === i}
+                          {!r.t.id.startsWith("rb:") && <Cover scope="library" id={r.t.id} size={24} className="@max-sm:hidden" />}
+                          <button type="button" className={cn("min-w-0 flex-1 truncate text-left", after === i && "font-medium text-primary")} aria-pressed={after === i}
                             title="Suggest the next track after this one" onClick={() => setAfter(after === i ? null : i)}>
                             {name}
                           </button>
-                          <span className="flex shrink-0 gap-3 text-xs text-muted-foreground tabular-nums">
-                            <span className="w-12 text-right">{r.info.bpm ? r.info.bpm.toFixed(1).replace(/\.0$/, "") : "–"}</span>
+                          <span className="flex shrink-0 gap-1.5 text-xs @sm:gap-3 text-muted-foreground tabular-nums">
+                            <span className="w-9 text-right">{r.info.bpm ? r.info.bpm.toFixed(1).replace(/\.0$/, "") : "–"}</span>
                             <span className="w-7">{r.info.key ?? "–"}</span>
-                            <span className="w-5">{r.info.energy ? `e${r.info.energy}` : ""}</span>
-                            <span className="w-9 text-right">{fmt(r.info.duration)}</span>
+                            <span className="w-5 @max-sm:hidden">{r.info.energy ? `e${r.info.energy}` : ""}</span>
+                            <span className="w-9 text-right @max-sm:hidden">{fmt(r.info.duration)}</span>
                           </span>
                           {alts.length > 0 && (
                             <select aria-label={`Swap ${name}`} title="Swap for an alternative; Regenerate then leaves this track out" className="h-6 w-6 rounded-md border bg-background text-xs" value=""
@@ -225,10 +224,12 @@ export function SetView({ pl, node, track, families, onPlay, onNewGig }: {
                           )}
                           <Button variant="ghost" size="icon-xs" aria-label={`Remove ${name}`} onClick={() => pl.apply(removeOps(list.id, list.trackIds, [r.pos]))}><X /></Button>
                         </div>
-                        <div className="flex flex-wrap items-center gap-x-3 py-0.5 pl-9 text-xs text-muted-foreground">
-                          {rows[i + 1] && <Hint a={r.info} b={rows[i + 1].info} />}
-                          {pick?.why && <span className="min-w-0 truncate" title={pick.why}>{pick.why}</span>}
-                        </div>
+                        {(rows[i + 1] || pick?.why) && (
+                          <div className="ml-4 flex min-w-0 flex-wrap items-center gap-x-3 border-l-2 border-dotted py-1 pl-3 text-xs text-muted-foreground">
+                            {rows[i + 1] && <Hint a={r.info} b={rows[i + 1].info} />}
+                            {pick?.why && <span className="min-w-0 truncate" title={pick.why}>{pick.why}</span>}
+                          </div>
+                        )}
                       </li>
                     );
                   })}

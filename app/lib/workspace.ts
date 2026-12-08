@@ -58,6 +58,15 @@ export function openIn(ws: Workspace, source: PaneSource, newPane: boolean, id: 
   return { ...ws, panes, focus: pane.id };
 }
 
+/** A pane's title: its node or view `name`, a result's label, else "Loading…" while playlists load and "Gone" after. */
+export function paneTitle(source: PaneSource, name: string | undefined, loading: boolean): string {
+  if (name) return name;
+  if (source.type === "similar") return `Similar to ${source.label ?? "track"}`;
+  if (source.type === "spectrum") return "Spectrum selection";
+  if (source.type === "gig") return `Gig: ${source.label ?? source.id}`;
+  return loading ? "Loading…" : "Gone";
+}
+
 export const closePane = (ws: Workspace, id: string): Workspace => ({
   ...ws, panes: ws.panes.filter((p) => p.id !== id), focus: ws.focus === id ? "collection" : ws.focus,
 });

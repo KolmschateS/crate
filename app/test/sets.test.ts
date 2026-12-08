@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GigConstraints } from "@/lib/gig";
 import { applyOps, trackDropOps, type PlNode } from "@/lib/playlists";
-import { fitsStyle, flowData, hintParts, nudgeOps, rankNext, setInfo, setSections, setStyle, totalTime, transition, type SetInfo } from "@/lib/sets";
+import { fitsStyle, flowData, hintParts, nudgeOps, rankNext, setInfo, setSections, setStyle, totalTime, trackCount, transition, type SetInfo } from "@/lib/sets";
 import type { LibraryTrack } from "@/lib/types";
 
 const info = (bpm: number | null, key: string | null, energy: number | null, duration = 300): SetInfo =>
@@ -78,6 +78,11 @@ describe("flow chart and length", () => {
   it("adds up the durations", () => {
     expect(totalTime([info(1, null, null, 300), info(1, null, null, 3610.4), undefined])).toBe("1:05:10");
     expect(totalTime([info(1, null, null, 61)])).toBe("1:01");
+  });
+  it("counts unique tracks, with repeats only when there are any", () => {
+    expect(trackCount(["a", "b", "a", "c", "b"])).toBe("3 tracks · 2 repeated");
+    expect(trackCount(["a", "b"])).toBe("2 tracks");
+    expect(trackCount(["a"])).toBe("1 track");
   });
 });
 

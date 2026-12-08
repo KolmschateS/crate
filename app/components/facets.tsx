@@ -176,7 +176,7 @@ export function SortMenu({ sort, onChange }: { sort: Sort; onChange: (s: Sort) =
   return (
     <div className="flex items-center">
       <Select value={sort.key} items={{ ...items, [sort.key]: SORT_LABEL[sort.key] }} onValueChange={(k) => k && onChange({ key: String(k), dir: sort.dir })}>
-        <SelectTrigger aria-label="Sort by" className="h-8 w-32 border-transparent shadow-none">
+        <SelectTrigger aria-label="Sort by" className="h-8 w-32 border-transparent shadow-none @max-lg:w-24">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

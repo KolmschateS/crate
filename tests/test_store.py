@@ -35,6 +35,13 @@ def test_write_replaces_the_content_and_can_be_compact(tmp_path):
     assert path.read_text() == '{"a": [1, 2]}'
 
 
+def test_write_replaces_a_corrupt_file(tmp_path):
+    path = tmp_path / "x.json"
+    path.write_text('{"half":')
+    store.write(path, {"a": 1})
+    assert store.read(path, {}) == {"a": 1}
+
+
 def test_crash_mid_write_leaves_the_original_intact(tmp_path, monkeypatch):
     path = tmp_path / "x.json"
     store.write(path, {"v": 1})

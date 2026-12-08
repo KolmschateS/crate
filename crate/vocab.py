@@ -1,8 +1,9 @@
 """Crate's vocabulary, the engine's source of truth: key notations to Camelot, key compatibility, families, tag sets and
 their defaults. `crate vocab` publishes it to the app."""
 
-import json
 import re
+
+from crate import store
 
 # Family My Tag -> Rekordbox track colour and sticker symbol; the first family in this order wins.
 FAMILIES = {
@@ -75,6 +76,6 @@ def publish(cfg):
         "families": cfg["families"],
         "tagSets": cfg["tagSets"],
         "styles": list(cfg["styleMap"]),
-        "tags": json.loads(rb.read_text()).get("tags", {}) if rb.exists() else {},
+        "tags": store.read(rb, {}).get("tags", {}),
         "keys": KEYS,
     }

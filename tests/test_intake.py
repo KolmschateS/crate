@@ -4,6 +4,7 @@ import io
 import json
 import os
 import shutil
+import unicodedata
 from datetime import UTC, datetime
 
 import pytest
@@ -238,6 +239,71 @@ def test_waiting_counts_applied_intakes_not_carried_yet(cfg):
         "d": {"id": "d", "status": "proposed", "intake": {"myTags": ["house"], "rating": 0}},
     })  # fmt: skip
     assert rw.waiting(settings.load(cfg["file"])) == 1
+
+
+# --- import playlist for tracks Rekordbox does not have yet --------------------------------------------------------
+
+
+def import_m3u8(cfg):
+    return cfg["state"].parent.parent / "Import into Rekordbox.m3u8"
+
+
+def test_import_playlist_lists_applied_tracks_rekordbox_lacks(cfg):
+    lib = cfg["library"]
+    for n in ("Né.aiff", "In.aiff", "New2.aiff", "Prop.aiff"):
+        (lib / n).write_bytes(b"x")
+    nfd, nfc = (unicodedata.normalize(f, str(lib / "Né.aiff")) for f in ("NFD", "NFC"))
+    write_state(cfg, {
+        "a": {"id": "a", "status": "applied", "path": nfd, "artist": "Arté", "title": "One"},
+        "b": {"id": "b", "status": "applied", "path": str(lib / "In.aiff"), "artist": "B", "title": "Two"},
+        "c": {"id": "c", "status": "applied", "path": str(lib / "Gone.aiff"), "artist": "C", "title": "Three"},
+        "d": {"id": "d", "status": "applied", "path": str(lib / "New2.aiff"), "artist": "D", "title": "Four"},
+        "p": {"id": "p", "answer": "approve", "path": str(lib / "Prop.aiff"), "artist": "P", "title": "Five"},
+    })  # fmt: skip
+    (cfg["home"] / "rekordbox.json").write_text(json.dumps({"tracks": {"1": rb_track(str(lib / "In.aiff"))}}))
+    (cfg["home"] / "library.json").write_text(json.dumps({"tracks": {"x": {"path": nfc, "duration": 301.6}}}))
+
+    out = rw.import_playlist(settings.load(cfg["file"]))
+
+    assert out == {"path": str(import_m3u8(cfg)), "count": 2}
+    assert import_m3u8(cfg).read_text(encoding="utf-8") == (
+        f"#EXTM3U\n#EXTINF:302,Arté - One\n{nfc}\n#EXTINF:-1,D - Four\n{lib / 'New2.aiff'}\n"
+    )
+
+
+def test_import_playlist_deletes_the_file_when_nothing_is_left(cfg):
+    write_state(cfg, {})
+    import_m3u8(cfg).write_text("#EXTM3U\n")
+    assert rw.import_playlist(settings.load(cfg["file"])) == {"path": str(import_m3u8(cfg)), "count": 0}
+    assert not import_m3u8(cfg).exists()
+
+
+def test_sync_rewrites_the_import_playlist(cfg, capsys, monkeypatch):
+    (cfg["pioneer"] / "master.db").write_bytes(b"db")
+    path = cfg["library"] / "A.aiff"
+    path.write_bytes(b"x")
+    write_state(cfg, {"a": {"id": "a", "status": "applied", "path": str(path), "artist": "A", "title": "T"}})
+    rw.import_playlist(settings.load(cfg["file"]))
+    assert import_m3u8(cfg).exists()
+    keys = ("ID", "FolderPath", "Title", "ArtistName", "BPM", "KeyName", "GenreName", "Rating", "ColorID", "added")
+    row = {**dict(zip(keys, (7, str(path), "T", "A", 0, None, None, 0, None, None))), "MyTags": []}
+    monkeypatch.setattr(rekordbox, "read", lambda db, fn=None: [] if fn else ([row], {}))
+    assert run(capsys, monkeypatch, cfg, "rekordbox-sync")[0] == 0
+    assert not import_m3u8(cfg).exists()
+
+
+def test_apply_approved_writes_the_import_playlist(cfg, capsys, monkeypatch):
+    path = cfg["library"] / "A.aiff"
+    path.write_bytes(b"x")
+    write_state(cfg, {"a": {"id": "a", "status": "applied", "path": str(path), "artist": "A", "title": "T"}})
+    run(capsys, monkeypatch, cfg, "apply-approved")
+    assert import_m3u8(cfg).read_text() == f"#EXTM3U\n#EXTINF:-1,A - T\n{path}\n"
+
+
+def test_status_reports_the_import_playlist(cfg, capsys, monkeypatch):
+    write_state(cfg, {})
+    _, out = run(capsys, monkeypatch, cfg, "rekordbox-status")
+    assert out["importPlaylist"] == {"path": str(import_m3u8(cfg)), "count": 0}
 
 
 # --- genre field in Rekordbox --------------------------------------------------------------------------------------

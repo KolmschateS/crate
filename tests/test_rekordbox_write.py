@@ -142,6 +142,7 @@ def test_status_lists_backups_newest_first_and_queue_count(cfg, capsys, tmp_path
             {"name": "master-20261205-093000", "createdAt": "2026-12-05T09:30:00"},
             {"name": "master-20261201-100000", "createdAt": "2026-12-01T10:00:00"},
         ],
+        "importPlaylist": {"path": str(tmp_path / "Import into Rekordbox.m3u8"), "count": 0},
     }
 
 

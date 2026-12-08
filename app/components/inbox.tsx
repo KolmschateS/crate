@@ -27,7 +27,7 @@ import {
 import type { Settings } from "@/lib/server/config";
 import { Cover } from "@/components/cover";
 import { rivals, toggleIn, vocabulary, withTag } from "@/lib/rekordbox";
-import type { CrateState, InboxTrack, LibraryPage, Question, TagSuggestion } from "@/lib/types";
+import type { CrateState, InboxTrack, LibraryPage, Question, RekordboxWriteStatus, TagSuggestion } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Bulk = "approve" | "quarantine" | "skip";
@@ -312,6 +312,7 @@ export function InboxView() {
   const { data, reload } = useJson<CrateState>("/api/state", 3000, [finished]);
   const lib = useJson<LibraryPage>("/api/library?limit=0", 0, [finished]).data;
   const settings = useJson<Settings>("/api/settings").data;
+  const toImport = useJson<RekordboxWriteStatus>("/api/rekordbox/status", 0, [finished]).data?.importPlaylist.count ?? 0;
   const libraryDir = settings?.library;
   const [confirmApply, setConfirmApply] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -381,6 +382,11 @@ export function InboxView() {
     setCurrent(next);
     document.getElementById(`row-${next}`)?.scrollIntoView({ block: "nearest" });
   };
+  const revealImport = async () => {
+    const r = await send<{ error?: string }>("/api/rekordbox/reveal-import", {});
+    if (r.ok) toast.success("In Rekordbox: File › Import › Import Playlist, pick this file");
+    else toast.error("Could not show the import playlist", { description: r.data.error });
+  };
   const bulk = async (ids: string[], a: Bulk) => {
     if (!ids.length) return;
     setBusyBulk(true);
@@ -443,6 +449,11 @@ export function InboxView() {
           <Button variant="secondary" disabled={!approved || busy("apply")} onClick={() => setConfirmApply(true)}>
             Apply <span className="text-xs text-muted-foreground tabular-nums">{approved}</span>
           </Button>
+          {toImport > 0 && (
+            <Button variant="secondary" onClick={revealImport}>
+              Import into Rekordbox ({toImport})
+            </Button>
+          )}
           <Button variant="secondary" onClick={() => setImporting(true)}>Import</Button>
           <Button disabled={busy("scan")} onClick={() => start("scan")}>Scan</Button>
           <DropdownMenu>

@@ -89,7 +89,7 @@ const fakes = {
     const { paths } = JSON.parse(stdin);
     answer({ moved: paths.map((p) => ({ from: p, to: `/imports/${path.basename(p)}` })), failed: [] });
   },
-  "rekordbox-status": () => answer({ ok: true, running: false, queued: 2, pendingPlaylistOps: 1, backups: [{ name: "master-20261207-020304", createdAt: "2026-12-07T02:03:04" }] }),
+  "rekordbox-status": () => answer({ ok: true, running: false, queued: 2, pendingPlaylistOps: 1, backups: [{ name: "master-20261207-020304", createdAt: "2026-12-07T02:03:04" }], importPlaylist: { path: "/x/Import into Rekordbox.m3u8", count: 2 } }),
   "playlists-view": () => {
     const file = path.join(path.dirname(settings), "playlists-view.json");
     if (existsSync(file)) return console.log(readFileSync(file, "utf8"));

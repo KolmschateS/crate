@@ -124,7 +124,12 @@ def run_apply_approved(a):
     if added:
         index.build(c["library"], c["libraryIndex"], c["cache"], added)
     freed = [r["freed"] for r in results if "freed" in r]
-    return {"results": results, "deleted": len(freed), "freedBytes": sum(freed)}
+    return {
+        "results": results,
+        "deleted": len(freed),
+        "freedBytes": sum(freed),
+        "importPlaylist": rekordbox_write.import_playlist(c),
+    }
 
 
 def run_answer(a):

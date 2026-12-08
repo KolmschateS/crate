@@ -127,7 +127,7 @@ export type QueueEntry = { myTags?: { add: string[]; remove: string[] }; rating?
 export type RekordboxStatus = {
   syncedAt: string; notImported: number; missing: number; tagged: number; inRekordbox: number; tags: Record<string, string[]>;
 };
-export type RekordboxWriteStatus = { ok: true; running: boolean; queued: number; pendingPlaylistOps: number; backups: { name: string; createdAt: string }[] };
+export type RekordboxWriteStatus = { ok: true; running: boolean; queued: number; pendingPlaylistOps: number; backups: { name: string; createdAt: string }[]; importPlaylist: { path: string; count: number } };
 export type RekordboxMissing = { syncedAt: string | null; missing: { id: string; artist: string | null; title: string | null; path: string }[] };
 
 /** Counts per filter option, each over the result of all the other filters. */

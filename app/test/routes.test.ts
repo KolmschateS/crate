@@ -296,7 +296,7 @@ describe("rekordbox write routes", () => {
   });
   it("returns crate rekordbox-status", async () => {
     const d = await (await rbStatus.GET()).json();
-    expect(d).toEqual({ ok: true, running: false, queued: 2, pendingPlaylistOps: 1, backups: [{ name: "master-20261207-020304", createdAt: "2026-12-07T02:03:04" }] });
+    expect(d).toEqual({ ok: true, running: false, queued: 2, pendingPlaylistOps: 1, backups: [{ name: "master-20261207-020304", createdAt: "2026-12-07T02:03:04" }], importPlaylist: { path: "/x/Import into Rekordbox.m3u8", count: 2 } });
     expect(calls()[0].argv[0]).toBe("rekordbox-status");
   });
   it("restores a backup by name via crate rekordbox-restore", async () => {

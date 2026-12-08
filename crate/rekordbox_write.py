@@ -126,6 +126,7 @@ def status(cfg):
         "queued": len(merge_queue(store.read(taken_file(queue), {}), store.read(queue, {}))),
         "pendingPlaylistOps": len(plist.load(cfg)["ops"]),
         "backups": backups(cfg["rekordboxBackups"]),
+        "importPlaylist": import_playlist(cfg),
     }
 
 
@@ -204,6 +205,27 @@ def open_intake(cfg):
 def waiting(cfg):
     """How many applied inbox tracks wait for Rekordbox to import them before their tags can be carried."""
     return len(open_intake(cfg))
+
+
+def import_playlist(cfg):
+    """Write <Crate>/Import into Rekordbox.m3u8 with the applied inbox tracks Rekordbox does not have yet (the DJ
+    imports it via File › Import › Import Playlist); delete it when there are none. Returns {path, count}."""
+    out = cfg["state"].parent.parent / "Import into Rekordbox.m3u8"
+    known = {rekordbox.nfc(t["path"]) for t in store.read(cfg["rekordboxIndex"], {}).get("tracks", {}).values()}
+    seconds = {rekordbox.nfc(t["path"]): t.get("duration") for t in rekordbox.library_tracks(cfg).values()}
+    lines = ["#EXTM3U"]
+    for t in state.load(cfg["state"])["tracks"].values():
+        p = rekordbox.nfc(t.get("path") or "")
+        if t.get("status") == "applied" and p not in known and Path(p).is_file():
+            lines += [f"#EXTINF:{round(seconds.get(p) or -1)},{t.get('artist')} - {t.get('title')}", p]
+    count = (len(lines) - 1) // 2
+    if not count:
+        out.unlink(missing_ok=True)
+        return {"path": str(out), "count": 0}
+    tmp = out.with_name(out.name + ".tmp")
+    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    os.replace(tmp, out)
+    return {"path": str(out), "count": count}
 
 
 def carry(cfg, rb):

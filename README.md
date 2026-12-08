@@ -371,7 +371,7 @@ make test   # pytest + vitest
 make lint   # ruff + eslint
 ```
 
-The engine tests need `ffmpeg`. The app tests use a fake engine (`app/test/fake-crate.mjs`). See [app/README.md](app/README.md) for app notes.
+The engine tests need `ffmpeg`. The app tests use a fake engine (`app/test/fake-crate.mjs`); `app/test/engine-contract.test.ts` checks its commands and the app's (`app/lib/engine.ts`) against `crate commands`. See [app/README.md](app/README.md) for app notes.
 
 ## Project layout
 

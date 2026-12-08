@@ -1,5 +1,6 @@
 import type { Filters, Sort } from "@/lib/browse";
 import type { Compass } from "@/lib/fingerprint";
+import type { JobType } from "@/lib/engine";
 
 export type Spectrum = { khz: number[]; db: number[] } | null;
 export type Verdict = "ok" | "suspect" | "broken";
@@ -168,7 +169,7 @@ export type BandcampIndex = {
 };
 export type BandcampList = { syncedAt: string | null; fan: string | null; items: BandcampItem[] };
 
-export type JobType = "scan" | "index" | "apply" | "lookup" | "research" | "rekordbox" | "playlist" | "wantlist" | "vinyl" | "bandcamp" | "bandcampDownload" | "rbwrite" | "analyze" | "dupes" | "map" | "gigparse" | "playlistWrite";
+export type { JobType };
 export type Job = {
   id: string;
   type: JobType;

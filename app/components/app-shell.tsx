@@ -8,7 +8,8 @@ import { Disc, Disc3, Heart, Inbox, Library, Loader2, Moon, MoreHorizontal, Orbi
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { JOB_LABEL, useJobs } from "@/components/jobs";
+import { useJobs } from "@/components/jobs";
+import { JOBS } from "@/lib/engine";
 import { PlayerBar, usePlayer } from "@/components/player";
 import { useJson } from "@/lib/client";
 import { needsReview } from "@/lib/inbox";
@@ -59,8 +60,8 @@ function JobStatus() {
         return (
           <div key={j!.id} className="flex min-w-0 items-center gap-3">
             <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />
-            <span className="shrink-0 text-sm font-medium">{JOB_LABEL[j!.type]}</span>
-            <Progress value={pct} className="w-24 shrink-0 sm:w-40" aria-label={`${JOB_LABEL[j!.type]} progress`} />
+            <span className="shrink-0 text-sm font-medium">{JOBS[j!.type].label}</span>
+            <Progress value={pct} className="w-24 shrink-0 sm:w-40" aria-label={`${JOBS[j!.type].label} progress`} />
             <span className="min-w-0 truncate text-xs text-muted-foreground tabular-nums">
               {p ? `${p.done}/${p.total}${p.file ? ` · ${p.file}` : ""}` : "Starting…"}
             </span>

@@ -29,7 +29,7 @@ import { describeGlyph, trackGlyph, type Compass } from "@/lib/fingerprint";
 import { folderTrackIds, removeOps, type PlNode, type PlView } from "@/lib/playlists";
 import { DEFAULT_TAG_SETS, effectiveTags } from "@/lib/rekordbox";
 import type { Families, LibraryPage, LibraryTrack, QueueEntry, RekordboxMissing, RekordboxWriteStatus, SimilarResult, TagSets, Views } from "@/lib/types";
-import { closePane, keyAction, loadWorkspace, MAX_PANES, noSelection, openIn, sortRows, STORE, type KeyAction, type Pane, type PaneSource, type Selection, type Workspace } from "@/lib/workspace";
+import { closePane, keyAction, loadWorkspace, MAX_PANES, noSelection, openIn, paneTitle, sortRows, STORE, type KeyAction, type Pane, type PaneSource, type Selection, type Workspace } from "@/lib/workspace";
 import { cn } from "@/lib/utils";
 
 const PAGE = 200;
@@ -69,7 +69,7 @@ function SaveView({ onSave }: { onSave: (name: string) => Promise<void> }) {
   };
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button variant="ghost" size="sm" />}>Save view</PopoverTrigger>
+      <PopoverTrigger render={<Button variant="ghost" size="sm" aria-label="Save view" />}><Bookmark className="@lg/col:hidden" /><span className="@max-lg/col:hidden">Save view</span></PopoverTrigger>
       <PopoverContent align="end">
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); save(); }}>
           <Input autoFocus aria-label="View name" placeholder="View name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
@@ -222,9 +222,7 @@ function SourcePane({ pane, env, saved, focused, onFocus, onChange, onClose, rel
   const asSet = settable && pane.set;
   const shown = useMemo(() => sortRows(rows ?? [], pane.source.type === "view" ? null : pane.sort, env.ctx.energy), [rows, pane.sort, pane.source.type, env.ctx.energy]);
   const Icon = SOURCE_ICON[pane.source.type];
-  const title =
-    node?.name ?? view?.name ??
-    (pane.source.type === "similar" ? `Similar to ${pane.source.label ?? "track"}` : pane.source.type === "spectrum" ? "Spectrum selection" : pane.source.type === "gig" ? `Gig: ${pane.source.label ?? pane.source.id}` : "Gone");
+  const title = paneTitle(pane.source, node?.name ?? view?.name, !env.pl.view && !env.pl.error);
   const path = node ? pathTo(nodes, node.id).slice(0, -1).map((p) => p.name).join(" › ") : "";
   const clientSort = pane.source.type !== "view";
   const onSort = (k: string) =>
@@ -515,7 +513,7 @@ export function LibraryView() {
   );
 
   const collectionFocused = ws.focus === "collection";
-  const paneName = (p: Pane) => pl.view?.nodes.find((n) => n.id === p.source.id)?.name ?? saved[p.source.id]?.name ?? p.source.label ?? p.source.type;
+  const paneName = (p: Pane) => paneTitle(p.source, pl.view?.nodes.find((n) => n.id === p.source.id)?.name ?? saved[p.source.id]?.name ?? p.source.label, !pl.view && !pl.error);
   // A narrow pane row (1100 px with both sidebars) narrows the panes, and with three panes shows the second and third as
   // tabs in one column, so the row never scrolls sideways.
   const fits = (columns: number, min: number) => !rowWidth || rowWidth >= columns * min + (columns - 1) * 14; // separator + gaps
@@ -596,13 +594,13 @@ export function LibraryView() {
         )}
 
         <div ref={paneRow} className="flex min-h-0 flex-1 gap-1 overflow-x-auto">
-          <section aria-label="Collection" className={paneClass(collectionFocused)} style={{ flex: `${ws.collection.width} 1 0` }}>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative min-w-40 flex-1 sm:max-w-72">
+          <section aria-label="Collection" className={cn("@container/col", paneClass(collectionFocused))} style={{ flex: `${ws.collection.width} 1 0` }}>
+            <div className="flex items-center gap-2">
+              <div className="relative min-w-0 flex-1 sm:max-w-72">
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input type="search" aria-label="Search library" placeholder="Search artist, title, label, genre, key, file" className="h-8 border-transparent bg-muted/50 pl-8 shadow-none" value={q} onChange={(e) => setQ(e.target.value)} />
               </div>
-              <div className="ml-auto flex items-center gap-1">
+              <div className="ml-auto flex shrink-0 items-center gap-1">
                 <SortMenu sort={sort} onChange={(s) => go(filters, s)} />
                 <SaveView onSave={async (name) => { const id = await putView(undefined, name, filters, sort, false); if (id) go(filters, sort, true, id); }} />
                 <ColumnMenu cols={ws.collection.cols} onChange={(cols) => setWs((w) => ({ ...w, collection: { ...w.collection, cols } }))} />

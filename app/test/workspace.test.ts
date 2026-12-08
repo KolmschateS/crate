@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  clickSelect, DEFAULT_COLS, dropIndex, fitCols, keyAction, loadWorkspace, MAX_PANES, openIn, closePane, sortRows, stepSelect, type Workspace,
+  clickSelect, DEFAULT_COLS, dropIndex, fitCols, keyAction, loadWorkspace, MAX_PANES, openIn, closePane, paneTitle, sortRows, stepSelect, type Workspace,
 } from "@/lib/workspace";
 import type { LibraryTrack } from "@/lib/types";
 
@@ -136,5 +136,24 @@ describe("view-only sort", () => {
   });
   it("keeps the manual order without a sort", () => {
     expect(sortRows(rows, null, [])).toBe(rows);
+  });
+});
+
+describe("paneTitle", () => {
+  const folder = { type: "folder" as const, id: "f1" };
+  it("shows the node name", () => {
+    expect(paneTitle(folder, "Friday", false)).toBe("Friday");
+  });
+  it("shows Loading… while playlists load", () => {
+    expect(paneTitle(folder, undefined, true)).toBe("Loading…");
+    expect(paneTitle({ type: "playlist", id: "p1" }, undefined, true)).toBe("Loading…");
+  });
+  it("shows Gone for a node missing after load", () => {
+    expect(paneTitle(folder, undefined, false)).toBe("Gone");
+  });
+  it("names results that have no node", () => {
+    expect(paneTitle({ type: "similar", id: "t", label: "Roza" }, undefined, true)).toBe("Similar to Roza");
+    expect(paneTitle({ type: "spectrum", id: "s" }, undefined, false)).toBe("Spectrum selection");
+    expect(paneTitle({ type: "gig", id: "g" }, undefined, false)).toBe("Gig: g");
   });
 });

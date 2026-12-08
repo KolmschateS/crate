@@ -97,7 +97,7 @@ export function PlaylistTree({ pl, active, onOpen, onNewGig }: { pl: Playlists; 
           ) : (
             <button
               disabled={smart}
-              title={smart ? (n.rules ? `Smart list: ${n.rules}` : "Smart list — read-only") : n.name}
+              title={smart ? (n.rules ? `Smart list: ${n.rules}` : "Smart list — read-only") : `${n.name} · ⌘/Ctrl-click to open in a new pane`}
               aria-current={active === n.id ? "true" : undefined}
               className={cn("flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left text-sm hover:bg-muted", active === n.id && "bg-muted font-medium", smart && "cursor-default text-muted-foreground/50 hover:bg-transparent")}
               onClick={(e) => { setSelected(n.id); onOpen(n, e.metaKey || e.ctrlKey); if (folder && !isOpen) expand(n.id); }}
@@ -112,7 +112,7 @@ export function PlaylistTree({ pl, active, onOpen, onNewGig }: { pl: Playlists; 
             </button>
           )}
           <DropdownMenu open={menu === n.id} onOpenChange={(o) => setMenu(o ? n.id : null)}>
-            <DropdownMenuTrigger aria-label={`${n.name} options`} className={cn("rounded p-1 text-muted-foreground opacity-0 group-hover/n:opacity-100 hover:text-foreground focus-visible:opacity-100", menu === n.id && "opacity-100")}>
+            <DropdownMenuTrigger aria-label={`${n.name} options`} className={cn("rounded p-1 text-muted-foreground opacity-40 group-hover/n:opacity-100 group-focus-within/n:opacity-100 hover:text-foreground focus-visible:opacity-100", menu === n.id && "opacity-100")}>
               <MoreHorizontal className="size-3.5" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-auto min-w-48">

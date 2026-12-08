@@ -4,7 +4,8 @@ import { useState } from "react";
 import { RefreshCw, ShoppingBag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useJobs } from "@/components/jobs";
-import { plural, useJson } from "@/lib/client";
+import { useJson } from "@/lib/client";
+import { plural } from "@/lib/utils";
 import type { BandcampList, BandcampStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 

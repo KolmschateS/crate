@@ -1,4 +1,4 @@
-import { plural, safeUrl } from "@/lib/client";
+import { plural, safeUrl } from "@/lib/utils";
 import type { Discogs, InboxTrack, Question } from "@/lib/types";
 
 type T = Pick<InboxTrack, "answer" | "status" | "inLibrary" | "discogs">;

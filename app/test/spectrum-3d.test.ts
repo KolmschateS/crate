@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { fitCam, pick, project, projectAll, setLine, spreadLabels, zOf, zTicks, type Cam } from "@/lib/spectrum";
-import type { SetTrack } from "@/lib/sets";
 
 const W = 400, H = 300;
 const TOP: Cam = { yaw: 0, pitch: 0, k: 1 };
@@ -97,15 +96,11 @@ describe("height per mode", () => {
 });
 
 describe("set line", () => {
-  const tracks: SetTrack[] = [
-    { id: "m1", section: "middle", note: "" },
-    { id: "o1", section: "opener", note: "" },
-    { id: "gone", section: "opener", note: "" },
-    { id: "m2", section: "middle", note: "" },
-  ];
+  // A gig folder's tracks in play order: its lists in order, each list's tracks in order.
+  const tracks = [{ id: "o1" }, { id: "gone" }, { id: "m1" }, { id: "m2" }];
   const points = ["m1", "o1", "m2"].map((id, i) => pt(id, i / 3, i / 3));
 
-  it("runs through the set's tracks section by section, numbered by place in the set", () => {
+  it("runs through the set's tracks in play order, numbered by place in the set", () => {
     const { stops } = setLine(tracks, points);
     expect(stops.map((s) => [s.n, s.p.id])).toEqual([[1, "o1"], [3, "m1"], [4, "m2"]]);
   });

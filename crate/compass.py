@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 import numpy as np
 
 from crate import audio
-from crate.state import save
+from crate.store import read, write
 
 VERSION = 1
 # The fingerprint draws the "use" category and the tag sets (settings `tagSets`) as their own layers (grain,
@@ -95,13 +95,13 @@ def place(vocab, families, tag_lists):
 def build(cfg, rebuild=False):
     path = audio.home(cfg) / "compass.json"
     if path.exists() and not rebuild:
-        return {**audio.load_json(path), "frozen": True}
-    groups = audio.load_json(cfg["rekordboxIndex"]).get("tags", {})
+        return {**read(path, {}), "frozen": True}
+    groups = read(cfg["rekordboxIndex"], {}).get("tags", {})
     families = list(dict.fromkeys([*cfg["families"], *groups.get("family", [])]))
     sets = {t for s in cfg["tagSets"].values() for t in s["tags"]}
     vocab = [*families, *(t for g, ts in groups.items() if g not in LAYERS for t in ts if t not in sets)]
     vocab = list(dict.fromkeys(vocab))
-    rb = audio.load_json(cfg["rekordboxIndex"]).get("tracks", {})
+    rb = read(cfg["rekordboxIndex"], {}).get("tracks", {})
     lists = [t.get("myTags") or [] for t in rb.values()] + [t["myTags"] for t in audio.vinyl_tracks(cfg).values()]
     styles = set(groups.get("style", []))
     out = {
@@ -110,5 +110,5 @@ def build(cfg, rebuild=False):
         "angles": place(vocab, families, lists),
         "kind": {t: "family" if t in families else "style" if t in styles else "other" for t in vocab},
     }
-    save(path, out)
+    write(path, out)
     return out

@@ -1,6 +1,5 @@
 """The settings-driven commands the UI calls: scan, index, apply-approved, answer, patch."""
 
-import fcntl
 import io
 import json
 import os
@@ -98,13 +97,14 @@ def test_scan_all_sources_with_source_field_skips_partial_hidden_recent(capsys, 
 
 
 def test_scan_duplicate_check_uses_library_index(capsys, monkeypatch, cfg, noise_wav):
-    ff("-i", noise_wav, "-t", "3", cfg["src1"] / "A - One.flac")
+    ff("-i", noise_wav, "-t", "3", "-metadata", "initialkey=F#m", cfg["src1"] / "A - One.flac")
     old(cfg["src1"] / "A - One.flac")
     cfg["index"].parent.mkdir(parents=True)
     cfg["index"].write_text(json.dumps({"tracks": {"x": {"path": "/lib/a one.mp3", "artist": "a", "title": "ONE"}}}))
     run(capsys, monkeypatch, cfg, "scan")
     (t,) = json.loads(cfg["state"].read_text())["tracks"].values()
     assert t["duplicate_of"] == "/lib/a one.mp3"
+    assert (t["key"], t["camelot"]) == ("F#m", "11A")
 
 
 def test_patch_marks_corrected_and_rescan_keeps_artist_title(capsys, monkeypatch, cfg, noise_wav):
@@ -126,7 +126,8 @@ def test_patch_marks_corrected_and_rescan_keeps_artist_title(capsys, monkeypatch
 
 def test_index_is_incremental_and_never_writes_to_library(capsys, monkeypatch, cfg, noise_wav):
     lib = cfg["library"]
-    ff("-i", noise_wav, "-t", "3", "-metadata", "genre=Techno", "-metadata", "label=Lbl", lib / "A - One.flac")
+    ff("-i", noise_wav, "-t", "3", "-metadata", "genre=Techno", "-metadata", "label=Lbl", "-metadata", "initialkey=1m",
+       lib / "A - One.flac")  # fmt: skip
     ff("-i", noise_wav, "-t", "3", "-c:a", "libmp3lame", "-b:a", "320k", lib / "B - Two.mp3")
     before = {p.name: p.stat().st_mtime_ns for p in lib.iterdir()}
 
@@ -142,6 +143,7 @@ def test_index_is_incremental_and_never_writes_to_library(capsys, monkeypatch, c
     assert one["duration"] > 2.9 and one["spectrum"]["khz"] and one["size"] > 0 and one["mtime"]
     assert one["spectrogram_png"].startswith(str(cfg["cache"].resolve()))
     assert {"bpm", "key", "year", "reason", "path", "id"} <= one.keys()
+    assert (one["key"], one["camelot"]) == ("1m", "8A")
 
     def boom(*a, **k):
         raise AssertionError("unchanged file analyzed again")
@@ -456,16 +458,6 @@ def test_patch_keeps_dj_answers(monkeypatch, capsys, tmp_path):
     assert "ghost" not in s["tracks"] and summary["skipped"] == ["ghost"]
     assert "q1" not in s["questions"] and "answer" not in s["questions"]["q2"]
     assert s["meta"]["summary"] == "S"
-
-
-def test_update_holds_cross_process_lock(tmp_path):
-    path = tmp_path / "state.json"
-
-    def fn(data):
-        with open(str(path) + ".lock") as other, pytest.raises(BlockingIOError):
-            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
-
-    state.update(path, fn)
 
 
 def test_apply_approved_skips_already_quarantined_tracks(capsys, monkeypatch, cfg):

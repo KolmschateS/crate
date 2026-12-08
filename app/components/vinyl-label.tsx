@@ -3,7 +3,7 @@
 import QRCode from "qrcode";
 import { Fingerprint } from "@/components/fingerprint";
 import type { Compass } from "@/lib/fingerprint";
-import { L7160, camelot, familyBar, parseBpm, footerText, rpmText, sides, trackMarks, vinylGlyph } from "@/lib/labels";
+import { L7160, familyBar, parseBpm, footerText, rpmText, sides, trackMarks, vinylGlyph } from "@/lib/labels";
 import type { Family, VinylItem } from "@/lib/types";
 
 /** QR code as one crisp SVG path (no canvas), so it prints sharp at any size. */
@@ -49,7 +49,7 @@ export function VinylLabel({ item, families, compass, colour }: { item: VinylIte
             {ts.map((t, i) => {
               const tn = n.tracks?.[t.position] ?? {};
               const m = trackMarks(tn.tags ?? [], families);
-              const bpm = parseBpm(tn.bpm), key = camelot(tn.key);
+              const bpm = parseBpm(tn.bpm), key = tn.key; // stored as Camelot by /api/vinyl/note
               return (
                 <div key={`${t.position}-${i}`} style={{ display: "flex", alignItems: "baseline", gap: "0.8mm", whiteSpace: "nowrap" }}>
                   <span style={{ minWidth: "4mm" }}>{t.position}</span>

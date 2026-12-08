@@ -5,7 +5,6 @@ tagcheck.json. Never writes tags: the app queues a chosen suggestion for rekordb
 import hashlib
 import json
 import os
-import re
 import shutil
 import sys
 import time
@@ -20,9 +19,8 @@ from urllib.request import urlopen
 import numpy as np
 
 from crate import rekordbox
-from crate.records import update
-from crate.rekordbox_write import family_of
-from crate.state import save
+from crate.store import read, update, write
+from crate.vocab import camelot, compatible, family_of
 
 NOT_INSTALLED = "The audio extra is not installed: run `make audio`"
 NO_MODELS = "The audio models are missing: run `make audio`"
@@ -84,10 +82,6 @@ def store_dir(cfg, model):
     return home(cfg) / "audio" / model
 
 
-def load_json(path):
-    return json.loads(path.read_text()) if path.exists() else {}
-
-
 def progress(done, total, name):
     print(json.dumps({"event": "progress", "done": done, "total": total, "file": name}), file=sys.stderr, flush=True)
 
@@ -101,11 +95,11 @@ def number(v):
 
 def catalogue(cfg):
     """Library index and inbox tracks by id, with Rekordbox's My Tags, rating, BPM and key where it has the file."""
-    rb = load_json(cfg["rekordboxIndex"]).get("tracks", {})
+    rb = read(cfg["rekordboxIndex"], {}).get("tracks", {})
     by_path = {rekordbox.nfc(t["path"] or ""): (rid, t) for rid, t in rb.items()}
     out = {}
     for scope, path in (("library", cfg["libraryIndex"]), ("inbox", cfg["state"])):
-        for tid, t in load_json(path).get("tracks", {}).items():
+        for tid, t in read(path, {}).get("tracks", {}).items():
             if not t.get("path") or tid in out:
                 continue
             rid, r = by_path.get(rekordbox.nfc(t["path"]), (None, {}))
@@ -274,7 +268,7 @@ EMBEDDERS = {"effnet": effnet}
 def load_store(d):
     """(index {id: {row, path, mtime, size}}, L2-normalised float32 vectors or None, styles {id: [[style, p]]})."""
     vectors = np.load(d / "vectors.npy") if (d / "vectors.npy").exists() else None
-    return load_json(d / "index.json"), vectors, load_json(d / "styles.json")
+    return read(d / "index.json", {}), vectors, read(d / "styles.json", {})
 
 
 def save_store(d, index, rows, styles):
@@ -282,8 +276,8 @@ def save_store(d, index, rows, styles):
     tmp = d / "vectors.tmp.npy"
     np.save(tmp, np.array(rows, np.float32))
     os.replace(tmp, d / "vectors.npy")
-    save(d / "styles.json", styles)
-    save(d / "index.json", index)  # last: every row it points at is already written
+    write(d / "styles.json", styles)
+    write(d / "index.json", index)  # last: every row it points at is already written
 
 
 def analyze(cfg, model, limit=None):
@@ -332,7 +326,7 @@ def analyze(cfg, model, limit=None):
 
 def status(cfg):
     tracks = catalogue(cfg)
-    index = load_json(store_dir(cfg, cfg["audioModel"]) / "index.json")
+    index = read(store_dir(cfg, cfg["audioModel"]) / "index.json", {})
     return {
         "model": cfg["audioModel"],
         "installed": installed(),
@@ -344,30 +338,6 @@ def status(cfg):
 
 
 # --- similar -------------------------------------------------------------------------------------------------------
-
-CAMELOT = re.compile(r"(1[0-2]|[1-9])([AB])", re.IGNORECASE)
-MUSICAL = re.compile(r"([A-G])([#♯b♭]?)\s*(m|min|minor|maj|major)?")
-PITCH = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
-ACCIDENTAL = {"": 0, "#": 1, "♯": 1, "b": -1, "♭": -1}
-
-
-def camelot(name):
-    """Camelot code ("8A") for a Camelot or musical key name ("8A", "Am", "F#m", "Db"), else None."""
-    name = (name or "").strip()
-    if m := CAMELOT.fullmatch(name):
-        return f"{int(m[1])}{m[2].upper()}"
-    if not (m := MUSICAL.fullmatch(name)):
-        return None
-    pc = PITCH[m[1]] + ACCIDENTAL[m[2]]
-    minor = m[3] in ("m", "min", "minor")
-    # each step on the wheel is a fifth (7 semitones); A minor and C major are 8
-    return f"{((pc - (9 if minor else 0)) * 7 + 7) % 12 + 1}{'A' if minor else 'B'}"
-
-
-def compatible(a, b):
-    """Same key, one step on the wheel, or the relative major/minor."""
-    (na, la), (nb, lb) = (int(a[:-1]), a[-1]), (int(b[:-1]), b[-1])
-    return na == nb or (la == lb and (na - nb) % 12 in (1, 11))
 
 
 def ranked(cfg, tid, tracks):
@@ -389,12 +359,12 @@ def result(t, score, reason):
 
 
 def vocabulary(cfg):
-    return [t for g in load_json(cfg["rekordboxIndex"]).get("tags", {}).values() for t in g]
+    return [t for g in read(cfg["rekordboxIndex"], {}).get("tags", {}).values() for t in g]
 
 
 def vinyl_tracks(cfg):
     """Vinyl tracks with My Tags in their note (vinyl.json notes.<release>.tracks.<position>.tags)."""
-    vinyl = load_json(home(cfg) / "vinyl.json")
+    vinyl = read(home(cfg) / "vinyl.json", {})
     out = {}
     for rid, note in vinyl.get("notes", {}).items():
         item = vinyl.get("items", {}).get(rid, {})
@@ -507,13 +477,13 @@ def map_points(cfg, mode):
     ids, rows = map_inputs(cfg, mode)
     key = hashlib.sha256(json.dumps(ids).encode() + np.ascontiguousarray(rows).tobytes()).hexdigest()
     path = home(cfg) / f"map-{mode}.json"
-    cache = load_json(path)
+    cache = read(path, {})
     cached = cache.get("key") == key
     if not cached:
         xy, method = project(rows)
         points = [{"id": i, "x": round(float(x), 4), "y": round(float(y), 4)} for i, (x, y) in zip(ids, xy)]
         cache = {"key": key, "method": method, "points": points}
-        save(path, cache)
+        write(path, cache)
     return {"mode": mode, "count": len(cache["points"]), "method": cache["method"], "cached": cached}
 
 
@@ -537,7 +507,7 @@ def suggest(cfg, tid):
         if c >= 4 and t not in mine
     ]
     best = {}
-    for style, p in load_json(store_dir(cfg, "effnet") / "styles.json").get(tid, []):
+    for style, p in read(store_dir(cfg, "effnet") / "styles.json", {}).get(tid, []):
         for t in cfg["styleMap"].get(style, []) if p >= MIN_STYLE else []:
             if t in vocab and t not in mine and p > best.get(t, (0, ""))[0]:
                 best[t] = (p, style)
@@ -554,7 +524,7 @@ def tagcheck(cfg):
     tracks, fams = catalogue(cfg), cfg["families"]
     index, vectors, _ = load_store(store_dir(cfg, cfg["audioModel"]))
     ids = [i for i in index if i in tracks and tracks[i]["myTags"]]
-    ignored = {(x["id"], x["kind"], x["tag"]) for x in load_json(home(cfg) / "tagcheck.json").get("ignored", [])}
+    ignored = {(x["id"], x["kind"], x["tag"]) for x in read(home(cfg) / "tagcheck.json", {}).get("ignored", [])}
     outliers, missing = [], []
     if len(ids) < 2:
         return {"outliers": outliers, "missing": missing}

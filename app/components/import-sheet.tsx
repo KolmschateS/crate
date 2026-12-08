@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useJobs } from "@/components/jobs";
-import { plural, send, useJson } from "@/lib/client";
+import { send, useJson } from "@/lib/client";
+import { plural } from "@/lib/utils";
 import { formatSize, groupImports, pickedSize, toggleAll, type ImportFile } from "@/lib/imports";
 import type { Settings } from "@/lib/server/config";
 

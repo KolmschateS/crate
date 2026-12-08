@@ -1,6 +1,7 @@
-import { CAMELOT, camelot, compatible, parseBrowse } from "@/lib/browse";
-import { DEFAULT_TAG_SETS, effectiveTags, familyOf, vocabulary } from "@/lib/rekordbox";
+import { CAMELOT, compatible, parseBrowse } from "@/lib/browse";
+import { effectiveTags, familyOf, vocabulary } from "@/lib/rekordbox";
 import type { Facets, LibraryIndex, LibraryPage, LibraryTrack, QueueEntry, RekordboxIndex, RekordboxTrack } from "@/lib/types";
+import type { Vocab } from "./vocab";
 
 const empty = (v: unknown) => v === null || v === undefined || v === "";
 
@@ -12,7 +13,7 @@ export function libraryTracks(index: LibraryIndex, rekordbox: RekordboxIndex | n
     const [rbId, r] = (p && rb.get(p.normalize("NFC"))) || [];
     const fill = r
       ? {
-          bpm: empty(rest.bpm) || Number(rest.bpm) === 0 ? r.bpm : rest.bpm, key: empty(rest.key) ? r.key : rest.key,
+          bpm: empty(rest.bpm) || Number(rest.bpm) === 0 ? r.bpm : rest.bpm, key: empty(rest.key) ? r.key : rest.key, camelot: empty(rest.key) ? r.camelot : rest.camelot,
           rbId, myTags: r.myTags ?? [], rating: r.rating, color: r.color ?? null, pending: queue?.[rbId!], added: r.added ?? null, updated: r.updated ?? null,
         }
       : {};
@@ -28,12 +29,12 @@ const count = <T,>(items: T[], keys: (t: T) => (string | null | undefined)[]) =>
 
 // shortcut: filters the whole index on every request, once per facet group; fine for a few thousand tracks.
 export function queryLibrary(
-  index: LibraryIndex | null, sp: URLSearchParams, rekordbox: RekordboxIndex | null = null, queue: Record<string, QueueEntry> | null = null,
+  index: LibraryIndex | null, sp: URLSearchParams, vocab: Pick<Vocab, "families" | "tagSets">, rekordbox: RekordboxIndex | null = null,
+  queue: Record<string, QueueEntry> | null = null,
 ): LibraryPage & { all?: LibraryTrack[] } {
-  if (!index) return { total: 0, tracks: [], genres: [], formats: [], indexed: false };
+  const { families, tagSets } = vocab;
+  if (!index) return { total: 0, tracks: [], genres: [], formats: [], indexed: false, families, tagSets };
   const rbTracks = Object.values(rekordbox?.tracks ?? {});
-  const families = rekordbox?.families ?? {};
-  const tagSets = rekordbox?.tagSets ?? DEFAULT_TAG_SETS;
   const groups = vocabulary(rekordbox?.tags ?? {}, tagSets);
   const lists = rekordbox?.playlists ?? [];
   // The 00 Inbox rule of rekordbox-write: no family tag or no rating.
@@ -60,13 +61,12 @@ export function queryLibrary(
   lists.forEach((p) => collect(p.id));
 
   const q = f.q.trim().toLowerCase();
-  const keys = f.key ? (f.compat ? compatible(f.key) : [f.key]) : [];
   const [lo, hi] = f.bpm;
   const id = sp.get("id") ?? "";
   const tests: Record<string, (t: LibraryTrack) => boolean> = {};
   for (const [g, want] of Object.entries(f.tags)) if (want.length) tests[`tag:${g}`] = (t) => want.some((x) => tags.get(t.id)!.includes(x));
   if (lo != null || hi != null) tests.bpm = (t) => bpm(t) != null && (lo == null || bpm(t)! >= lo) && (hi == null || bpm(t)! <= hi);
-  if (keys.length) tests.key = (t) => keys.includes(camelot(t.key) ?? "");
+  if (f.key) tests.key = (t) => !!t.camelot && (f.compat ? compatible(f.key, t.camelot) : t.camelot === f.key);
   if (f.rating) tests.rating = (t) => rating(t) >= f.rating;
   if (f.format.length) tests.format = (t) => f.format.includes(t.format ?? "");
   if (f.verdict.length) tests.verdict = (t) => f.verdict.includes(t.verdict ?? "");
@@ -84,7 +84,7 @@ export function queryLibrary(
       const n = count(without(`tag:${g}`), (t) => tags.get(t.id)!);
       return [g, Object.fromEntries(names.map((x) => [x, n[x] ?? 0]))];
     })),
-    key: count(without("key"), (t) => [camelot(t.key)]),
+    key: count(without("key"), (t) => [t.camelot]),
     rating: Object.fromEntries([1, 2, 3, 4, 5].map((r) => [r, without("rating").filter((t) => rating(t) >= r).length])),
     format: count(without("format"), (t) => [t.format]),
     verdict: count(without("verdict"), (t) => [t.verdict]),
@@ -99,7 +99,7 @@ export function queryLibrary(
     updated: (t: LibraryTrack) => (t.pending ? "9999" : t.updated),
     rating: (t: LibraryTrack) => (t.rbId ? rating(t) : null),
     bpm,
-    key: (t: LibraryTrack) => { const i = CAMELOT.indexOf(camelot(t.key) ?? ""); return i < 0 ? null : i; },
+    key: (t: LibraryTrack) => { const i = CAMELOT.indexOf(t.camelot ?? ""); return i < 0 ? null : i; },
     energy: (t: LibraryTrack) => { const i = energy.findIndex((e) => tags.get(t.id)!.includes(e)); return i < 0 ? null : i; },
     cutoff: (t: LibraryTrack) => t.cutoffKhz,
   }[sort.key] ?? ((t: LibraryTrack) => t[sort.key as keyof LibraryTrack]);
@@ -116,11 +116,11 @@ export function queryLibrary(
   const status = rekordbox
     ? {
         syncedAt: rekordbox.updatedAt, notImported: all.filter((t) => t.inRekordbox === false).length, missing: rbTracks.filter((r) => !r.exists).length,
-        tagged: inRekordbox - all.filter(untagged).length, inRekordbox, tags: rekordbox.tags ?? {}, families, tagSets,
+        tagged: inRekordbox - all.filter(untagged).length, inRekordbox, tags: rekordbox.tags ?? {},
       }
     : null;
   return {
     total: list.length, tracks: list.slice(offset, offset + limit), genres, formats, indexed: true, updatedAt: index.updatedAt, rekordbox: status,
-    facets, playlists: lists.map(({ id, name, parentId, kind, seq }) => ({ id, name, parentId, kind, seq })), all: list,
+    facets, playlists: lists.map(({ id, name, parentId, kind, seq }) => ({ id, name, parentId, kind, seq })), families, tagSets, all: list,
   };
 }

@@ -2,7 +2,6 @@
 dupes.json; never moves or deletes a file."""
 
 import json
-import os
 import shutil
 import subprocess
 from collections import Counter, defaultdict
@@ -11,9 +10,9 @@ from pathlib import Path
 
 import numpy as np
 
-from crate.audio import catalogue, home, load_json
+from crate.audio import catalogue, home
 from crate.scan import parallel
-from crate.state import save
+from crate.store import read, write
 
 NO_FPCALC = "fpcalc (Chromaprint) is not installed: run `make audio`"
 LENGTH = 120  # seconds fingerprinted from the start; one item is ~0.124 s
@@ -90,7 +89,7 @@ def run(cfg):
         return {"error": NO_FPCALC}
     tracks = catalogue(cfg)
     cache_file = home(cfg) / "fingerprints.json"
-    cache = load_json(cache_file)
+    cache = read(cache_file, {})
     fps, todo, failed = {}, [], []
     for i, t in tracks.items():
         p = Path(t["path"])
@@ -108,9 +107,7 @@ def run(cfg):
             fps[i] = fp
             cache[str(p)] = {"mtime": p.stat().st_mtime, "fp": fp}
     if todo:
-        tmp = cache_file.with_name(cache_file.name + ".tmp")
-        tmp.write_text(json.dumps(cache))  # compact: ~1,000 numbers per track
-        os.replace(tmp, cache_file)
+        write(cache_file, cache, indent=None)  # compact: ~1,000 numbers per track
     found = groups({i: np.array(fp, np.int64).astype(np.uint32) for i, fp in fps.items()})
     keys = ("id", "scope", "path", "artist", "title", "format")
     out = {
@@ -118,5 +115,5 @@ def run(cfg):
         "tracks": len(fps),
         "failed": failed,
     }
-    save(home(cfg) / "dupes.json", out)
+    write(home(cfg) / "dupes.json", out)
     return out

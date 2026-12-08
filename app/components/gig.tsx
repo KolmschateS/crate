@@ -6,26 +6,61 @@ import { Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useJobs } from "@/components/jobs";
+import type { Playlists } from "@/components/playlists";
 import { send } from "@/lib/client";
-import { formatCurve, parseCurve, sectionsFor, type GigConstraints } from "@/lib/gig";
+import { plural } from "@/lib/utils";
+import { formatCurve, gigOps, parseCurve, sectionsFor, type GigConstraints, type GigRow } from "@/lib/gig";
+import { tmpId } from "@/lib/playlists";
 import { SECTIONS } from "@/lib/sets";
 
-type Built = { ok?: boolean; id?: string; tracks?: number; note?: string; error?: string };
+export type GigBuilt = { ok?: boolean; id: string; rows: GigRow[]; name: string; date: string; note?: string; error?: string };
 
-/** Plans a set with the engine; `id` regenerates that set and keeps its locked tracks. */
-export async function buildGig(constraints: GigConstraints, description: string, id?: string) {
-  const r = await send<Built>("/api/gig", { constraints, description, ...(id ? { id } : {}) });
-  if (!r.ok || !r.data.id) {
-    toast.error("Could not plan the set", { description: r.data.error });
-    return null;
-  }
-  toast.success(`Planned ${r.data.tracks} tracks`, { description: r.data.note || undefined });
-  return r.data.id;
+/** Plans the gig for playlist folder `id` with the engine (an existing folder: again around its locked tracks). */
+export async function planGig(constraints: GigConstraints, description: string | undefined, id: string) {
+  const r = await send<GigBuilt>("/api/gig", { constraints, id, ...(description !== undefined ? { description } : {}) });
+  if (!r.ok) toast.error("Could not plan the gig", { description: r.data.error });
+  return r.ok ? r.data : null;
 }
 
-/** The description form: Claude turns it into constraints the DJ checks before the set is planned. */
-export function DescribeGig({ onBuilt }: { onBuilt: (id: string) => void }) {
+/** After the ops are queued: how many tracks, and those Rekordbox does not have yet (left out). */
+export function announcePlan(b: GigBuilt) {
+  const skipped = b.rows.filter((r) => !r.rbId);
+  toast.success(`Planned ${plural(b.rows.length - skipped.length, "track")}`, { description: b.note || undefined });
+  if (skipped.length) {
+    const names = skipped.slice(0, 5).map((r) => [r.artist, r.title].filter(Boolean).join(" – ") || r.id);
+    toast.warning(`${plural(skipped.length, "track")} not in Rekordbox yet, skipped`, { description: names.join("; "), duration: 12000 });
+  }
+}
+
+/** "New playlist from description" (the tree and the set view): plans the gig into a new `02 Gigs/<date> <name>`. */
+export function NewGigSheet({ pl, open, onOpenChange, onCreated }: {
+  pl: Playlists; open: boolean; onOpenChange: (o: boolean) => void; onCreated: (folderId: string) => void;
+}) {
+  const plan = async (c: GigConstraints, description: string) => {
+    const id = tmpId();
+    const b = await planGig(c, description, id);
+    if (!b || !(await pl.apply(gigOps(pl.view?.nodes ?? [], b, b.rows, id).ops))) return false;
+    announcePlan(b);
+    onOpenChange(false);
+    onCreated(id);
+    return true;
+  };
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="right" className="w-full gap-0 overflow-y-auto sm:max-w-2xl">
+        <SheetHeader>
+          <SheetTitle>New playlist from description</SheetTitle>
+        </SheetHeader>
+        <div className="px-4 pb-6"><DescribeGig onPlan={plan} /></div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/** The description form: Claude turns it into constraints the DJ checks before the gig is planned. */
+export function DescribeGig({ onPlan }: { onPlan: (c: GigConstraints, description: string) => Promise<boolean> }) {
   const [text, setText] = useState("");
   const [closed, setClosed] = useState<string | null>(null);
   const { jobs, start } = useJobs();
@@ -33,8 +68,7 @@ export function DescribeGig({ onBuilt }: { onBuilt: (id: string) => void }) {
   const result = job?.status === "done" && job.id !== closed ? (job.result as { constraints?: GigConstraints; given?: string[] }) : undefined;
   const parsed = result?.constraints;
   return (
-    <section className="space-y-2 rounded-xl border p-4">
-      <h2 className="text-sm font-medium">Describe a gig</h2>
+    <section className="space-y-2">
       <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (text.trim()) start("gigparse", text.trim()); }}>
         <Textarea aria-label="Gig description" placeholder="e.g. 1h15 opening at Spatkauf on 20 December, deep and dubby from 122 to 127, no vocals, like my last Spatkauf gig"
           className="min-h-16 text-sm" maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
@@ -49,8 +83,8 @@ export function DescribeGig({ onBuilt }: { onBuilt: (id: string) => void }) {
         </p>
       )}
       {parsed && (
-        <Constraints key={job!.id} initial={parsed} given={result.given ?? []} action="Plan set" icon={<Sparkles />}
-          onSubmit={async (c) => { const id = await buildGig(c, text.trim()); if (id) { setClosed(job!.id); onBuilt(id); } }} />
+        <Constraints key={job!.id} initial={parsed} given={result.given ?? []} action="Plan playlist" icon={<Sparkles />}
+          onSubmit={async (c) => { if (await onPlan(c, text.trim())) setClosed(job!.id); }} />
       )}
     </section>
   );

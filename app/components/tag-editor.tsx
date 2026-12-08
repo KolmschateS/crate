@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { send } from "@/lib/client";
-import { COLOR_HEX, effectiveTags, isPendingTag, rivals, setRating, toggleTag, vocabulary, type Change } from "@/lib/rekordbox";
+import { effectiveTags, familyColor, isPendingTag, rivals, setRating, toggleTag, vocabulary, type Change } from "@/lib/rekordbox";
 import type { Families, LibraryTrack, QueueEntry, TagSets } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -19,8 +19,8 @@ export function PendingDot() {
 }
 
 export function FamilyDot({ color, label }: { color?: string; label: string }) {
-  if (!color || !COLOR_HEX[color]) return null;
-  return <span title={label} className="inline-block size-1.5 shrink-0 rounded-full" style={{ backgroundColor: COLOR_HEX[color] }} />;
+  if (!color) return null;
+  return <span title={label} className="inline-block size-1.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />;
 }
 
 /** My Tags as toggle chips per group plus a 0–5 star rating; every change is queued for rekordbox-write. */
@@ -110,7 +110,7 @@ export function TagChips({
                   aria-pressed={on.includes(n)}
                   onClick={() => onToggle(n, rivals(sets, n))}
                 >
-                  {group === "family" && <FamilyDot color={families[n]?.color} label={n} />}
+                  {group === "family" && <FamilyDot color={familyColor(families[n])} label={n} />}
                   {n}
                   {pending?.(n) && <PendingDot />}
                 </Button>

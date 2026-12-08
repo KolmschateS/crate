@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { Families } from "@/lib/types";
@@ -98,15 +98,4 @@ export function validateSettings(b: unknown): string | null {
   if (!isPath(o.quarantine)) return "quarantine must be an absolute or ~ path";
   if (o.bandcampFan !== undefined && !(typeof o.bandcampFan === "string" && /^[\w-]{0,64}$/.test(o.bandcampFan))) return "bandcampFan must be a Bandcamp username";
   return null;
-}
-
-export async function writeSettings(b: Pick<Settings, "sources" | "library" | "quarantine" | "bandcampFan">) {
-  const file = settingsPath();
-  const next = { ...(await readSettings()), sources: b.sources, library: b.library, quarantine: b.quarantine };
-  if (b.bandcampFan !== undefined) next.bandcampFan = b.bandcampFan;
-  await mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  await writeFile(tmp, JSON.stringify(next, null, 2) + "\n");
-  await rename(tmp, file);
-  return next;
 }

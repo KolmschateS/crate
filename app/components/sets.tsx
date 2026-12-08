@@ -1,105 +1,29 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, GripVertical, ListMusic, Lock, LockOpen, Play, Plus, RefreshCw, Search, Trash2, Upload, X } from "lucide-react";
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { GripVertical, Lock, LockOpen, Play, Plus, RefreshCw, Search, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { today } from "@/components/add-to-set";
 import { Cover } from "@/components/cover";
-import { Constraints, DescribeGig, buildGig } from "@/components/gig";
-import { useJobs } from "@/components/jobs";
+import { KeyClock } from "@/components/key-clock";
+import { announcePlan, Constraints, planGig } from "@/components/gig";
 import { usePlayer } from "@/components/player";
+import { warnSkipped, type Playlists } from "@/components/playlists";
 import { useRoute } from "@/components/similar";
+import { getDragged, setDragged, TRACKS, type Row } from "@/components/track-table";
 import { trackName } from "@/components/track-sheet";
-import { plural, send, useJson } from "@/lib/client";
-import { COLOR_HEX } from "@/lib/rekordbox";
-import {
-  SECTIONS, appendTracks, fitsStyle, flowData, hintParts, moveTrack, nudge, rankNext, setStyle, totalTime, type GigSet, type Section, type SetInfo, type SetsPage, type SetTrack,
-} from "@/lib/sets";
-import type { LibraryPage, RekordboxWriteStatus, SimilarResult } from "@/lib/types";
+import { send, useJson } from "@/lib/client";
+import { regenOps, swapOps, type GigConstraints, type GigMeta, type GigPick } from "@/lib/gig";
+import { addOps, removeOps, type PlNode } from "@/lib/playlists";
+import { familyColor } from "@/lib/rekordbox";
+import { fitsStyle, flowData, hintParts, nudgeOps, rankNext, setInfo, setSections, setStyle, totalTime, trackCount, type SetInfo, type SetsPage } from "@/lib/sets";
+import type { LibraryPage, SimilarResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Families = SetsPage["families"];
 const fmt = (s: number | null) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "");
-
-/** ?id=<set> opens that set; the list otherwise. */
-export function SetsView() {
-  const [id, setId] = useState<string | null>(null);
-  const { finished } = useJobs();
-  const page = useJson<SetsPage>("/api/sets", 0, [finished]); // a set export changes which sets are exported
-  useEffect(() => {
-    // The id lives in the URL so a set can be linked; read once on arrival.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setId(new URLSearchParams(location.search).get("id"));
-  }, []);
-  const open = (next: string | null) => {
-    history.replaceState(null, "", next ? `/sets?id=${next}` : "/sets");
-    setId(next);
-    page.reload();
-  };
-  const set = id ? page.data?.sets[id] : undefined;
-  return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-6 md:px-10 md:py-10">
-      {!page.data ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
-      ) : set ? (
-        <SetEditor key={`${id}:${set.updatedAt}`} id={id!} initial={set} page={page.data} onBack={() => open(null)} onRegenerated={page.reload} />
-      ) : (
-        <SetList page={page.data} onOpen={open} />
-      )}
-    </div>
-  );
-}
-
-function SetList({ page, onOpen }: { page: SetsPage; onOpen: (id: string) => void }) {
-  const [name, setName] = useState("");
-  const [date, setDate] = useState(today);
-  const sets = Object.entries(page.sets).sort(([, a], [, b]) => b.date.localeCompare(a.date));
-  const create = async () => {
-    const r = await send<{ id?: string; error?: string }>("/api/sets", { name: name.trim(), date, description: "", tracks: [] }, "PUT");
-    if (r.ok && r.data.id) onOpen(r.data.id);
-    else toast.error("Could not create the set", { description: r.data.error });
-  };
-  return (
-    <>
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Sets</h1>
-        <p className="text-sm text-muted-foreground">Build a set for a gig, then export it to Rekordbox as 02 Gigs/&lt;date&gt; &lt;name&gt;.</p>
-      </div>
-      <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim()) create(); }}>
-        <Input aria-label="Set name" placeholder="New set, e.g. Paradiso" className="h-8 max-w-64" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
-        <Input aria-label="Date" type="date" className="h-8 w-40" value={date} onChange={(e) => setDate(e.target.value)} />
-        <Button type="submit" size="sm" disabled={!name.trim() || !date}><Plus /> New set</Button>
-      </form>
-      <DescribeGig onBuilt={onOpen} />
-      {sets.length ? (
-        <ul className="divide-y rounded-xl border">
-          {sets.map(([id, s]) => (
-            <li key={id}>
-              <button type="button" onClick={() => onOpen(id)} className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-3 text-left hover:bg-muted/50">
-                <span className="w-24 shrink-0 text-sm text-muted-foreground tabular-nums">{s.date}</span>
-                <span className="min-w-0 flex-1 truncate font-medium">{s.name}</span>
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  {plural(s.tracks.length, "track")} · {totalTime(s.tracks.map((t) => page.tracks[t.id]))}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed px-6 py-16 text-center">
-          <ListMusic className="size-8 text-muted-foreground" />
-          <p className="text-sm text-muted-foreground">No sets yet. Make one here, or use Add to set on a track.</p>
-        </div>
-      )}
-    </>
-  );
-}
+const nameOf = (a?: { artist?: string | null; title?: string | null }) => trackName({ artist: a?.artist ?? undefined, title: a?.title ?? undefined });
 
 /** BPM (line), energy (dashed) and key clashes (red ticks) along the set. */
 function FlowChart({ infos }: { infos: (SetInfo | undefined)[] }) {
@@ -110,7 +34,7 @@ function FlowChart({ infos }: { infos: (SetInfo | undefined)[] }) {
   return (
     <figure className="space-y-1">
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-16 w-full rounded-md border bg-muted/30" role="img" aria-label="BPM and energy along the set">
-        {points.map((p, i) => p.keyOk === false && <line key={i} x1={x(i)} x2={x(i)} y1={0} y2={H} stroke="var(--broken)" strokeOpacity={0.5} strokeWidth={2} vectorEffect="non-scaling-stroke" />)}
+        {points.map((p, i) => p.keyOk === false && <line key={i} x1={x(i)} x2={x(i)} y1={H - 8} y2={H} stroke="var(--broken)" strokeWidth={2} vectorEffect="non-scaling-stroke" />)}
         <polyline points={line("energy")} fill="none" stroke="currentColor" strokeOpacity={0.45} strokeDasharray="4 3" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
         <polyline points={line("bpm")} fill="none" stroke="var(--primary)" strokeWidth={2} vectorEffect="non-scaling-stroke" />
       </svg>
@@ -125,7 +49,7 @@ function FlowChart({ infos }: { infos: (SetInfo | undefined)[] }) {
 
 function Glyph({ family, families }: { family: string | null; families: Families }) {
   const f = family ? families[family] : undefined;
-  return <span title={family ?? undefined} className="w-3 shrink-0 text-center text-xs" style={{ color: f ? COLOR_HEX[f.color] : undefined }}>{f?.symbol ?? ""}</span>;
+  return <span title={family ?? undefined} className="w-3 shrink-0 text-center text-xs" style={{ color: familyColor(f) }}>{f?.symbol ?? ""}</span>;
 }
 
 function Hint({ a, b }: { a?: SetInfo; b?: SetInfo }) {
@@ -141,276 +65,218 @@ function Hint({ a, b }: { a?: SetInfo; b?: SetInfo }) {
   );
 }
 
-const putSet = (id: string, s: GigSet) =>
-  send<{ error?: string }>("/api/sets", { id, name: s.name, date: s.date, description: s.description, tracks: s.tracks, ...(s.excluded ? { excluded: s.excluded } : {}) }, "PUT");
+/** One row of the set: where it sits (section list and position) and its track. */
+type SetRow = { list: PlNode; s: number; pos: number; cid: string; t: Row; info: SetInfo };
 
-function SetEditor({ id, initial, page, onBack, onRegenerated }: { id: string; initial: GigSet; page: SetsPage; onBack: () => void; onRegenerated: () => void }) {
-  const [set, setSet] = useState(initial);
-  const [drag, setDrag] = useState<number | null>(null);
+/** A playlist or folder as a set: the folder's lists are its sections (a list on its own is one). Edits are playlist ops:
+ * drag between sections like in the workspace (⌥ moves, else copies), reorder, remove; a gig folder (gigs.json) also has
+ * its constraints, Regenerate, locks and swaps. */
+export function SetView({ pl, node, track, families, onPlay, onNewGig }: {
+  pl: Playlists; node: PlNode; track: (cid: string) => Row; families: Families; onPlay: (t: Row) => void; onNewGig: () => void;
+}) {
+  const nodes = pl.view?.nodes ?? [];
+  const sections = setSections(nodes, node.id);
+  const rows: SetRow[] = sections.flatMap((list, s) => list.trackIds.map((cid, pos) => {
+    const t = track(cid);
+    return { list, s, pos, cid, t, info: setInfo(t, families) };
+  }));
+  const gig = useJson<{ gig: GigMeta | null }>(node.kind === "folder" ? `/api/gig?id=${encodeURIComponent(node.id)}` : null);
+  const meta = gig.data?.gig ?? null;
   const [after, setAfter] = useState<number | null>(null);
-  const [preview, setPreview] = useState(false);
+  const [over, setOver] = useState<string | null>(null);
   const [planning, setPlanning] = useState(false);
-  const [infos, setInfos] = useState(page.tracks);
+  const [more, setMore] = useState<Record<string, SetInfo>>({});
   const p = usePlayer();
-  const { jobs, start, finished } = useJobs();
-  const rbs = useJson<RekordboxWriteStatus>("/api/rekordbox/status", 0, [finished]);
-  const info = (tid: string) => infos[tid];
-  const writing = jobs.setExport?.status === "running" || jobs.rbwrite?.status === "running";
-  // Name and description save on blur; text still being typed when the editor closes is saved then.
-  const latest = useRef(set);
-  const draft = useRef<Partial<Pick<GigSet, "name" | "description">>>({});
-  useEffect(() => {
-    latest.current = set;
-  }, [set]);
-  useEffect(() => () => {
-    if (Object.keys(draft.current).length) void putSet(id, { ...latest.current, ...draft.current });
-  }, [id]);
+  const infos: Record<string, SetInfo> = { ...more, ...Object.fromEntries(rows.map((r) => [r.t.id, r.info])) };
 
-  const save = async (next: GigSet) => {
-    setSet(next);
-    const r = await putSet(id, next);
-    if (!r.ok) toast.error("Could not save the set", { description: r.data.error });
+  const saveGig = async (patch: Pick<GigMeta, "locked" | "excluded" | "picks">) => {
+    const r = await send<{ error?: string }>("/api/gig", { id: node.id, ...patch }, "PUT");
+    if (!r.ok) toast.error("Could not save the gig", { description: r.data.error });
+    gig.reload();
   };
-  const field = (k: "name" | "description", v: string) => {
-    delete draft.current[k];
-    if (v !== set[k] && (k === "description" || v)) save({ ...set, [k]: v });
-  };
-  /** New tracks; `swappedOut` is remembered so Regenerate leaves it out. */
-  const tracks = (next: SetTrack[], swappedOut?: string) =>
-    save({ ...set, tracks: next, ...(swappedOut ? { excluded: [...new Set([...(set.excluded ?? []), swappedOut])] } : {}) });
-  const loadInfos = async (ids: string[]) => {
-    const r = await fetch(`/api/sets?ids=${ids.map(encodeURIComponent).join(",")}`, { cache: "no-store" });
-    const more = r.ok ? ((await r.json()) as SetsPage).tracks : {};
-    setInfos((i) => ({ ...more, ...i }));
-  };
-  const regenerate = async () => {
+  const regenerate = async (c: GigConstraints) => {
     setPlanning(true);
-    if (await buildGig(set.constraints!, set.description, id)) onRegenerated();
+    const b = await planGig(c, undefined, node.id);
+    if (b && (await pl.apply(regenOps(pl.view?.nodes ?? [], node.id, b.rows, meta?.locked ?? [])))) announcePlan(b);
+    gig.reload();
     setPlanning(false);
   };
-  const remove = async () => {
-    if (!confirm(`Delete ${set.name}? Its Rekordbox copy goes on the next write.`)) return;
-    const r = await send<{ error?: string }>("/api/sets", { id }, "DELETE");
-    if (r.ok) onBack();
-    else toast.error("Could not delete the set", { description: r.data.error });
+  /** The alternative in the row's place; the old track becomes one of its alternatives and Regenerate leaves it out. */
+  const swap = async (r: SetRow, alt: GigPick) => {
+    const pick = meta?.picks?.[r.cid];
+    if (!alt.rbId || !(await pl.apply(swapOps(r.list, r.pos, alt.rbId)))) return;
+    const old = { id: r.t.id, rbId: r.cid, artist: r.info.artist ?? undefined, title: r.info.title ?? undefined, why: pick?.why ?? "" };
+    saveGig({
+      excluded: [...new Set([...(meta?.excluded ?? []), r.t.id])],
+      picks: { [alt.rbId]: { why: alt.why, alts: [old, ...(pick?.alts ?? []).filter((a) => a.rbId !== alt.rbId)] } },
+    });
   };
-  const playable = (t: SetTrack) => ({ id: t.id, scope: "library" as const, artist: info(t.id)?.artist ?? undefined, title: info(t.id)?.title ?? undefined });
-  const playSet = () => {
-    if (!set.tracks.length) return;
-    p.play(playable(set.tracks[0]));
-    set.tracks.slice(1).forEach((t) => p.enqueue(playable(t)));
+  const toggleLock = (r: SetRow) => {
+    const locked = meta?.locked ?? [];
+    saveGig({ locked: locked.includes(r.cid) ? locked.filter((c) => c !== r.cid) : [...locked, r.cid] });
   };
-  const all = set.tracks.map((t) => info(t.id));
-  const missing = set.tracks.filter((t) => info(t.id) && !info(t.id)!.inRekordbox);
-  const folder = `02 Gigs/${set.date} ${set.name}`;
-  const nameOf = (tid: string) => (info(tid) ? trackName({ artist: info(tid)!.artist ?? undefined, title: info(tid)!.title ?? undefined }) : tid);
-
-  return (
-    <>
-      <div className="flex flex-wrap items-start gap-3">
-        <Button variant="ghost" size="icon-sm" aria-label="All sets" onClick={onBack}><ArrowLeft /></Button>
-        <div className="min-w-0 flex-1 basis-64 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <Input aria-label="Set name" className="h-9 min-w-48 flex-1 text-lg font-semibold sm:max-w-80" maxLength={100} defaultValue={set.name}
-              onChange={(e) => (draft.current.name = e.target.value.trim())} onBlur={(e) => field("name", e.target.value.trim())} />
-            <Input aria-label="Date" type="date" className="h-9 w-40 shrink-0" defaultValue={set.date}
-              onChange={(e) => e.target.value && e.target.value !== set.date && save({ ...set, date: e.target.value })} />
-            {set.constraints && (
-              <Button variant="secondary" size="sm" disabled={planning} onClick={regenerate} title="Plan again from the gig constraints: locked tracks stay, swapped-out tracks are left out">
-                <RefreshCw className={cn(planning && "animate-spin")} /> {planning ? "Planning…" : "Regenerate"}
-              </Button>
-            )}
-          </div>
-          <Textarea aria-label="Description" placeholder="Venue, slot, mood…" className="min-h-9 text-sm break-words" maxLength={1000} defaultValue={set.description}
-            onChange={(e) => (draft.current.description = e.target.value)} onBlur={(e) => field("description", e.target.value)} />
-          <p className="text-sm text-muted-foreground tabular-nums">
-            {plural(set.tracks.length, "track")} · {totalTime(all)}
-            {missing.length > 0 && ` · ${missing.length} not in Rekordbox yet — import them first`}
-          </p>
-          {page.exported.includes(id) && (
-            <p className="text-xs text-muted-foreground">Exported to Rekordbox as {folder}. Edits made in Rekordbox to this folder are replaced on the next export.</p>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" size="sm" disabled={!set.tracks.length} onClick={playSet}><Play /> Play set</Button>
-          <Button size="sm" disabled={!set.tracks.length || !rbs.data || rbs.data.running || writing} title={rbs.data?.running ? "Close Rekordbox first" : undefined}
-            onClick={() => setPreview(true)}>
-            <Upload /> Export to Rekordbox
-          </Button>
-          <Button variant="ghost" size="icon-sm" aria-label="Delete set" onClick={remove}><Trash2 /></Button>
-        </div>
-      </div>
-
-      <AlertDialog open={preview} onOpenChange={setPreview}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Export {set.name} to Rekordbox?</AlertDialogTitle>
-            <AlertDialogDescription>
-              After a backup, Crate writes only this set: the folder {folder} with a list per section. Nothing else in Rekordbox changes. Edits made in Rekordbox to this folder are replaced on the next export.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {missing.length > 0 && (
-            <div className="space-y-1 text-sm">
-              <p className="font-medium">{plural(missing.length, "track")} not in Rekordbox yet, left out:</p>
-              <ul className="max-h-40 list-disc overflow-y-auto pl-5 text-muted-foreground">
-                {missing.map((t) => <li key={t.id}>{nameOf(t.id)}</li>)}
-              </ul>
-            </div>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => { setPreview(false); start("setExport", id); }}>Export</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {set.constraints && (
-        <details className="rounded-xl border px-4 py-2">
-          <summary className="cursor-pointer text-sm font-medium">Gig constraints</summary>
-          <Constraints initial={set.constraints} action="Regenerate (keeps locked tracks)"
-            onSubmit={async (c) => { if (await buildGig(c, set.description, id)) onRegenerated(); }} />
-        </details>
-      )}
-
-      <FlowChart infos={all} />
-
-      <div className="grid gap-6 lg:grid-cols-[1fr_18rem]">
-        <ol className="min-w-0 space-y-3">
-          {SECTIONS.map((section) => (
-            <SectionBlock key={section} section={section} set={set} infos={infos} families={page.families} drag={drag} setDrag={setDrag} onTracks={tracks}
-              after={after} onAfter={setAfter} onPlay={(t) => p.play(playable(t))} />
-          ))}
-        </ol>
-        <div className="min-w-0 space-y-6">
-          <NextTracks set={set} infos={infos} after={after} onAfter={setAfter} onInfos={(more) => setInfos((i) => ({ ...more, ...i }))}
-            onAdd={(tid, at) => { tracks(appendTracks(set.tracks, [tid], undefined, at)); setAfter(at + 1); }} onPlay={(t) => p.play(t)} />
-          <AddTracks set={set} onAdd={(ids, section) => { tracks(appendTracks(set.tracks, ids, section)); loadInfos(ids); }} />
-        </div>
-      </div>
-    </>
-  );
-}
-
-function SectionBlock({
-  section, set, infos, families, drag, setDrag, onTracks, after, onAfter, onPlay,
-}: {
-  section: Section; set: GigSet; infos: Record<string, SetInfo>; families: Families; drag: number | null; setDrag: (i: number | null) => void;
-  onTracks: (t: SetTrack[], swappedOut?: string) => void; after: number | null; onAfter: (i: number | null) => void; onPlay: (t: SetTrack) => void;
-}) {
-  const [over, setOver] = useState(false);
-  const rows = set.tracks.map((t, i) => [t, i] as const).filter(([t]) => t.section === section);
-  const drop = (before?: number) => (e: React.DragEvent) => {
+  const nudge = (r: SetRow, dir: -1 | 1) => {
+    const ops = nudgeOps(sections, r.s, r.pos, dir);
+    if (!ops) return;
+    const within = r.pos + dir >= 0 && r.pos + dir < r.list.trackIds.length;
+    const to = within ? `${r.list.id}:${r.pos + dir}` : `${sections[r.s + dir].id}:${dir > 0 ? 0 : sections[r.s + dir].trackIds.length}`;
+    pl.apply(ops);
+    setTimeout(() => document.querySelector<HTMLElement>(`[data-grip="${CSS.escape(to)}"]`)?.focus());
+  };
+  /** Dropped on list `list` before position `pos` (the end when undefined). */
+  const drop = (list: PlNode, pos?: number) => (e: React.DragEvent) => {
+    const d = getDragged();
+    setOver(null);
+    if (!d) return;
     e.preventDefault();
     e.stopPropagation();
-    setOver(false);
-    if (drag != null) onTracks(moveTrack(set.tracks, drag, section, before));
-    setDrag(null);
+    pl.drop(list.id, d, pos ?? list.trackIds.length, e.altKey);
   };
-  const allow = (e: React.DragEvent) => drag != null && e.preventDefault();
+  const allow = (key: string) => (e: React.DragEvent) => {
+    if (!getDragged()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = e.altKey ? "move" : "copy";
+    setOver(key);
+  };
+  const playSet = () => {
+    const playable = rows.filter((r) => !r.t.id.startsWith("rb:"));
+    if (!playable.length) return;
+    onPlay(playable[0].t);
+    playable.slice(1).forEach((r) => p.enqueue({ id: r.t.id, scope: "library", artist: r.t.artist, title: r.t.title }));
+  };
+  const at = after != null && after < rows.length ? after : rows.length - 1;
+
   return (
-    <li onDragOver={(e) => { allow(e); setOver(drag != null); }} onDragLeave={() => setOver(false)} onDrop={drop()}
-      className={cn("rounded-lg border border-transparent", over && "border-dashed border-primary/60")}>
-      <h2 className="flex items-baseline gap-2 px-1 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-        {section}
-        <span className="font-normal normal-case tabular-nums">{rows.length ? `${rows.length} · ${totalTime(rows.map(([t]) => infos[t.id]))}` : "drop tracks here"}</span>
-      </h2>
-      <ul>
-        {rows.map(([t, i]) => {
-          const a = infos[t.id];
-          const name = a ? trackName({ artist: a.artist ?? undefined, title: a.title ?? undefined }) : t.id;
-          const next = set.tracks[i + 1];
-          const key = (e: React.KeyboardEvent) => {
-            const dir = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
-            if (!dir) return;
-            e.preventDefault();
-            const m = nudge(set.tracks, i, dir);
-            if (!m) return;
-            onTracks(m.tracks);
-            setTimeout(() => document.querySelector<HTMLElement>(`[data-grip="${m.at}"]`)?.focus());
-          };
-          return (
-            <li key={`${t.id}:${i}`}>
-              <div draggable onDragStart={() => setDrag(i)} onDragEnd={() => setDrag(null)} onDragOver={allow} onDrop={drop(i)}
-                className={cn("flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border bg-background px-1.5 py-1 text-sm", drag === i && "opacity-50", after === i && "border-primary")}>
-                <button type="button" data-grip={i} className="cursor-grab rounded p-0.5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  aria-label={`Move ${name}: arrow up or down`} title="Drag, or focus and press arrow up or down" onKeyDown={key}>
-                  <GripVertical className="size-4" />
-                </button>
-                <Button variant="ghost" size="icon-xs" aria-label={`Play ${name}`} onClick={() => onPlay(t)}><Play /></Button>
-                <Glyph family={a?.family ?? null} families={families} />
-                <Cover scope="library" id={t.id} size={24} />
-                <button type="button" className={cn("min-w-0 flex-1 basis-40 truncate text-left", after === i && "font-medium text-primary")} aria-pressed={after === i}
-                  title="Suggest the next track after this one" onClick={() => onAfter(after === i ? null : i)}>
-                  {name}
-                </button>
-                {a && !a.inRekordbox && <span className="shrink-0 text-xs text-suspect" title="Import it into Rekordbox before exporting; the export leaves it out">not in Rekordbox</span>}
-                <span className="flex shrink-0 gap-3 text-xs text-muted-foreground tabular-nums">
-                  <span className="w-12 text-right">{a?.bpm ? a.bpm.toFixed(1).replace(/\.0$/, "") : "–"}</span>
-                  <span className="w-7">{a?.key ?? "–"}</span>
-                  <span className="w-5">{a?.energy ? `e${a.energy}` : ""}</span>
-                  <span className="w-9 text-right">{fmt(a?.duration ?? null)}</span>
-                </span>
-                {t.alts?.length ? (
-                  <select aria-label={`Swap ${name}`} title="Swap for an alternative; Regenerate then leaves this track out" className="h-6 w-6 rounded-md border bg-background text-xs" value=""
-                    onChange={(e) => onTracks(set.tracks.map((x, j) => (j === i ? swap(x, e.target.value) : x)), t.id)}>
-                    <option value="" disabled>⇄</option>
-                    {t.alts.map((o) => <option key={o.id} value={o.id}>{infos[o.id] ? trackName({ artist: infos[o.id].artist ?? undefined, title: infos[o.id].title ?? undefined }) : o.id} — {o.why}</option>)}
-                  </select>
-                ) : null}
-                {t.why !== undefined && (
-                  <Button variant="ghost" size="icon-xs" aria-label={`${t.locked ? "Unlock" : "Lock"} ${name}`} aria-pressed={!!t.locked} title={t.locked ? "Locked: stays on Regenerate" : "Lock: keep on Regenerate"}
-                    onClick={() => onTracks(set.tracks.map((x, j) => (j === i ? { ...x, locked: !x.locked } : x)))}>
-                    {t.locked ? <Lock /> : <LockOpen className="opacity-50" />}
-                  </Button>
-                )}
-                <Button variant="ghost" size="icon-xs" aria-label={`Remove ${name}`} onClick={() => onTracks(set.tracks.filter((_, j) => j !== i))}><X /></Button>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-3 py-0.5 pl-9 text-xs text-muted-foreground">
-                {next && <Hint a={a} b={infos[next.id]} />}
-                {t.why && <span className="min-w-0 truncate" title={t.why}>{t.why}</span>}
-                <input aria-label={`Note for ${name}`} placeholder="note" maxLength={300} defaultValue={t.note}
-                  className="min-w-24 flex-1 bg-transparent outline-none placeholder:text-muted-foreground/50 focus:text-foreground"
-                  onBlur={(e) => e.target.value !== t.note && onTracks(set.tracks.map((x, j) => (j === i ? { ...x, note: e.target.value } : x)))} />
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-    </li>
+    <div className="@container min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="flex-1 text-sm text-muted-foreground tabular-nums">{trackCount(rows.map((r) => r.cid))} · {totalTime(rows.map((r) => r.info))}</p>
+        <Button size="xs" variant="secondary" disabled={!rows.length} onClick={playSet}><Play /> Play set</Button>
+        {meta?.constraints && (
+          <Button size="xs" variant="secondary" disabled={planning} onClick={() => regenerate(meta.constraints!)} title="Plan again from the gig constraints: locked tracks stay, swapped-out tracks are left out">
+            <RefreshCw className={cn(planning && "animate-spin")} /> {planning ? "Planning…" : "Regenerate"}
+          </Button>
+        )}
+        <Button size="xs" variant="ghost" onClick={onNewGig}><Sparkles /> New playlist from description</Button>
+      </div>
+      {meta?.constraints && (
+        <details className="rounded-lg border px-3 py-1.5">
+          <summary className="cursor-pointer text-sm font-medium">Gig constraints</summary>
+          <Constraints initial={meta.constraints} action="Regenerate (keeps locked tracks)" onSubmit={regenerate} />
+        </details>
+      )}
+      <FlowChart infos={rows.map((r) => r.info)} />
+      {!sections.length && <p className="text-sm text-muted-foreground">This folder has no playlists yet: each playlist in it is a section of the set.</p>}
+
+      <div className="grid gap-4 @3xl:grid-cols-[1fr_16rem]">
+        <ol className="min-w-0 space-y-3">
+          {sections.map((list) => {
+            const mine = rows.map((r, i) => [r, i] as const).filter(([r]) => r.list === list);
+            return (
+              <li key={list.id} onDragOver={allow(`${list.id}:end`)} onDragLeave={() => setOver(null)} onDrop={drop(list)}
+                className={cn("rounded-lg border border-transparent", over === `${list.id}:end` && "border-dashed border-primary/60")}>
+                <h3 className="flex items-baseline gap-2 px-1 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                  {list.name}
+                  <span className="font-normal normal-case tabular-nums">{mine.length ? `${mine.length} · ${totalTime(mine.map(([r]) => r.info))}` : "drop tracks here"}</span>
+                </h3>
+                <ul>
+                  {mine.map(([r, i]) => {
+                    const name = nameOf(r.info);
+                    const pick = meta?.picks?.[r.cid];
+                    const alts = (pick?.alts ?? []).filter((a) => a.rbId);
+                    const locked = !!meta?.locked?.includes(r.cid);
+                    const key = `${list.id}:${r.pos}`;
+                    return (
+                      <li key={key}>
+                        <div draggable onDragStart={(e) => { setDragged({ trackIds: [r.cid], listId: list.id, positions: [r.pos] }); e.dataTransfer.setData(TRACKS, "1"); e.dataTransfer.effectAllowed = "copyMove"; }}
+                          onDragEnd={() => { setDragged(null); setOver(null); }} onDragOver={allow(key)} onDrop={drop(list, r.pos)}
+                          className={cn("relative flex items-center gap-1 rounded-md @sm:gap-2 border bg-background px-1.5 py-1 text-sm", after === i && "border-primary")}>
+                          {over === key && <span aria-hidden className="pointer-events-none absolute inset-x-0 -top-px h-0.5 bg-primary" />}
+                          <button type="button" data-grip={key} className="cursor-grab rounded p-0.5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            aria-label={`Move ${name}: arrow up or down`} title="Drag (⌥ to move between sections), or focus and press arrow up or down"
+                            onKeyDown={(e) => { const dir = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0; if (dir) { e.preventDefault(); nudge(r, dir); } }}>
+                            <GripVertical className="size-4" />
+                          </button>
+                          <Button variant="ghost" size="icon-xs" aria-label={`Play ${name}`} disabled={r.t.id.startsWith("rb:")} onClick={() => onPlay(r.t)}><Play /></Button>
+                          <Glyph family={r.info.family} families={families} />
+                          {!r.t.id.startsWith("rb:") && <Cover scope="library" id={r.t.id} size={24} className="@max-sm:hidden" />}
+                          <button type="button" className={cn("min-w-0 flex-1 truncate text-left", after === i && "font-medium text-primary")} aria-pressed={after === i}
+                            title="Suggest the next track after this one" onClick={() => setAfter(after === i ? null : i)}>
+                            {name}
+                          </button>
+                          <span className="flex shrink-0 gap-1.5 text-xs @sm:gap-3 text-muted-foreground tabular-nums">
+                            <span className="w-9 text-right">{r.info.bpm ? r.info.bpm.toFixed(1).replace(/\.0$/, "") : "–"}</span>
+                            <span className="w-11"><KeyClock code={r.info.key} size={16} /></span>
+                            <span className="w-5 @max-sm:hidden">{r.info.energy ? `e${r.info.energy}` : ""}</span>
+                            <span className="w-9 text-right @max-sm:hidden">{fmt(r.info.duration)}</span>
+                          </span>
+                          {alts.length > 0 && (
+                            <select aria-label={`Swap ${name}`} title="Swap for an alternative; Regenerate then leaves this track out" className="h-6 w-6 rounded-md border bg-background text-xs" value=""
+                              onChange={(e) => swap(r, alts.find((a) => a.rbId === e.target.value)!)}>
+                              <option value="" disabled>⇄</option>
+                              {alts.map((a) => <option key={a.rbId} value={a.rbId!}>{nameOf(a)} — {a.why}</option>)}
+                            </select>
+                          )}
+                          {pick && (
+                            <Button variant="ghost" size="icon-xs" aria-label={`${locked ? "Unlock" : "Lock"} ${name}`} aria-pressed={locked} title={locked ? "Locked: stays on Regenerate" : "Lock: keep on Regenerate"}
+                              onClick={() => toggleLock(r)}>
+                              {locked ? <Lock /> : <LockOpen className="opacity-50" />}
+                            </Button>
+                          )}
+                          <Button variant="ghost" size="icon-xs" aria-label={`Remove ${name}`} onClick={() => pl.apply(removeOps(list.id, list.trackIds, [r.pos]))}><X /></Button>
+                        </div>
+                        {(rows[i + 1] || pick?.why) && (
+                          <div className="ml-4 flex min-w-0 flex-wrap items-center gap-x-3 border-l-2 border-dotted py-1 pl-3 text-xs text-muted-foreground">
+                            {rows[i + 1] && <Hint a={r.info} b={rows[i + 1].info} />}
+                            {pick?.why && <span className="min-w-0 truncate" title={pick.why}>{pick.why}</span>}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </li>
+            );
+          })}
+        </ol>
+        <div className="min-w-0 space-y-6">
+          <NextTracks ids={rows.map((r) => r.t.id)} infos={infos} upTo={at} chosen={after != null} constraints={meta?.constraints}
+            onReset={() => setAfter(null)} onInfos={(m) => setMore((x) => ({ ...m, ...x }))} onPlay={(t) => p.play(t)}
+            onAdd={(id) => {
+              const rbId = infos[id]?.rbId;
+              const r = rows[at];
+              if (!rbId) return warnSkipped(1);
+              const list = r?.list ?? sections[0];
+              if (list) pl.apply(addOps(list.id, [rbId], r ? r.pos + 1 : list.trackIds.length)).then((ok) => ok && setAfter(at + 1));
+            }} />
+          {sections.length > 0 && <AddTracks sections={sections} inSet={new Set(rows.map((r) => r.cid))} onAdd={(rbId, list) => pl.apply(addOps(list.id, [rbId], list.trackIds.length))} />}
+        </div>
+      </div>
+    </div>
   );
 }
 
-/** The row with alternative `alt` in its place; the old track becomes an alternative. */
-const swap = (t: SetTrack, alt: string): SetTrack => {
-  const pick = t.alts!.find((a) => a.id === alt)!;
-  return { ...t, id: pick.id, why: pick.why, alts: [{ id: t.id, why: t.why ?? "" }, ...t.alts!.filter((a) => a.id !== alt)] };
-};
-
 /** Tracks that mix with the chosen row (the last one by default; BPM ±6 %, Camelot) in the set's style, nearest first to
- * where the energy is heading. */
-function NextTracks({
-  set, infos, after, onAfter, onInfos, onAdd, onPlay,
-}: {
-  set: GigSet; infos: Record<string, SetInfo>; after: number | null; onAfter: (i: number | null) => void; onInfos: (more: Record<string, SetInfo>) => void;
-  onAdd: (id: string, at: number) => void; onPlay: (t: { id: string; scope: "library"; artist?: string; title?: string }) => void;
+ * where the energy is heading. `ids`: the set's library ids in play order. */
+function NextTracks({ ids, infos, upTo, chosen, constraints, onReset, onInfos, onAdd, onPlay }: {
+  ids: string[]; infos: Record<string, SetInfo>; upTo: number; chosen: boolean; constraints?: GigConstraints; onReset: () => void;
+  onInfos: (more: Record<string, SetInfo>) => void; onAdd: (id: string) => void; onPlay: (t: { id: string; scope: "library"; artist?: string; title?: string }) => void;
 }) {
-  const at = after != null && after < set.tracks.length ? after : set.tracks.length - 1;
-  const from = set.tracks[at]?.id;
+  const from = ids[upTo] && !ids[upTo].startsWith("rb:") ? ids[upTo] : undefined;
   const similar = useRoute<{ results: SimilarResult[] }>(from ? `/api/sound/similar?id=${encodeURIComponent(from)}&mode=mix&k=40` : null);
   const results = (similar?.data?.results ?? []).filter((r) => r.scope === "library");
   const more = useJson<SetsPage>(results.length ? `/api/sets?ids=${results.map((r) => encodeURIComponent(r.id)).join(",")}` : null).data?.tracks;
   const known = { ...more, ...infos };
-  const style = setStyle(set, infos);
+  const style = setStyle(constraints, ids, infos);
   const fitting = results.filter((r) => fitsStyle(known[r.id], style));
-  const ranked = rankNext(fitting, known, set.tracks.slice(0, at + 1).map((t) => infos[t.id]), set.tracks.map((t) => t.id)).slice(0, 8);
-  const fromName = from && infos[from] ? trackName({ artist: infos[from].artist ?? undefined, title: infos[from].title ?? undefined }) : null;
+  const ranked = rankNext(fitting, known, ids.slice(0, upTo + 1).map((i) => infos[i]), ids).slice(0, 8);
   return (
     <aside className="space-y-2">
-      <h2 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Next track</h2>
+      <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Next track</h3>
       {from && (
         <p className="flex items-center gap-1 text-xs text-muted-foreground">
-          <span className="min-w-0 truncate">After {after != null ? fromName ?? from : "the last track"}{style.families.length ? ` · ${style.families.join(", ")}` : ""}</span>
-          {after != null && <Button variant="ghost" size="icon-xs" aria-label="Suggest after the last track" onClick={() => onAfter(null)}><X /></Button>}
+          <span className="min-w-0 truncate">After {chosen ? nameOf(infos[from]) : "the last track"}{style.families.length ? ` · ${style.families.join(", ")}` : ""}</span>
+          {chosen && <Button variant="ghost" size="icon-xs" aria-label="Suggest after the last track" onClick={onReset}><X /></Button>}
         </p>
       )}
       {!from ? (
@@ -423,17 +289,16 @@ function NextTracks({
         <ul className="divide-y">
           {ranked.map((r) => {
             const a = known[r.id];
-            const t = { id: r.id, scope: "library" as const, artist: r.artist, title: r.title };
             return (
               <li key={r.id} className="flex items-center gap-1 py-1 text-sm">
-                <Button variant="ghost" size="icon-xs" aria-label={`Play ${trackName(r)}`} onClick={() => onPlay(t)}><Play /></Button>
+                <Button variant="ghost" size="icon-xs" aria-label={`Play ${trackName(r)}`} onClick={() => onPlay({ id: r.id, scope: "library", artist: r.artist, title: r.title })}><Play /></Button>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{trackName(r)}</span>
                   <span className="block truncate text-xs text-muted-foreground tabular-nums">
                     {[a?.bpm && Math.round(a.bpm), a?.key, a?.energy && `e${a.energy}`, a?.family].filter(Boolean).join(" · ")}
                   </span>
                 </span>
-                <Button variant="ghost" size="icon-xs" aria-label={`Add ${trackName(r)} to the set`} onClick={() => { if (more) onInfos(more); onAdd(r.id, at); }}><Plus /></Button>
+                <Button variant="ghost" size="icon-xs" aria-label={`Add ${trackName(r)} to the set`} onClick={() => { if (more) onInfos(more); onAdd(r.id); }}><Plus /></Button>
               </li>
             );
           })}
@@ -444,21 +309,21 @@ function NextTracks({
 }
 
 /** Search the library (text and a tag) and add tracks to a chosen section. */
-function AddTracks({ set, onAdd }: { set: GigSet; onAdd: (ids: string[], section: Section) => void }) {
+function AddTracks({ sections, inSet, onAdd }: { sections: PlNode[]; inSet: Set<string>; onAdd: (rbId: string, list: PlNode) => void }) {
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
   const [tag, setTag] = useState("");
-  const [section, setSection] = useState<Section>(set.tracks.at(-1)?.section ?? "opener");
+  const [to, setTo] = useState("");
+  const list = sections.find((s) => s.id === to) ?? sections.at(-1)!;
   const facets = useJson<LibraryPage>("/api/library?limit=0").data?.facets?.tags ?? {};
   const sp = new URLSearchParams({ limit: "25", sort: "artist", dir: "asc" });
   if (q) sp.set("q", q);
   if (tag) sp.append("tag", tag);
   const found = useJson<LibraryPage>(q || tag ? `/api/library?${sp}` : null);
-  const inSet = new Set(set.tracks.map((t) => t.id));
   const select = "h-8 min-w-0 rounded-md border bg-background px-1 text-sm";
   return (
     <section className="space-y-2">
-      <h2 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Add tracks</h2>
+      <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Add tracks</h3>
       <form className="flex gap-1.5" onSubmit={(e) => { e.preventDefault(); setQ(text.trim()); }}>
         <Input aria-label="Search the library" placeholder="Artist or title" className="h-8 min-w-0 flex-1" value={text} onChange={(e) => setText(e.target.value)} />
         <Button type="submit" size="icon-sm" variant="secondary" aria-label="Search"><Search /></Button>
@@ -472,8 +337,8 @@ function AddTracks({ set, onAdd }: { set: GigSet; onAdd: (ids: string[], section
             </optgroup>
           ))}
         </select>
-        <select aria-label="Add to section" className={select} value={section} onChange={(e) => setSection(e.target.value as Section)}>
-          {SECTIONS.map((s) => <option key={s} value={s}>to {s}</option>)}
+        <select aria-label="Add to section" className={select} value={list.id} onChange={(e) => setTo(e.target.value)}>
+          {sections.map((s) => <option key={s.id} value={s.id}>to {s.name}</option>)}
         </select>
       </div>
       {(q || tag) && (
@@ -487,7 +352,8 @@ function AddTracks({ set, onAdd }: { set: GigSet; onAdd: (ids: string[], section
                   <span className="block truncate">{trackName(t)}</span>
                   <span className="block truncate text-xs text-muted-foreground tabular-nums">{[t.bpm && Math.round(Number(t.bpm)), t.key].filter(Boolean).join(" · ")}</span>
                 </span>
-                <Button variant="ghost" size="icon-xs" disabled={inSet.has(t.id)} aria-label={`Add ${trackName(t)} to ${section}`} onClick={() => onAdd([t.id], section)}><Plus /></Button>
+                <Button variant="ghost" size="icon-xs" disabled={!t.rbId || inSet.has(t.rbId)} title={t.rbId ? undefined : "Not in Rekordbox yet"}
+                  aria-label={`Add ${trackName(t)} to ${list.name}`} onClick={() => onAdd(t.rbId!, list)}><Plus /></Button>
               </li>
             ))}
           </ul>

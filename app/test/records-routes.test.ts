@@ -1,14 +1,13 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
-import { ctx, makeFixture, postJson, req } from "./fixture";
+import { ctx, makeFixture, postJson, req, VOCAB } from "./fixture";
 import * as wantlist from "@/app/api/wantlist/route";
 import * as like from "@/app/api/wantlist/like/route";
 import * as release from "@/app/api/discogs/release/[id]/route";
 import * as vinyl from "@/app/api/vinyl/route";
 import * as note from "@/app/api/vinyl/note/route";
 import * as jobs from "@/app/api/jobs/route";
-import { DEFAULT_FAMILIES } from "@/lib/families";
-import { COLOR_HEX, DEFAULT_TAG_SETS } from "@/lib/rekordbox";
+import { COLOR_HEX } from "@/lib/rekordbox";
 
 let fx: ReturnType<typeof makeFixture>;
 beforeEach(() => {
@@ -17,7 +16,7 @@ beforeEach(() => {
 });
 
 const calls = (): { argv: string[]; stdin: string }[] =>
-  existsSync(fx.p("calls.log")) ? readFileSync(fx.p("calls.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
+  (existsSync(fx.p("calls.log")) ? readFileSync(fx.p("calls.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []).filter((c: { argv: string[] }) => c.argv[0] !== "vocab"); // all but the read-only vocabulary
 const write = (name: string, data: unknown) => writeFileSync(fx.p(name), JSON.stringify(data));
 
 const item = (artist: string, title: string, extra = {}) => ({
@@ -107,7 +106,7 @@ describe("vinyl", () => {
     write("releases.json", { 2: { id: 2, title: "One", artist: "A", styles: [], tracks: tracks("A", "Tune") } });
     const d = await (await vinyl.GET()).json();
     expect(d.families[0]).toEqual({ name: "house", symbol: "▲", color: COLOR_HEX.Yellow });
-    expect(d.families.map((f: { name: string }) => f.name)).toEqual(Object.keys(DEFAULT_FAMILIES));
+    expect(d.families.map((f: { name: string }) => f.name)).toEqual(Object.keys(VOCAB.families));
     expect(d.items.map((i: { id: string }) => i.id)).toEqual(["2", "1"]);
     expect(d.items[0]).toMatchObject({ note: {}, tracks: [{ position: "A1", title: "Tune" }] });
     expect(d.items[1]).toMatchObject({ folder: "Booth", note: { family: "house" }, tracks: null });
@@ -119,7 +118,7 @@ describe("vinyl", () => {
     const d = await (await vinyl.GET()).json();
     expect(d.tags.family).toEqual(["house", "techno"]);
     expect(d.tags.energy).toEqual(["e1", "e2", "e3", "e4", "e5"]);
-    expect(d.tagSets).toEqual(DEFAULT_TAG_SETS);
+    expect(d.tagSets).toEqual(VOCAB.tagSets);
     expect(d.items[0]).toMatchObject({ families: { house: 2, techno: 1 }, condition: { media: "Mint (M)", sleeve: null }, discogsNotes: "hi" });
   });
   it("passes the frozen compass for the fingerprints, null before crate compass ran", async () => {

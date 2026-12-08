@@ -2,7 +2,7 @@
 trackIds, updatedAt}}}. The app builds each view (and its trackIds snapshot); rekordbox-write exports those with
 exportToRekordbox into 04 Crates."""
 
-from crate.records import update
+from crate.store import update
 
 KEYS = {"name", "filters", "sort", "exportToRekordbox", "trackIds", "updatedAt"}
 

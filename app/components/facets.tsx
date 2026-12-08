@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FamilyDot } from "@/components/tag-editor";
+import { familyColor } from "@/lib/rekordbox";
 import { activeFilters, CAMELOT, RB_LABEL, type Filters, type Sort } from "@/lib/browse";
 import type { Facets, Families } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -53,7 +54,7 @@ export function FacetPanel({ facets, filters: f, families, rekordbox, missing, o
             <div className="flex flex-wrap gap-1">
               {shown.map(([t, n]) => (
                 <Chip key={t} on={!!f.tags[g]?.includes(t)} count={n} onClick={() => setTag(g, t)}>
-                  {g === "family" && families[t] && <FamilyDot color={families[t].color} label={t} />}
+                  {g === "family" && families[t] && <FamilyDot color={familyColor(families[t])} label={t} />}
                   {t}
                 </Chip>
               ))}
@@ -176,7 +177,7 @@ export function SortMenu({ sort, onChange }: { sort: Sort; onChange: (s: Sort) =
   return (
     <div className="flex items-center">
       <Select value={sort.key} items={{ ...items, [sort.key]: SORT_LABEL[sort.key] }} onValueChange={(k) => k && onChange({ key: String(k), dir: sort.dir })}>
-        <SelectTrigger aria-label="Sort by" className="h-8 w-32 border-transparent shadow-none">
+        <SelectTrigger aria-label="Sort by" className="h-8 w-32 border-transparent shadow-none @max-lg:w-24">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

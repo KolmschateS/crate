@@ -4,18 +4,13 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { crateRoot } from "./config";
 import { errorText, parseJson, run, runCrate, type RunResult } from "./crate";
-import type { Job, JobType } from "@/lib/types";
+import { JOBS, type JobType } from "@/lib/engine";
+import type { Job } from "@/lib/types";
+
+export { JOB_TYPES } from "@/lib/engine";
 
 /** Jobs that write no engine files, so they may run beside an engine job. */
-type Side = "research" | "gigparse";
-const side = (t: JobType): t is Side => t === "research" || t === "gigparse";
-
-const CRATE_CMDS: Record<Exclude<JobType, Side>, string> = {
-  scan: "scan", index: "index", apply: "apply-approved", lookup: "lookup", rekordbox: "rekordbox-sync", playlist: "rekordbox-playlist",
-  wantlist: "discogs-wants", vinyl: "discogs-collection", bandcamp: "bandcamp-sync", bandcampDownload: "bandcamp-download", rbwrite: "rekordbox-write", setExport: "set-export",
-  analyze: "analyze", dupes: "dupes", map: "map",
-};
-export const JOB_TYPES = ["scan", "index", "apply", "lookup", "research", "rekordbox", "playlist", "wantlist", "vinyl", "bandcamp", "bandcampDownload", "rbwrite", "setExport", "analyze", "dupes", "map", "gigparse"] as const;
+const side = (t: JobType) => "side" in JOBS[t];
 
 // shortcut: in-memory registry, lost on restart and never pruned; fine for one local user.
 const g = globalThis as unknown as { crateJobs?: Map<string, Job> };
@@ -67,7 +62,7 @@ export async function startJob(type: JobType, args: string[] = []): Promise<{ jo
   }
   const job: Job = { id: randomUUID(), type, status: "running", progress: null, startedAt: new Date().toISOString() };
   jobs.set(job.id, job);
-  const done = type === "research" ? research() : type === "gigparse" ? gigparse(args[0]) : runCrate(CRATE_CMDS[type], { args, onProgress: (p) => (job.progress = p) });
+  const done = type === "research" ? research() : type === "gigparse" ? gigparse(args[0]) : runCrate(JOBS[type].cmd, { args, onProgress: (p) => (job.progress = p) });
   done.then((r) => {
     if (type === "research") {
       if (r.code === 0) Object.assign(job, { status: "done", result: { output: r.stdout.trim().slice(-2000) } });

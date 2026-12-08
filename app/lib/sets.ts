@@ -1,63 +1,52 @@
 import type { GigConstraints } from "@/lib/gig";
-import { camelot } from "@/lib/labels";
+import { trackGlyph } from "@/lib/fingerprint";
+import { compatible } from "@/lib/browse";
+import { childrenOf, crossMoveOps, moveTrackOps, type Op, type PlNode } from "@/lib/playlists";
+import { effectiveTags, familyOf } from "@/lib/rekordbox";
+import type { Families, LibraryTrack } from "@/lib/types";
 
-/** Mirrors crate/sets.py: a set is played section by section, in this order. */
+/** Mirrors crate/sets.py: the gig planner's sections, in play order. */
 export const SECTIONS = ["opener", "start", "middle", "end", "close"] as const;
 export type Section = (typeof SECTIONS)[number];
-/** `locked`, `why` and `alts` come from the gig planner (crate/gig.py): a locked track stays put on Regenerate. */
-export type SetTrack = { id: string; section: Section; note: string; locked?: boolean; why?: string; alts?: { id: string; why: string }[] };
-/** .crate/sets.json `sets.<id>`; `excluded`: tracks swapped out, which Regenerate leaves out. */
-export type GigSet = { name: string; date: string; description: string; constraints?: GigConstraints; createdAt: string; updatedAt: string; tracks: SetTrack[]; excluded?: string[] };
-/** What a set row shows of its library track. */
+/** What a set row shows of its library track; `rbId`: its Rekordbox content id (null: not in Rekordbox yet). */
 export type SetInfo = {
   artist: string | null; title: string | null; bpm: number | null; key: string | null; energy: number | null; family: string | null; tags: string[]; duration: number | null;
-  inRekordbox: boolean;
+  rbId: string | null;
 };
-/** `exported`: ids of the sets written to Rekordbox (02 Gigs), which every later write replaces. */
-export type SetsPage = { sets: Record<string, GigSet>; tracks: Record<string, SetInfo>; families: Record<string, { color: string; symbol: string }>; exported: string[] };
+/** GET /api/sets: the gig folders in 02 Gigs (their tracks as library ids, in play order, with their list's name), the
+ * info of those tracks and of `?ids=a,b`. */
+export type SetsPage = {
+  sets: Record<string, { name: string; tracks: { id: string; section: string }[] }>;
+  tracks: Record<string, SetInfo>; families: Families;
+};
 
-/** Tracks grouped by section in SECTIONS order, set order within a section. */
-const ordered = (tracks: SetTrack[]) =>
-  tracks.map((t, i) => [t, i] as const).sort(([a, i], [b, j]) => SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section) || i - j).map(([t]) => t);
+export const setInfo = (t: LibraryTrack, families: SetsPage["families"]): SetInfo => {
+  const tags = effectiveTags(t.myTags ?? [], t.pending);
+  return {
+    artist: t.artist ?? null, title: t.title ?? null, bpm: t.bpm ? Number(t.bpm) : null, key: t.camelot ?? null,
+    energy: trackGlyph(tags).energy, family: familyOf(tags, families), tags, duration: t.duration ?? null, rbId: t.rbId ?? null,
+  };
+};
 
-/** Moves track `from` into `section`: before row `before` (an index into `tracks`), or to the end of the section. */
-export function moveTrack(tracks: SetTrack[], from: number, section: Section, before?: number) {
-  const rest = tracks.filter((_, i) => i !== from);
-  const at = before === undefined ? rest.length : before > from ? before - 1 : before;
-  rest.splice(at, 0, { ...tracks[from], section });
-  return ordered(rest);
+/** A set view's sections: a folder's own lists in order (smart lists and subfolders left out), or a list on its own. */
+export function setSections(nodes: PlNode[], id: string): PlNode[] {
+  const node = nodes.find((n) => n.id === id);
+  if (!node) return [];
+  return node.kind === "folder" ? childrenOf(nodes, id).filter((n) => n.kind === "list") : [node];
 }
 
-/** Adds `ids` (a track already in the set once): right after row `after` in its section, else at the end of `section`
- * (default the last track's, opener for an empty set). */
-export function appendTracks(tracks: SetTrack[], ids: string[], section?: Section, after?: number) {
-  const sec = after !== undefined ? tracks[after].section : (section ?? tracks.at(-1)?.section ?? "opener");
-  const have = new Set(tracks.map((t) => t.id));
-  const add = [...new Set(ids)].filter((id) => !have.has(id)).map((id) => ({ id, section: sec, note: "" }));
-  const at = after !== undefined ? after + 1 : tracks.length;
-  return ordered([...tracks.slice(0, at), ...add, ...tracks.slice(at)]);
+/** Arrow-key move of row `pos` of section `s` one step (`dir` -1 up, 1 down): past its neighbour, else into the next or
+ * previous section at its near edge; null at the very top or bottom. */
+export function nudgeOps(sections: PlNode[], s: number, pos: number, dir: -1 | 1): Op[] | null {
+  const list = sections[s];
+  const next = pos + dir;
+  if (next >= 0 && next < list.trackIds.length) return moveTrackOps(list.id, list.trackIds, [pos], dir < 0 ? next : next + 1);
+  const to = sections[s + dir];
+  return to ? crossMoveOps(list.id, list.trackIds, [pos], to.id, dir > 0 ? 0 : to.trackIds.length) : null;
 }
 
-/** Arrow-key move of row `i` one step (`dir` -1 up, 1 down): past its neighbour in the section, else into the next section
- * (empty ones too) at its near edge. `at`: the row's new index; null at the very top or bottom. */
-export function nudge(tracks: SetTrack[], i: number, dir: -1 | 1) {
-  const t = tracks[i];
-  if (tracks[i + dir]?.section === t.section) {
-    const out = [...tracks];
-    [out[i], out[i + dir]] = [out[i + dir], out[i]];
-    return { tracks: out, at: i + dir };
-  }
-  const to = SECTIONS[SECTIONS.indexOf(t.section) + dir];
-  return to ? { tracks: tracks.map((x, j) => (j === i ? { ...x, section: to } : x)), at: i } : null;
-}
-
-/** Same key, one step on the Camelot wheel or the relative major/minor (crate/audio.py compatible); null when unknown. */
-export function keysMix(a: string | null, b: string | null) {
-  const [x, y] = [camelot(a ?? ""), camelot(b ?? "")];
-  if (!x || !y) return null;
-  const [na, nb] = [parseInt(x), parseInt(y)];
-  return na === nb || (x.at(-1) === y.at(-1) && [1, 11].includes((((na - nb) % 12) + 12) % 12));
-}
+/** Whether two Camelot keys mix; null when one is unknown. */
+const keysMix = (a: string | null, b: string | null) => (a && b ? compatible(a, b) : null);
 
 /** The hint between two rows: BPM jump in % (one decimal), key compatibility and energy step. */
 export const transition = (a: SetInfo, b: SetInfo) => ({
@@ -77,15 +66,14 @@ export function hintParts(a: SetInfo, b: SetInfo) {
   ];
 }
 
-/** The set's style for next-track suggestions: the constraints' families, avoided styles and vocals; without families
- * there, the families that cover most of its tracks. */
-export function setStyle(set: GigSet, infos: Record<string, SetInfo | undefined>) {
-  const c = set.constraints;
+/** The set's style for next-track suggestions: the gig constraints' families, avoided styles and vocals; without
+ * families there, the families that cover most of its tracks (`ids`). */
+export function setStyle(c: GigConstraints | undefined, ids: string[], infos: Record<string, SetInfo | undefined>) {
   const avoid = [...(c?.styles.avoid ?? []), ...(c?.avoidVocals ? ["vocal"] : [])];
   if (c && Object.keys(c.families).length) return { families: Object.keys(c.families), avoid };
   const counts = new Map<string, number>();
-  for (const t of set.tracks) {
-    const f = infos[t.id]?.family;
+  for (const id of ids) {
+    const f = infos[id]?.family;
     if (f) counts.set(f, (counts.get(f) ?? 0) + 1);
   }
   const total = [...counts.values()].reduce((a, b) => a + b, 0);
@@ -115,6 +103,12 @@ export function flowData(infos: (SetInfo | undefined)[]) {
     keyOk: i && t && infos[i - 1] ? keysMix(infos[i - 1]!.key, t.key) : null,
   }));
   return { bpm, points };
+}
+
+/** "76 tracks", counting each track once like the folder's pane header; "· 15 repeated" when tracks play more than once. */
+export function trackCount(cids: string[]) {
+  const n = new Set(cids).size, repeated = cids.length - n;
+  return `${n} track${n === 1 ? "" : "s"}${repeated ? ` · ${repeated} repeated` : ""}`;
 }
 
 /** "1:05:10" or "4:59" for the set's tracks together. */

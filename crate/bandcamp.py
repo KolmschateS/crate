@@ -21,7 +21,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from crate.discogs import norm
 from crate.sort import safe, unique
-from crate.state import save
+from crate.store import read, write
 
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 API = "https://bandcamp.com/api/fancollection/1/collection_items"
@@ -135,7 +135,7 @@ def keys(artist, title):
 
 def library_keys(cfg):
     path = cfg["libraryIndex"]
-    tracks = json.loads(path.read_text())["tracks"] if path.exists() else {}
+    tracks = read(path, {"tracks": {}})["tracks"]
     return {(nk(t.get("artist")), nk(t.get("title"))) for t in tracks.values()}
 
 
@@ -154,7 +154,7 @@ def album_tracks(client, it):
 
 
 def load(path):
-    data = json.loads(path.read_text()) if path.exists() else {}
+    data = read(path, {})
     return {"items": data.get("items") or {}, "downloads": data.get("downloads") or {}}
 
 
@@ -211,7 +211,7 @@ def sync(cfg, cookie=None):
     except FAILED:
         return {"error": "Bandcamp request failed"}
     updated = datetime.now(UTC).isoformat(timespec="seconds")
-    save(path, {"updatedAt": updated, "fan": fan, "items": items, "downloads": old["downloads"]})
+    write(path, {"updatedAt": updated, "fan": fan, "items": items, "downloads": old["downloads"]})
     if cookie and items and not links:
         return {"error": EXPIRED}
     counts = [v["status"] for v in items.values()]
@@ -317,7 +317,7 @@ def download(cfg, cookie, key=None):
     if "error" in out:
         return out
     path = index_path(cfg)
-    data = json.loads(path.read_text())
+    data = read(path, {})
     if key is not None and key not in data["items"]:
         return {"error": f"Unknown Bandcamp purchase: {key}"}
     todo = [key] if key else [k for k, v in data["items"].items() if v["status"] == "missing"]
@@ -336,7 +336,7 @@ def download(cfg, cookie, key=None):
             data["downloads"][k] = {"at": datetime.now(UTC).isoformat(timespec="seconds"), "folder": str(folder)}
             if it["status"] == "missing":
                 it["status"] = "downloaded"
-            save(path, data)
+            write(path, data)
             done += 1
         progress(i, len(todo), f"{it['artist']} - {it['title']}")
     return {"downloaded": done, "failed": failed}

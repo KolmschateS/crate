@@ -340,6 +340,7 @@ def test_plan_builds_family_style_and_star_lists_sorted_by_rating_then_bpm():
     got = lists(rw.plan(tracks, VOCAB, FAMILIES, "/lib"))
     assert got[("01 Genre", "House", "house - acid")] == ["3", "1", "2"]
     assert got[("01 Genre", "House", "house ★5")] == ["3", "1"]
+    assert got[("01 Genre", "Techno", "techno - all")] == ["2", "4"]
     assert got[("01 Genre", "Techno", "techno - acid")] == ["2"]
     assert got[("01 Genre", "Techno", "techno - deep")] == ["4"]
     assert ("01 Genre", "Techno", "techno ★5") not in got  # empty lists are not created

@@ -293,6 +293,7 @@ def plan(tracks, vocab, families, library):
     for f in families:
         mine = [i for i, t in tracks.items() if f in t["myTags"]]
         folder = ["01 Genre", f.capitalize()]
+        add(folder, f"{f} - all", mine)
         for s in vocab.get("style", []):
             add(folder, f"{f} - {s}", [i for i in mine if s in tracks[i]["myTags"]])
         add(folder, f"{f} ★5", [i for i in mine if tracks[i]["rating"] == 5])
